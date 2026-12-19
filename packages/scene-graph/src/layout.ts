@@ -783,12 +783,20 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
       } else if (tr.config.kind === 'continuous') {
         const mn = tr.columnMeta.min ?? 0;
         const mx = tr.columnMeta.max ?? 1;
+        const fmtBound = (v: number): string => {
+          if (Number.isInteger(v)) return String(v);
+          const av = Math.abs(v);
+          if (av < 0.01) return v.toFixed(4);
+          if (av < 0.1) return v.toFixed(3);
+          if (av < 10) return v.toFixed(2);
+          return v.toFixed(1);
+        };
         legendBlocks.push({
           title: tr.config.column,
           kind: 'continuous',
           palette: tr.palette,
-          minLabel: Number.isInteger(mn) ? String(mn) : mn.toFixed(1),
-          maxLabel: Number.isInteger(mx) ? String(mx) : mx.toFixed(1),
+          minLabel: fmtBound(mn),
+          maxLabel: fmtBound(mx),
         });
       }
     }
@@ -836,9 +844,11 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
     ? showRecombination
       ? 42
       : 30
-    : resolvedTracks.length > 0 || showSnpTrack
-      ? Math.max(13, baseFontPt * 2.2)
-      : 2;
+    : resolvedTracks.length > 0
+      ? Math.max(22, baseFontPt * 3.6)
+      : showSnpTrack
+        ? Math.max(14, baseFontPt * 2.2)
+        : 2;
 
   const plotTop = contentBox.minY + headerBandH;
   const legendTop = contentBox.maxY - legendPlan.heightPt;
@@ -1458,7 +1468,7 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
   };
 
   // 8. Layer: branches + collapsed clade triangles
-  const effectiveBranchStroke = rowCount > 800 ? Math.min(0.4, branchStrokePt) : branchStrokePt;
+  const effectiveBranchStroke = rowCount > 800 ? Math.min(0.48, branchStrokePt) : branchStrokePt;
   for (let u = 0; u < n; u++) {
     if (!visibleNodeMask[u]) continue;
     const ux = nodeX[u]!;
@@ -1738,8 +1748,15 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
 
   // 11. Layer: metadata-tracks (row-for-row locked within 0.000 pt of tipRow.y!)
   if (resolvedTracks.length > 0 && metaTable && metadataRegion) {
-    const cellH = rowHeight >= 1.5 ? Math.max(0.8, rowHeight - 0.15) : rowHeight;
-    const headerFontPt = Math.max(4.5, Math.min(baseFontPt * 0.85, 6.2));
+    // Eliminate sub-pixel AA seams between adjacent rows: seamless fill below 5 pt, crisp 0.45 pt gap above 5 pt
+    const cellH = rowHeight >= 5.0 ? rowHeight - 0.45 : rowHeight;
+    // For ultra-dense trees (e.g. 5,000 tips -> 0.05 pt/row), bin an ODD number (2m+1) of consecutive rows
+    // into >=2.1 pt (~8.7 px at 300 DPI) visual tiles and coalesce adjacent identical-fill bands so
+    // PDFKit & Canvas 2D render identical crisp solid bands with exact middle-tip center alignment.
+    const rawBinSize = rowHeight < 0.45 ? Math.ceil(2.1 / Math.max(1e-6, rowHeight)) : 1;
+    const binSize = rawBinSize > 1 ? (rawBinSize % 2 === 0 ? rawBinSize + 1 : rawBinSize) : 1;
+
+    const headerFontPt = Math.max(4.4, Math.min(baseFontPt * 0.82, 5.8));
     let curX = metaMinX;
 
     for (let tIdx = 0; tIdx < resolvedTracks.length; tIdx++) {
@@ -1747,11 +1764,12 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
       const colName = tr.config.column;
       const colW = tr.widthPt;
 
-      // Track column header centered cleanly above track inside header band
-      const fittedHdr = fitTextToWidth(colName, Math.max(colW + 4, 24), headerFontPt, 'bold');
+      // Angled -38 deg publication column header so every track column displays without colliding!
+      const maxHdrLenPt = Math.max(14, (headerBandH - 4) / Math.sin((38 * Math.PI) / 180));
+      const fittedHdr = fitTextToWidth(colName, Math.min(maxHdrLenPt, 42), headerFontPt, 'bold');
       if (fittedHdr.text) {
-        const hdrX = curX + colW / 2;
-        const hdrY = plotTop - 3.5;
+        const hdrX = curX + colW * 0.45;
+        const hdrY = plotTop - 3.2;
         const hdrNode = makeTextNode(
           `track-hdr-${tIdx}`,
           fittedHdr.text,
@@ -1760,12 +1778,12 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
           headerFontPt,
           'bold',
           INK_SECONDARY,
-          'middle',
-          { role: 'track-header', column: colName }
+          'start',
+          { role: 'track-header', column: colName },
+          -38
         );
-        // Only emit if header stays within page bounds and doesn't overlap previous track header
         const prevHdr = layerMap['metadata-tracks'].find(
-          (nd) => nd.kind === 'text' && boxesOverlap(nd.bbox, hdrNode.bbox, 1.0)
+          (nd) => nd.kind === 'text' && boxesOverlap(nd.bbox, hdrNode.bbox, 0.5)
         );
         if (
           !prevHdr &&
@@ -1781,66 +1799,173 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
       const cMax = tr.columnMeta.max ?? 1;
       const cSpan = Math.max(1e-12, cMax - cMin);
 
-      for (let r = 0; r < displayedRows.length; r++) {
-        const row = displayedRows[r]!;
-        const yCenter = plotTop + (r + 0.5) * rowHeight;
-        const cellY = yCenter - cellH / 2;
-        const rec = metaTable.rowsByTipName[row.tipName];
-        const rawVal = rec ? rec[colName] : null;
+      if (binSize === 1) {
+        for (let r = 0; r < displayedRows.length; r++) {
+          const row = displayedRows[r]!;
+          const yCenter = plotTop + (r + 0.5) * rowHeight;
+          const cellY = yCenter - cellH / 2;
+          const rec = metaTable.rowsByTipName[row.tipName];
+          const rawVal = rec ? rec[colName] : null;
 
-        let fill = NA_CELL_FILL;
-        if (rawVal !== null && rawVal !== undefined && rawVal !== '') {
-          if (tr.config.kind === 'categorical' && tr.categoryColors) {
-            fill = tr.categoryColors[String(rawVal)] ?? NA_CELL_FILL;
-          } else if (tr.config.kind === 'continuous' && typeof rawVal === 'number' && Number.isFinite(rawVal)) {
-            fill = sampleContinuousPalette(tr.palette, (rawVal - cMin) / cSpan);
+          let fill = NA_CELL_FILL;
+          if (rawVal !== null && rawVal !== undefined && rawVal !== '') {
+            if (tr.config.kind === 'categorical' && tr.categoryColors) {
+              fill = tr.categoryColors[String(rawVal)] ?? NA_CELL_FILL;
+            } else if (tr.config.kind === 'continuous' && typeof rawVal === 'number' && Number.isFinite(rawVal)) {
+              fill = sampleContinuousPalette(tr.palette, (rawVal - cMin) / cSpan);
+            }
           }
-        }
 
-        layerMap['metadata-tracks'].push({
-          kind: 'rect',
-          id: `track-${tIdx}-${r}`,
-          x: curX,
-          y: cellY,
-          width: colW,
-          height: cellH,
-          fill,
-          bbox: makeBBox(curX, cellY, curX + colW, cellY + cellH),
-          meta: {
-            role: 'track-cell',
+          layerMap['metadata-tracks'].push({
+            kind: 'rect',
+            id: `track-${tIdx}-${r}`,
+            x: curX,
+            y: cellY,
+            width: colW,
+            height: cellH,
+            fill,
+            bbox: makeBBox(curX, cellY, curX + colW, cellY + cellH),
+            meta: {
+              role: 'track-cell',
+              nodeIndex: row.nodeIndex,
+              tipName: row.tipName,
+              column: colName,
+              value: rawVal ?? null,
+              interactive: rowCount <= 1000,
+            },
+          });
+
+          trackRows.push({
+            column: colName,
             nodeIndex: row.nodeIndex,
             tipName: row.tipName,
-            column: colName,
-            value: rawVal ?? null,
-            interactive: rowCount <= 1000,
-          },
-        });
+            x: curX,
+            y: cellY,
+            width: colW,
+            height: cellH,
+            centerY: cellY + cellH / 2,
+          });
+        }
+      } else {
+        // Odd-sized exact-center visual binning for ultra-dense trees (5,000+ tips) with run-length fill coalescing
+        let pendingRect: {
+          r0: number;
+          yTop: number;
+          binH: number;
+          fill: string;
+          midNodeIndex: number;
+          midTipName: string;
+        } | null = null;
 
-        trackRows.push({
-          column: colName,
-          nodeIndex: row.nodeIndex,
-          tipName: row.tipName,
-          x: curX,
-          y: cellY,
-          width: colW,
-          height: cellH,
-          centerY: cellY + cellH / 2,
-        });
+        const flushPendingBin = () => {
+          if (!pendingRect) return;
+          layerMap['metadata-tracks'].push({
+            kind: 'rect',
+            id: `track-${tIdx}-b${pendingRect.r0}`,
+            x: curX,
+            y: pendingRect.yTop,
+            width: colW,
+            height: pendingRect.binH,
+            fill: pendingRect.fill,
+            bbox: makeBBox(curX, pendingRect.yTop, curX + colW, pendingRect.yTop + pendingRect.binH),
+            meta: {
+              role: 'track-cell',
+              nodeIndex: pendingRect.midNodeIndex,
+              tipName: pendingRect.midTipName,
+              column: colName,
+              interactive: false,
+            },
+          });
+          pendingRect = null;
+        };
+
+        for (let r0 = 0; r0 < displayedRows.length; r0 += binSize) {
+          const remaining = displayedRows.length - r0;
+          // Ensure odd bin length when possible so centerY matches exact middle tip row
+          const count = remaining >= binSize ? binSize : remaining % 2 === 1 ? remaining : Math.max(1, remaining - 1);
+          const rEnd = r0 + count - 1;
+          const midIdx = r0 + ((count - 1) >> 1);
+          const midRow = displayedRows[midIdx]!;
+
+          const yTop = plotTop + r0 * rowHeight;
+          const binH = count * rowHeight;
+          let fill = NA_CELL_FILL;
+
+          if (tr.config.kind === 'categorical' && tr.categoryColors) {
+            const counts = new Map<string, number>();
+            let bestKey: string | null = null;
+            let bestCnt = 0;
+            for (let r = r0; r <= rEnd; r++) {
+              const v = metaTable.rowsByTipName[displayedRows[r]!.tipName]?.[colName];
+              if (v !== null && v !== undefined && v !== '') {
+                const k = String(v);
+                const c = (counts.get(k) ?? 0) + 1;
+                counts.set(k, c);
+                if (c > bestCnt) {
+                  bestCnt = c;
+                  bestKey = k;
+                }
+              }
+            }
+            if (bestKey !== null) fill = tr.categoryColors[bestKey] ?? NA_CELL_FILL;
+          } else if (tr.config.kind === 'continuous') {
+            let sum = 0;
+            let valid = 0;
+            for (let r = r0; r <= rEnd; r++) {
+              const v = metaTable.rowsByTipName[displayedRows[r]!.tipName]?.[colName];
+              if (typeof v === 'number' && Number.isFinite(v)) {
+                sum += v;
+                valid++;
+              }
+            }
+            if (valid > 0) {
+              fill = sampleContinuousPalette(tr.palette, (sum / valid - cMin) / cSpan);
+            }
+          }
+
+          if (pendingRect && pendingRect.fill === fill) {
+            pendingRect.binH += binH;
+          } else {
+            flushPendingBin();
+            pendingRect = {
+              r0,
+              yTop,
+              binH,
+              fill,
+              midNodeIndex: midRow.nodeIndex,
+              midTipName: midRow.tipName,
+            };
+          }
+
+          trackRows.push({
+            column: colName,
+            nodeIndex: midRow.nodeIndex,
+            tipName: midRow.tipName,
+            x: curX,
+            y: yTop,
+            width: colW,
+            height: binH,
+            centerY: yTop + binH / 2,
+          });
+        }
+        flushPendingBin();
       }
 
-      // Crisp subtle border enclosing each track column
-      layerMap['metadata-tracks'].push({
-        kind: 'rect',
-        id: `track-frame-${tIdx}`,
-        x: curX,
-        y: plotTop,
-        width: colW,
-        height: plotH,
-        stroke: '#CBD5E1',
-        strokeWidth: 0.35,
-        bbox: makeBBox(curX, plotTop, curX + colW, plotBottom),
-        meta: { role: 'track-header', column: colName },
-      });
+      // Crisp subtle border enclosing light-ground continuous heatmap columns
+      if (tr.config.kind === 'continuous') {
+        layerMap['metadata-tracks'].push({
+          kind: 'rect',
+          id: `track-frame-${tIdx}`,
+          x: curX,
+          y: plotTop,
+          width: colW,
+          height: plotH,
+          stroke: '#CBD5E1',
+          strokeWidth: 0.4,
+          bbox: makeBBox(curX, plotTop, curX + colW, plotBottom),
+          meta: { role: 'track-header', column: colName },
+        });
+      }
 
       curX += colW + trackGap;
     }
@@ -2213,14 +2338,18 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
             meta: { role: 'recomb-bar', featureId: rec.id, value: rec.label ?? rec.id, interactive: true },
           });
 
-          const tag = rec.recombinant ? `${rec.recombinant}` : rec.id;
-          const fitted = fitTextToWidth(tag, Math.max(10, w - 2), recFontPt, 'bold');
-          if (fitted.text && fitted.metrics.width + 1.5 <= w) {
+          const fullTag = rec.recombinant ? `${rec.recombinant}` : rec.id;
+          const fullW = measureTextPt(fullTag, recFontPt, 'bold').width;
+          const shortTag = `R${i + 1}`;
+          const shortW = measureTextPt(shortTag, recFontPt, 'bold').width;
+          const chosenTag = fullW + 2 <= w ? fullTag : shortW + 1.5 <= w ? shortTag : '';
+          if (chosenTag) {
+            const tm = measureTextPt(chosenTag, recFontPt, 'bold');
             const lbl = makeTextNode(
               `recomb-lbl-${i}`,
-              fitted.text,
+              chosenTag,
               x1 + w / 2,
-              recY + recH / 2 + (fitted.metrics.ascent - fitted.metrics.descent) * 0.36,
+              recY + recH / 2 + (tm.ascent - tm.descent) * 0.36,
               recFontPt,
               'bold',
               '#991B1B',

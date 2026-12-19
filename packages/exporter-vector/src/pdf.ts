@@ -177,6 +177,9 @@ export async function exportSceneToPdf(
       autoFirstPage: false,
       compress: true,
       pdfVersion: '1.5',
+      // Empty string skips default 'Helvetica' lookup in pdfkit.browser.mjs so only
+      // our embedded TrueType LiberationSans fonts are registered and embedded.
+      font: '',
       info: {
         Title: options.title ?? 'viralphy Figure',
         Author: options.author ?? 'viralphy (client-side phylogenetics workbench)',

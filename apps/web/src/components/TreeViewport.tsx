@@ -43,10 +43,19 @@ export const TreeViewport: React.FC = () => {
   const brushRectRef = useRef<BBox | null>(null);
   const hoveredNodeRef = useRef<number | null>(null);
   const rafRef = useRef<number | null>(null);
+  const interactingRef = useRef(false);
+  const manualCameraRef = useRef(false);
+  const settleTimerRef = useRef<number | null>(null);
 
-  const [zoomPct, setZoomPct] = useState(100);
+  const zoomLabelRef = useRef<HTMLSpanElement>(null);
   const [dragging, setDragging] = useState(false);
   const [tooltip, setTooltip] = useState<TooltipState | null>(null);
+
+  const updateZoomBadge = useCallback((scale: number) => {
+    if (zoomLabelRef.current) {
+      zoomLabelRef.current.textContent = `${Math.round((scale / (96 / 72)) * 100)}%`;
+    }
+  }, []);
 
   const scene = useWorkbenchStore((s) => s.scene);
   const tree = useWorkbenchStore((s) => s.tree);
@@ -66,19 +75,21 @@ export const TreeViewport: React.FC = () => {
     const sc = sceneRef.current;
     if (!canvas || !sc) return;
     const { w, h } = sizeRef.current;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const isLarge = sc.stats.primitiveCount > 2000;
+    const dpr = interactingRef.current && isLarge ? 1 : Math.min(2, window.devicePixelRatio || 1);
     const targetW = Math.max(1, Math.round(w * dpr));
     const targetH = Math.max(1, Math.round(h * dpr));
     if (canvas.width !== targetW || canvas.height !== targetH) {
       canvas.width = targetW;
       canvas.height = targetH;
     }
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) return;
 
     renderSceneToCanvas(ctx, sc, w, h, cameraRef.current, {
       dpr,
       showPageFrame: true,
+      useBackingCache: isLarge && interactingRef.current,
       hoveredNodeIndex: hoveredNodeRef.current,
       brushRectPt: brushRectRef.current,
     });
@@ -92,15 +103,29 @@ export const TreeViewport: React.FC = () => {
     });
   }, [paintNow]);
 
+  const markInteracting = useCallback(() => {
+    interactingRef.current = true;
+    manualCameraRef.current = true;
+    if (settleTimerRef.current !== null) {
+      window.clearTimeout(settleTimerRef.current);
+    }
+    settleTimerRef.current = window.setTimeout(() => {
+      settleTimerRef.current = null;
+      interactingRef.current = false;
+      schedulePaint();
+    }, 160);
+  }, [schedulePaint]);
+
   const fitToViewport = useCallback(() => {
     const sc = sceneRef.current;
     if (!sc) return;
+    manualCameraRef.current = false;
     const { w, h } = sizeRef.current;
     const cam = computeFitCamera(sc, w, h, 24);
     cameraRef.current = cam;
-    setZoomPct(Math.round((cam.scale / (96 / 72)) * 100));
+    updateZoomBadge(cam.scale);
     schedulePaint();
-  }, [schedulePaint]);
+  }, [schedulePaint, updateZoomBadge]);
 
   // Rebuild rbush spatial index and repaint whenever SceneGraph changes
   useEffect(() => {
@@ -115,16 +140,15 @@ export const TreeViewport: React.FC = () => {
     fitToViewport();
   }, [cameraResetNonce, fitToViewport, scene !== null]);
 
-  // ResizeObserver for crisp responsive viewport
+  // ResizeObserver for crisp responsive viewport (auto-fits when bottom/side panels toggle unless user zoomed manually)
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
     const updateSize = () => {
       const rect = el.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) {
-        const wasZero = sizeRef.current.w <= 1;
         sizeRef.current = { w: rect.width, h: rect.height };
-        if (wasZero && sceneRef.current) {
+        if (sceneRef.current && !manualCameraRef.current) {
           fitToViewport();
         } else {
           schedulePaint();
@@ -137,6 +161,7 @@ export const TreeViewport: React.FC = () => {
     return () => {
       ro.disconnect();
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      if (settleTimerRef.current !== null) window.clearTimeout(settleTimerRef.current);
     };
   }, [fitToViewport, schedulePaint]);
 
@@ -146,6 +171,7 @@ export const TreeViewport: React.FC = () => {
     if (!canvas) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      markInteracting();
       const rect = canvas.getBoundingClientRect();
       const mx = e.clientX - rect.left;
       const my = e.clientY - rect.top;
@@ -158,14 +184,15 @@ export const TreeViewport: React.FC = () => {
         offsetX: mx - (mx - cam.offsetX) * ratio,
         offsetY: my - (my - cam.offsetY) * ratio,
       };
-      setZoomPct(Math.round((nextScale / (96 / 72)) * 100));
+      updateZoomBadge(nextScale);
       schedulePaint();
     };
     canvas.addEventListener('wheel', onWheel, { passive: false });
     return () => canvas.removeEventListener('wheel', onWheel);
-  }, [schedulePaint]);
+  }, [markInteracting, schedulePaint, updateZoomBadge]);
 
   const zoomBy = (factor: number) => {
+    markInteracting();
     const { w, h } = sizeRef.current;
     const cx = w / 2;
     const cy = h / 2;
@@ -177,7 +204,7 @@ export const TreeViewport: React.FC = () => {
       offsetX: cx - (cx - cam.offsetX) * ratio,
       offsetY: cy - (cy - cam.offsetY) * ratio,
     };
-    setZoomPct(Math.round((nextScale / (96 / 72)) * 100));
+    updateZoomBadge(nextScale);
     schedulePaint();
   };
 
@@ -255,6 +282,7 @@ export const TreeViewport: React.FC = () => {
     const ds = dragStateRef.current;
 
     if (ds.mode === 'pan') {
+      markInteracting();
       const dx = x - ds.startX;
       const dy = y - ds.startY;
       if (Math.abs(dx) > 2 || Math.abs(dy) > 2) ds.moved = true;
@@ -384,8 +412,8 @@ export const TreeViewport: React.FC = () => {
         <button className="btn btn-xs" onClick={() => zoomBy(1 / 1.25)} aria-label="Zoom out">
           <ZoomOut size={12} />
         </button>
-        <span className="mono" style={{ minWidth: 38, textAlign: 'center' }}>
-          {zoomPct}%
+        <span ref={zoomLabelRef} className="mono" style={{ minWidth: 38, textAlign: 'center' }}>
+          100%
         </span>
         <button className="btn btn-xs" onClick={() => zoomBy(1.25)} aria-label="Zoom in">
           <ZoomIn size={12} />

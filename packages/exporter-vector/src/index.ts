@@ -1,5 +1,3 @@
-import type { SceneGraph } from '@viralphy/scene-graph';
-
-export interface ExporterPlaceholder {
-  readonly scene: SceneGraph;
-}
+export * from './pdf.js';
+export * from './svg.js';
+export * from './png.js';

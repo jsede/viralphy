@@ -1,0 +1,2360 @@
+/**
+ * Headless print-unit (pt/mm) phylogenetic & viral genome layout engine.
+ * Emits a single immutable SceneGraph shared verbatim by Canvas 2D, PDFKit, and SVG 1.1.
+ */
+
+import {
+  getChildren,
+  getPostorderIndices,
+  getSubtreeTips,
+  safeBranchLength,
+  translateCodon,
+  type AlignmentData,
+  type ContinuousPaletteName,
+  type GenomeFeature,
+  type MetadataColumn,
+  type MetadataTable,
+  type PhyloTree,
+  type RecombinationInterval,
+  type VphyTrackConfig,
+} from '@viralphy/core';
+import { fitTextToWidth, measureTextPt } from './fonts.js';
+import {
+  buildCategoryColorMap,
+  CONTINUOUS_PALETTES,
+  JOURNAL_PRESETS,
+  NA_CELL_FILL,
+  NA_CELL_STROKE,
+  NT_COLORS,
+  ORF_FILLS,
+  ORF_STROKES,
+  sampleContinuousPalette,
+} from './palettes.js';
+import {
+  MM_TO_PT,
+  SCENE_LAYER_NAMES,
+  type BBox,
+  type DebugSceneSnapshot,
+  type FontWeight,
+  type LayoutInput,
+  type SceneCircle,
+  type SceneGraph,
+  type SceneLayer,
+  type SceneLayerName,
+  type SceneLine,
+  type SceneMetadataTag,
+  type SceneNode,
+  type ScenePath,
+  type SceneRect,
+  type SceneText,
+  type TextAnchor,
+  type TipRowCoordinate,
+  type TrackRowGeometry,
+} from './types.js';
+
+const INK_PRIMARY = '#1E293B';
+const INK_SECONDARY = '#475569';
+const INK_MUTED = '#64748B';
+const GRID_COLOR = '#E2E8F0';
+const AXIS_COLOR = '#64748B';
+const HPD_COLOR = '#56B4E9';
+const SELECT_COLOR = '#D55E00';
+const HIGHLIGHT_COLOR = '#E69F00';
+const RECOMB_COLOR = '#DC2626';
+const RECOMB_BG = '#FEE2E2';
+
+function makeBBox(minX: number, minY: number, maxX: number, maxY: number): BBox {
+  return {
+    minX: Math.min(minX, maxX),
+    minY: Math.min(minY, maxY),
+    maxX: Math.max(minX, maxX),
+    maxY: Math.max(minY, maxY),
+  };
+}
+
+function boxesOverlap(a: BBox, b: BBox, pad = 0): boolean {
+  return (
+    a.minX - pad < b.maxX &&
+    a.maxX + pad > b.minX &&
+    a.minY - pad < b.maxY &&
+    a.maxY + pad > b.minY
+  );
+}
+
+function makeTextNode(
+  id: string,
+  text: string,
+  x: number,
+  yBaseline: number,
+  fontSize: number,
+  fontWeight: FontWeight,
+  fill: string,
+  textAnchor: TextAnchor,
+  meta?: SceneMetadataTag,
+  rotationDeg?: number
+): SceneText {
+  const m = measureTextPt(text, fontSize, fontWeight);
+  const xStart =
+    textAnchor === 'start' ? x : textAnchor === 'middle' ? x - m.width / 2 : x - m.width;
+
+  let bbox: BBox;
+  if (rotationDeg && Math.abs(rotationDeg) > 1e-4) {
+    const rad = (rotationDeg * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    const localCorners: [number, number][] = [
+      [xStart - x, -m.ascent],
+      [xStart + m.width - x, -m.ascent],
+      [xStart + m.width - x, m.descent],
+      [xStart - x, m.descent],
+    ];
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const [lx, ly] of localCorners) {
+      const gx = x + lx * cos - ly * sin;
+      const gy = yBaseline + lx * sin + ly * cos;
+      if (gx < minX) minX = gx;
+      if (gy < minY) minY = gy;
+      if (gx > maxX) maxX = gx;
+      if (gy > maxY) maxY = gy;
+    }
+    bbox = { minX, minY, maxX, maxY };
+  } else {
+    bbox = {
+      minX: xStart,
+      minY: yBaseline - m.ascent,
+      maxX: xStart + m.width,
+      maxY: yBaseline + m.descent,
+    };
+  }
+
+  return {
+    kind: 'text',
+    id,
+    text,
+    x,
+    y: yBaseline,
+    xStart,
+    measuredWidth: m.width,
+    ascent: m.ascent,
+    descent: m.descent,
+    fontSize,
+    fontFamily: 'Liberation Sans',
+    fontWeight,
+    fill,
+    textAnchor,
+    rotationDeg,
+    bbox,
+    meta,
+  };
+}
+
+function niceStep(range: number, targetTicks: number): number {
+  if (range <= 0 || !Number.isFinite(range)) return 1;
+  const rough = range / Math.max(1, targetTicks);
+  const exp = Math.floor(Math.log10(rough));
+  const frac = rough / Math.pow(10, exp);
+  let niceFrac = 1;
+  if (frac <= 1.2) niceFrac = 1;
+  else if (frac <= 2.5) niceFrac = 2;
+  else if (frac <= 6) niceFrac = 5;
+  else niceFrac = 10;
+  return niceFrac * Math.pow(10, exp);
+}
+
+function formatAxisTick(val: number, step: number, isYear: boolean): string {
+  if (isYear) {
+    if (step >= 1) return String(Math.round(val));
+    if (step >= 0.1) return val.toFixed(1);
+    return val.toFixed(2);
+  }
+  if (Math.abs(val) < 1e-12) return '0';
+  if (step >= 1) return String(Math.round(val));
+  const decimals = Math.min(5, Math.max(1, -Math.floor(Math.log10(step))));
+  return Number(val.toFixed(decimals)).toString();
+}
+
+function formatGenomeCoord(pos: number, windowLen: number): string {
+  if (windowLen >= 4000) {
+    if (pos === 0) return '0 kb';
+    const kb = pos / 1000;
+    return Number.isInteger(kb) ? `${kb} kb` : `${kb.toFixed(1)} kb`;
+  }
+  return `${Math.round(pos)} bp`;
+}
+
+interface DisplayedRow {
+  readonly nodeIndex: number;
+  readonly isCollapsedClade: boolean;
+  readonly collapsedTipCount: number;
+  readonly label: string;
+  readonly tipName: string;
+  readonly collapsedMaxXRaw: number;
+  readonly collapsedMinXRaw: number;
+}
+
+interface ResolvedTrack {
+  readonly config: VphyTrackConfig;
+  readonly columnMeta: MetadataColumn;
+  readonly widthPt: number;
+  readonly categoryColors?: Record<string, string>;
+  readonly palette: ContinuousPaletteName;
+}
+
+interface LegendBlock {
+  readonly title: string;
+  readonly kind: 'categorical' | 'continuous' | 'symbol';
+  readonly items?: Array<{ label: string; color: string }>;
+  readonly palette?: ContinuousPaletteName;
+  readonly minLabel?: string;
+  readonly maxLabel?: string;
+}
+
+interface LaidOutLegend {
+  readonly heightPt: number;
+  readonly nodes: SceneNode[];
+  readonly bbox: BBox | null;
+}
+
+function layoutLegends(
+  blocks: readonly LegendBlock[],
+  leftPt: number,
+  maxWidthPt: number,
+  fontSizePt: number
+): { heightPt: number; emitAtTopY: (topY: number) => SceneNode[] } {
+  if (blocks.length === 0) {
+    return { heightPt: 0, emitAtTopY: () => [] };
+  }
+
+  const titleFont = Math.max(4.8, fontSizePt * 0.92);
+  const itemFont = Math.max(4.6, fontSizePt * 0.86);
+  const rowHeight = itemFont * 1.45 + 2.5;
+  const swatchSize = Math.max(3.6, itemFont * 0.78);
+  const gapItem = 6;
+  const gapGroup = 10;
+
+  interface PlacedItem {
+    relX: number;
+    relRow: number;
+    kind: 'title' | 'swatch' | 'gradient';
+    text: string;
+    color?: string;
+    palette?: ContinuousPaletteName;
+    minLabel?: string;
+    maxLabel?: string;
+    gradWidth?: number;
+  }
+
+  const placed: PlacedItem[] = [];
+  let cursorX = 0;
+  let row = 0;
+  const maxRows = 4;
+
+  for (let bIdx = 0; bIdx < blocks.length; bIdx++) {
+    const blk = blocks[bIdx]!;
+    if (row >= maxRows) break;
+
+    const titleText = `${blk.title}:`;
+    const titleW = measureTextPt(titleText, titleFont, 'bold').width;
+
+    // Estimate first item width to avoid orphaned title at end of line
+    let firstItemW = 24;
+    if (blk.kind === 'continuous') {
+      firstItemW =
+        measureTextPt(blk.minLabel ?? '0', itemFont, 'normal').width +
+        36 +
+        measureTextPt(blk.maxLabel ?? '1', itemFont, 'normal').width +
+        8;
+    } else if (blk.items && blk.items.length > 0) {
+      firstItemW = swatchSize + 2.5 + measureTextPt(blk.items[0]!.label, itemFont, 'normal').width;
+    }
+
+    if (cursorX > 0 && cursorX + titleW + 4 + firstItemW > maxWidthPt) {
+      row++;
+      cursorX = 0;
+      if (row >= maxRows) break;
+    }
+
+    placed.push({ relX: cursorX, relRow: row, kind: 'title', text: titleText });
+    cursorX += titleW + 4;
+
+    if (blk.kind === 'continuous') {
+      const minW = measureTextPt(blk.minLabel ?? '0', itemFont, 'normal').width;
+      const maxW = measureTextPt(blk.maxLabel ?? '1', itemFont, 'normal').width;
+      const gradW = Math.min(44, Math.max(24, maxWidthPt * 0.12));
+      const totalW = minW + 3 + gradW + 3 + maxW;
+      if (cursorX + totalW > maxWidthPt && cursorX > 0) {
+        row++;
+        cursorX = 0;
+        if (row >= maxRows) break;
+      }
+      placed.push({
+        relX: cursorX,
+        relRow: row,
+        kind: 'gradient',
+        text: blk.title,
+        palette: blk.palette ?? 'Blues',
+        minLabel: blk.minLabel ?? '0',
+        maxLabel: blk.maxLabel ?? '1',
+        gradWidth: gradW,
+      });
+      cursorX += totalW + gapGroup;
+    } else if (blk.items) {
+      const maxShow = 8;
+      const visibleItems = blk.items.slice(0, maxShow);
+      const overflow = blk.items.length - visibleItems.length;
+
+      for (const item of visibleItems) {
+        const fitted = fitTextToWidth(item.label, Math.max(24, maxWidthPt * 0.3), itemFont, 'normal');
+        const w = swatchSize + 2.5 + fitted.metrics.width;
+        if (cursorX > 0 && cursorX + w > maxWidthPt) {
+          row++;
+          cursorX = 0;
+          if (row >= maxRows) break;
+        }
+        placed.push({
+          relX: cursorX,
+          relRow: row,
+          kind: 'swatch',
+          text: fitted.text,
+          color: item.color,
+        });
+        cursorX += w + gapItem;
+      }
+
+      if (overflow > 0 && row < maxRows) {
+        const moreTxt = `+${overflow} more`;
+        const w = measureTextPt(moreTxt, itemFont, 'normal').width;
+        if (cursorX + w <= maxWidthPt) {
+          placed.push({
+            relX: cursorX,
+            relRow: row,
+            kind: 'swatch',
+            text: moreTxt,
+            color: NA_CELL_FILL,
+          });
+          cursorX += w + gapItem;
+        }
+      }
+      cursorX += gapGroup - gapItem;
+    }
+  }
+
+  const totalRows = Math.min(maxRows, row + 1);
+  const padY = 4;
+  const heightPt = totalRows * rowHeight + padY * 2;
+
+  return {
+    heightPt,
+    emitAtTopY(topY: number): SceneNode[] {
+      const nodes: SceneNode[] = [];
+      // Crisp subtle top hairline rule separating figure body from legend box
+      nodes.push({
+        kind: 'line',
+        id: 'legend-divider',
+        x1: leftPt,
+        y1: topY,
+        x2: leftPt + maxWidthPt,
+        y2: topY,
+        stroke: '#E2E8F0',
+        strokeWidth: 0.45,
+        bbox: makeBBox(leftPt, topY, leftPt + maxWidthPt, topY),
+        meta: { role: 'legend-box' },
+      });
+
+      const metricsItem = measureTextPt('Ag', itemFont, 'normal');
+      const metricsTitle = measureTextPt('Ag', titleFont, 'bold');
+
+      let idx = 0;
+      for (const p of placed) {
+        if (p.relRow >= maxRows) continue;
+        const x = leftPt + p.relX;
+        const rowCenterY = topY + padY + (p.relRow + 0.5) * rowHeight;
+
+        if (p.kind === 'title') {
+          const yBase = rowCenterY + (metricsTitle.ascent - metricsTitle.descent) * 0.36;
+          nodes.push(
+            makeTextNode(
+              `legend-title-${idx++}`,
+              p.text,
+              x,
+              yBase,
+              titleFont,
+              'bold',
+              INK_PRIMARY,
+              'start',
+              { role: 'legend-item' }
+            )
+          );
+        } else if (p.kind === 'swatch') {
+          const sy = rowCenterY - swatchSize / 2;
+          nodes.push({
+            kind: 'rect',
+            id: `legend-swatch-${idx}`,
+            x,
+            y: sy,
+            width: swatchSize,
+            height: swatchSize,
+            rx: 0.8,
+            fill: p.color ?? '#94A3B8',
+            stroke: p.color === NA_CELL_FILL ? NA_CELL_STROKE : undefined,
+            strokeWidth: p.color === NA_CELL_FILL ? 0.35 : undefined,
+            bbox: makeBBox(x, sy, x + swatchSize, sy + swatchSize),
+            meta: { role: 'legend-item' },
+          });
+          const yBase = rowCenterY + (metricsItem.ascent - metricsItem.descent) * 0.36;
+          nodes.push(
+            makeTextNode(
+              `legend-label-${idx++}`,
+              p.text,
+              x + swatchSize + 2.5,
+              yBase,
+              itemFont,
+              'normal',
+              INK_SECONDARY,
+              'start',
+              { role: 'legend-item' }
+            )
+          );
+        } else if (p.kind === 'gradient') {
+          const minText = p.minLabel ?? '0';
+          const maxText = p.maxLabel ?? '1';
+          const yBase = rowCenterY + (metricsItem.ascent - metricsItem.descent) * 0.36;
+          const minNode = makeTextNode(
+            `legend-gmin-${idx}`,
+            minText,
+            x,
+            yBase,
+            itemFont,
+            'normal',
+            INK_MUTED,
+            'start',
+            { role: 'legend-item' }
+          );
+          nodes.push(minNode);
+
+          const gx = x + minNode.measuredWidth + 3;
+          const gw = p.gradWidth ?? 32;
+          const gh = swatchSize * 0.95;
+          const gy = rowCenterY - gh / 2;
+          const stops = CONTINUOUS_PALETTES[p.palette ?? 'Blues'];
+          const segW = gw / stops.length;
+          for (let s = 0; s < stops.length; s++) {
+            const sx = gx + s * segW;
+            nodes.push({
+              kind: 'rect',
+              id: `legend-gstop-${idx}-${s}`,
+              x: sx,
+              y: gy,
+              width: segW + 0.1,
+              height: gh,
+              fill: stops[s]!,
+              bbox: makeBBox(sx, gy, sx + segW, gy + gh),
+              meta: { role: 'legend-item' },
+            });
+          }
+          nodes.push({
+            kind: 'rect',
+            id: `legend-gborder-${idx}`,
+            x: gx,
+            y: gy,
+            width: gw,
+            height: gh,
+            stroke: '#CBD5E1',
+            strokeWidth: 0.35,
+            bbox: makeBBox(gx, gy, gx + gw, gy + gh),
+            meta: { role: 'legend-item' },
+          });
+          nodes.push(
+            makeTextNode(
+              `legend-gmax-${idx++}`,
+              maxText,
+              gx + gw + 3,
+              yBase,
+              itemFont,
+              'normal',
+              INK_MUTED,
+              'start',
+              { role: 'legend-item' }
+            )
+          );
+        }
+      }
+      return nodes;
+    },
+  };
+}
+
+export function buildSceneGraph(input: LayoutInput): SceneGraph {
+  const { tree } = input;
+  const preset = JOURNAL_PRESETS[input.journalPreset] ?? JOURNAL_PRESETS['double-column'];
+  const widthMm = input.widthMm ?? preset.widthMm;
+  const heightMm = input.heightMm ?? preset.heightMm;
+  const widthPt = widthMm * MM_TO_PT;
+  const heightPt = heightMm * MM_TO_PT;
+
+  const scaleFactor = Math.max(0.82, Math.min(1.25, widthMm / 174));
+  const baseFontPt = input.journalPreset === 'custom' ? 6.5 * scaleFactor : preset.baseFontSizePt;
+  const axisFontPt = input.journalPreset === 'custom' ? 6.2 * scaleFactor : preset.axisFontSizePt;
+  const branchStrokePt = input.journalPreset === 'custom' ? 0.65 * scaleFactor : preset.branchStrokePt;
+
+  const marginsPt = {
+    top: Math.max(7, widthPt * 0.024),
+    right: Math.max(7, widthPt * 0.024),
+    bottom: Math.max(7, widthPt * 0.024),
+    left: Math.max(7, widthPt * 0.024),
+  };
+
+  const contentBox: BBox = {
+    minX: marginsPt.left,
+    minY: marginsPt.top,
+    maxX: widthPt - marginsPt.right,
+    maxY: heightPt - marginsPt.bottom,
+  };
+  const contentW = Math.max(40, contentBox.maxX - contentBox.minX);
+  const contentH = Math.max(40, contentBox.maxY - contentBox.minY);
+
+  const layerMap: Record<SceneLayerName, SceneNode[]> = {
+    background: [],
+    'grid-and-axes': [],
+    'hpd-bars': [],
+    branches: [],
+    'node-supports': [],
+    'tip-labels': [],
+    'metadata-tracks': [],
+    'snp-highlighter': [],
+    'genome-map': [],
+    legends: [],
+  };
+
+  // Layer 0: Crisp white publication background
+  layerMap.background.push({
+    kind: 'rect',
+    id: 'page-background',
+    x: 0,
+    y: 0,
+    width: widthPt,
+    height: heightPt,
+    fill: '#FFFFFF',
+    bbox: makeBBox(0, 0, widthPt, heightPt),
+    meta: { role: 'background' },
+  });
+
+  const collapsedSet = input.collapsedNodeIds ?? new Set<number>();
+  const showTipLabels = input.showTipLabels ?? true;
+  const showHpdBars = input.showHpdBars ?? true;
+  const showNodeSupports = input.showNodeSupports ?? true;
+  const supportThreshold = input.supportThreshold ?? 0.7;
+  const showScaleBar = input.showScaleBar ?? true;
+  const showLegends = input.showLegends ?? true;
+  const showSnpTrack = Boolean(input.showSnpTrack && input.alignment && input.layoutMode !== 'circular');
+  const showGenomeMap = Boolean(
+    input.showGenomeMap &&
+      showSnpTrack &&
+      ((input.features && input.features.length > 0) || (input.recombination && input.recombination.length > 0))
+  );
+  const showRecombination = Boolean(input.showRecombination && input.recombination && input.recombination.length > 0);
+  const highlightedTips = input.highlightedTipIds ?? new Set<number>();
+  const searchMatchedTips = input.searchMatchedTipIds ?? new Set<number>();
+
+  // 1. Resolve raw x-coordinates per node (distance from root, cladogram depth, or calendar year)
+  const n = tree.nodeCount;
+  const rawX = new Float64Array(n);
+  const post = getPostorderIndices(tree);
+  const maxDepthFromNode = new Float64Array(n);
+
+  // Check if tree has BEAST height annotations for time-scaled layout
+  let hasBeastHeights = false;
+  let maxBeastHeight = 0;
+  for (let u = 0; u < n; u++) {
+    const h = tree.annotations[u]?.height;
+    if (h !== undefined && Number.isFinite(h)) {
+      hasBeastHeights = true;
+      if (h > maxBeastHeight) maxBeastHeight = h;
+    }
+  }
+
+  let isCalendarAxis = false;
+  let calendarRefMaxDate = tree.maxTipDate ?? Number.NaN;
+  if (!Number.isFinite(calendarRefMaxDate) && input.dateByTipName) {
+    let mx = -Infinity;
+    for (const d of Object.values(input.dateByTipName)) {
+      if (Number.isFinite(d) && d > mx) mx = d;
+    }
+    if (Number.isFinite(mx)) calendarRefMaxDate = mx;
+  }
+
+  // Compute root-to-node cumulative branch length
+  const rootDist = new Float64Array(n);
+  {
+    const stack: number[] = [tree.rootIndex];
+    while (stack.length > 0) {
+      const u = stack.pop()!;
+      const du = rootDist[u]!;
+      for (let c = tree.firstChild[u]!; c !== -1; c = tree.nextSibling[c]!) {
+        rootDist[c] = du + safeBranchLength(tree, c);
+        stack.push(c);
+      }
+    }
+  }
+
+  let maxRootDist = 0;
+  for (let u = 0; u < n; u++) {
+    if (rootDist[u]! > maxRootDist) maxRootDist = rootDist[u]!;
+  }
+
+  if (input.layoutMode === 'cladogram') {
+    // Bottom-up depth in edges from deepest descendant tip
+    for (let i = 0; i < n; i++) {
+      const u = post[i]!;
+      if (tree.isTip[u]) {
+        maxDepthFromNode[u] = 0;
+      } else {
+        let md = 0;
+        for (let c = tree.firstChild[u]!; c !== -1; c = tree.nextSibling[c]!) {
+          if (maxDepthFromNode[c]! + 1 > md) md = maxDepthFromNode[c]! + 1;
+        }
+        maxDepthFromNode[u] = md;
+      }
+    }
+    const rootDepth = Math.max(1, maxDepthFromNode[tree.rootIndex]!);
+    for (let u = 0; u < n; u++) {
+      rawX[u] = rootDepth - maxDepthFromNode[u]!;
+    }
+  } else if (input.layoutMode === 'time-scaled' && (hasBeastHeights || Number.isFinite(calendarRefMaxDate))) {
+    isCalendarAxis = true;
+    const refDate = Number.isFinite(calendarRefMaxDate) ? calendarRefMaxDate : maxRootDist;
+    for (let u = 0; u < n; u++) {
+      const ann = tree.annotations[u];
+      if (ann?.numDate !== undefined && Number.isFinite(ann.numDate)) {
+        rawX[u] = ann.numDate;
+      } else if (ann?.height !== undefined && Number.isFinite(ann.height)) {
+        rawX[u] = refDate - ann.height;
+      } else {
+        // Anchor deepest tip at refDate
+        rawX[u] = refDate - (maxRootDist - rootDist[u]!);
+      }
+    }
+  } else {
+    // Rectangular phylogram or circular
+    for (let u = 0; u < n; u++) {
+      rawX[u] = rootDist[u]!;
+    }
+  }
+
+  // 2. Collect visible displayed rows & collapsed clade spans via iterative preorder walk
+  const visibleNodeMask = new Uint8Array(n);
+  const displayedRows: DisplayedRow[] = [];
+  const nodeRowIndex = new Int32Array(n).fill(-1);
+  let collapsedCladeCount = 0;
+
+  {
+    const stack: number[] = [tree.rootIndex];
+    while (stack.length > 0) {
+      const u = stack.pop()!;
+      visibleNodeMask[u] = 1;
+      if (tree.isTip[u]) {
+        const rowIdx = displayedRows.length;
+        nodeRowIndex[u] = rowIdx;
+        const tipName = tree.names[u] ?? `tip_${u}`;
+        displayedRows.push({
+          nodeIndex: u,
+          isCollapsedClade: false,
+          collapsedTipCount: 1,
+          label: tipName,
+          tipName,
+          collapsedMinXRaw: rawX[u]!,
+          collapsedMaxXRaw: rawX[u]!,
+        });
+      } else if (u !== tree.rootIndex && collapsedSet.has(u)) {
+        collapsedCladeCount++;
+        const subTips = getSubtreeTips(tree, u);
+        let minSubX = rawX[u]!;
+        let maxSubX = rawX[u]!;
+        for (const tid of subTips) {
+          if (rawX[tid]! < minSubX) minSubX = rawX[tid]!;
+          if (rawX[tid]! > maxSubX) maxSubX = rawX[tid]!;
+        }
+        const rowIdx = displayedRows.length;
+        nodeRowIndex[u] = rowIdx;
+        const firstTip = tree.names[subTips[0]!] ?? '';
+        const cladeLabel = tree.names[u]
+          ? `${tree.names[u]} (${subTips.length} tips)`
+          : `Clade ${u} (${subTips.length} tips)`;
+        displayedRows.push({
+          nodeIndex: u,
+          isCollapsedClade: true,
+          collapsedTipCount: subTips.length,
+          label: cladeLabel,
+          tipName: firstTip,
+          collapsedMinXRaw: minSubX,
+          collapsedMaxXRaw: maxSubX,
+        });
+      } else {
+        const ch = getChildren(tree, u);
+        for (let k = ch.length - 1; k >= 0; k--) {
+          stack.push(ch[k]!);
+        }
+      }
+    }
+  }
+
+  const rowCount = Math.max(1, displayedRows.length);
+
+  // 3. Resolve metadata tracks & legend blocks
+  const resolvedTracks: ResolvedTrack[] = [];
+  const metaTable = input.metadata ?? null;
+  if (metaTable && input.layoutMode !== 'circular') {
+    const requestedTracks = input.tracks ?? [];
+    const colByName = new Map<string, MetadataColumn>();
+    for (const col of metaTable.columns) colByName.set(col.name, col);
+
+    const activeConfigs: VphyTrackConfig[] =
+      requestedTracks.length > 0
+        ? requestedTracks.filter((t) => t.visible && colByName.has(t.column))
+        : [];
+
+    const maxMetaTotalW = contentW * 0.28;
+    const rawWidths = activeConfigs.map((cfg) =>
+      cfg.kind === 'continuous'
+        ? Math.max(6.5, Math.min(13, contentW * 0.036))
+        : Math.max(5.5, Math.min(11, contentW * 0.028))
+    );
+    const totalRaw = rawWidths.reduce((a, b) => a + b, 0) + Math.max(0, activeConfigs.length - 1) * 2;
+    const shrink = totalRaw > maxMetaTotalW && totalRaw > 0 ? maxMetaTotalW / totalRaw : 1;
+
+    for (let i = 0; i < activeConfigs.length; i++) {
+      const cfg = activeConfigs[i]!;
+      const colMeta = colByName.get(cfg.column)!;
+      resolvedTracks.push({
+        config: cfg,
+        columnMeta: colMeta,
+        widthPt: rawWidths[i]! * shrink,
+        categoryColors:
+          cfg.kind === 'categorical'
+            ? buildCategoryColorMap(colMeta.uniqueValues ?? [], cfg.categoryColors)
+            : undefined,
+        palette: cfg.palette ?? input.defaultContinuousPalette ?? 'Blues',
+      });
+    }
+  }
+
+  // Resolve branch coloring map (optional trait/column)
+  let branchColorCol: string | null = input.colorBranchesBy ?? null;
+  let branchCategoryColors: Record<string, string> | null = null;
+  if (branchColorCol) {
+    const uniq = new Set<string>();
+    for (let u = 0; u < n; u++) {
+      const tv = tree.annotations[u]?.traits[branchColorCol];
+      if (typeof tv === 'string' && tv) uniq.add(tv);
+    }
+    if (metaTable) {
+      const col = metaTable.columns.find((c) => c.name === branchColorCol);
+      if (col?.uniqueValues) {
+        for (const v of col.uniqueValues) uniq.add(v);
+      }
+    }
+    if (uniq.size > 0) {
+      branchCategoryColors = buildCategoryColorMap(Array.from(uniq).sort());
+    } else {
+      branchColorCol = null;
+    }
+  }
+
+  // Build legend blocks BEFORE allocating tree height so legend NEVER overlaps tree or tracks!
+  const legendBlocks: LegendBlock[] = [];
+  if (showLegends) {
+    if (branchColorCol && branchCategoryColors && !resolvedTracks.some((t) => t.config.column === branchColorCol)) {
+      legendBlocks.push({
+        title: branchColorCol,
+        kind: 'categorical',
+        items: Object.entries(branchCategoryColors).map(([label, color]) => ({ label, color })),
+      });
+    }
+    for (const tr of resolvedTracks) {
+      if (tr.config.kind === 'categorical' && tr.categoryColors) {
+        legendBlocks.push({
+          title: tr.config.column,
+          kind: 'categorical',
+          items: Object.entries(tr.categoryColors).map(([label, color]) => ({ label, color })),
+        });
+      } else if (tr.config.kind === 'continuous') {
+        const mn = tr.columnMeta.min ?? 0;
+        const mx = tr.columnMeta.max ?? 1;
+        legendBlocks.push({
+          title: tr.config.column,
+          kind: 'continuous',
+          palette: tr.palette,
+          minLabel: Number.isInteger(mn) ? String(mn) : mn.toFixed(1),
+          maxLabel: Number.isInteger(mx) ? String(mx) : mx.toFixed(1),
+        });
+      }
+    }
+    if (showSnpTrack) {
+      legendBlocks.push({
+        title: input.snpTrackMode === 'aa' ? 'AA / NT' : 'SNPs',
+        kind: 'symbol',
+        items:
+          input.snpTrackMode === 'aa'
+            ? [
+                { label: 'Non-syn', color: '#D55E00' },
+                { label: 'Syn', color: '#56B4E9' },
+                { label: 'Gap', color: '#94A3B8' },
+              ]
+            : [
+                { label: 'A', color: NT_COLORS['A']! },
+                { label: 'C', color: NT_COLORS['C']! },
+                { label: 'G', color: NT_COLORS['G']! },
+                { label: 'T', color: NT_COLORS['T']! },
+                { label: 'Gap', color: NT_COLORS['-']! },
+              ],
+      });
+    }
+    if (showHpdBars && hasBeastHeights && input.layoutMode !== 'circular') {
+      legendBlocks.push({
+        title: 'Node',
+        kind: 'symbol',
+        items: [{ label: '95% HPD', color: HPD_COLOR }],
+      });
+    }
+    if (showRecombination && showSnpTrack) {
+      legendBlocks.push({
+        title: 'Recomb',
+        kind: 'symbol',
+        items: [{ label: 'Breakpoint', color: RECOMB_COLOR }],
+      });
+    }
+  }
+
+  const legendPlan = layoutLegends(legendBlocks, contentBox.minX, contentW, baseFontPt);
+  const legendReserveH = legendPlan.heightPt > 0 ? legendPlan.heightPt + 6 : 0;
+
+  const axisBandH = showScaleBar || isCalendarAxis ? Math.max(14, axisFontPt * 2.5) : 4;
+  const headerBandH = showGenomeMap
+    ? showRecombination
+      ? 42
+      : 30
+    : resolvedTracks.length > 0 || showSnpTrack
+      ? Math.max(13, baseFontPt * 2.2)
+      : 2;
+
+  const plotTop = contentBox.minY + headerBandH;
+  const legendTop = contentBox.maxY - legendPlan.heightPt;
+  const plotBottom = Math.max(plotTop + 24, contentBox.maxY - legendReserveH - axisBandH);
+  const plotH = plotBottom - plotTop;
+
+  const legendBox: BBox | null =
+    legendPlan.heightPt > 0
+      ? makeBBox(contentBox.minX, legendTop, contentBox.maxX, contentBox.maxY)
+      : null;
+
+  if (legendBox) {
+    layerMap.legends.push(...legendPlan.emitAtTopY(legendTop));
+  }
+
+  const tipRows: TipRowCoordinate[] = [];
+  const trackRows: TrackRowGeometry[] = [];
+  const visibleTipLabelTexts: string[] = [];
+  const visibleAxisTexts: string[] = [];
+
+  // =========================================================================
+  // CIRCULAR / RADIAL LAYOUT BRANCH
+  // =========================================================================
+  if (input.layoutMode === 'circular') {
+    const cx = contentBox.minX + contentW / 2;
+    const cy = plotTop + plotH / 2;
+    const maxAllowedRadius = Math.min(contentW, plotH) / 2 - 4;
+    const labelRingReserve = showTipLabels ? Math.min(maxAllowedRadius * 0.34, Math.max(26, baseFontPt * 7.5)) : 4;
+    const treeRadius = Math.max(20, maxAllowedRadius - labelRingReserve);
+
+    let maxR = 0;
+    for (let u = 0; u < n; u++) {
+      if (visibleNodeMask[u] && rawX[u]! > maxR) maxR = rawX[u]!;
+    }
+    if (maxR <= 1e-12) maxR = 1;
+
+    const nodeAngle = new Float64Array(n);
+    const nodeRadius = new Float64Array(n);
+    const angularSpan = Math.PI * 1.92; // leave crisp 14 deg visual gap at 3 o'clock
+    const startAngle = -Math.PI * 0.96;
+
+    for (let r = 0; r < displayedRows.length; r++) {
+      const row = displayedRows[r]!;
+      const ang = startAngle + ((r + 0.5) / rowCount) * angularSpan;
+      nodeAngle[row.nodeIndex] = ang;
+      nodeRadius[row.nodeIndex] = (rawX[row.nodeIndex]! / maxR) * treeRadius;
+    }
+
+    // Internal node angles = midpoint of first and last visible child angle
+    for (let i = 0; i < n; i++) {
+      const u = post[i]!;
+      if (!visibleNodeMask[u] || nodeRowIndex[u] !== -1) continue;
+      let minA = Infinity;
+      let maxA = -Infinity;
+      for (let c = tree.firstChild[u]!; c !== -1; c = tree.nextSibling[c]!) {
+        if (!visibleNodeMask[c]) continue;
+        const a = nodeAngle[c]!;
+        if (a < minA) minA = a;
+        if (a > maxA) maxA = a;
+      }
+      nodeAngle[u] = Number.isFinite(minA) ? 0.5 * (minA + maxA) : 0;
+      nodeRadius[u] = (rawX[u]! / maxR) * treeRadius;
+    }
+
+    // Draw circular arcs + radial branches
+    for (let u = 0; u < n; u++) {
+      if (!visibleNodeMask[u]) continue;
+      const p = tree.parent[u]!;
+      if (p !== -1 && visibleNodeMask[p]) {
+        const ang = nodeAngle[u]!;
+        const r0 = nodeRadius[p]!;
+        const r1 = nodeRadius[u]!;
+        const x1 = cx + r0 * Math.cos(ang);
+        const y1 = cy + r0 * Math.sin(ang);
+        const x2 = cx + r1 * Math.cos(ang);
+        const y2 = cy + r1 * Math.sin(ang);
+        const isSel = input.selectedNodeId === u;
+        layerMap.branches.push({
+          kind: 'line',
+          id: `rad-branch-${u}`,
+          x1,
+          y1,
+          x2,
+          y2,
+          stroke: isSel ? SELECT_COLOR : INK_PRIMARY,
+          strokeWidth: isSel ? branchStrokePt * 1.9 : branchStrokePt,
+          lineCap: 'round',
+          bbox: makeBBox(x1, y1, x2, y2),
+          meta: { role: 'branch', nodeIndex: u, interactive: true },
+        });
+      }
+
+      // Clade arc connecting first child to last child at radius nodeRadius[u]
+      if (!tree.isTip[u] && !collapsedSet.has(u)) {
+        const rArc = nodeRadius[u]!;
+        if (rArc > 0.5) {
+          let minA = Infinity;
+          let maxA = -Infinity;
+          for (let c = tree.firstChild[u]!; c !== -1; c = tree.nextSibling[c]!) {
+            if (!visibleNodeMask[c]) continue;
+            const a = nodeAngle[c]!;
+            if (a < minA) minA = a;
+            if (a > maxA) maxA = a;
+          }
+          if (Number.isFinite(minA) && maxA - minA > 1e-4) {
+            const ax1 = cx + rArc * Math.cos(minA);
+            const ay1 = cy + rArc * Math.sin(minA);
+            const ax2 = cx + rArc * Math.cos(maxA);
+            const ay2 = cy + rArc * Math.sin(maxA);
+            const largeArc = maxA - minA > Math.PI ? 1 : 0;
+            const d = `M ${ax1.toFixed(3)} ${ay1.toFixed(3)} A ${rArc.toFixed(3)} ${rArc.toFixed(3)} 0 ${largeArc} 1 ${ax2.toFixed(3)} ${ay2.toFixed(3)}`;
+            layerMap.branches.push({
+              kind: 'path',
+              id: `arc-clade-${u}`,
+              d,
+              stroke: INK_PRIMARY,
+              strokeWidth: branchStrokePt,
+              lineCap: 'round',
+              bbox: makeBBox(cx - rArc, cy - rArc, cx + rArc, cy + rArc),
+              meta: { role: 'branch', nodeIndex: u, interactive: true },
+            });
+          }
+        }
+      }
+    }
+
+    // Collision-checked radially rotated tip labels strictly inside contentBox
+    const placedLabelBoxes: BBox[] = [];
+    const tipFontPt = Math.max(4.6, baseFontPt * 0.9);
+    const radialOrder = displayedRows.map((_, i) => i);
+    // Prioritize highlighted / search-matched tips first
+    radialOrder.sort((ia, ib) => {
+      const aPri =
+        highlightedTips.has(displayedRows[ia]!.nodeIndex) || searchMatchedTips.has(displayedRows[ia]!.nodeIndex)
+          ? 0
+          : 1;
+      const bPri =
+        highlightedTips.has(displayedRows[ib]!.nodeIndex) || searchMatchedTips.has(displayedRows[ib]!.nodeIndex)
+          ? 0
+          : 1;
+      return aPri - bPri || ia - ib;
+    });
+
+    const visibleFlags = new Uint8Array(displayedRows.length);
+    if (showTipLabels) {
+      for (const idx of radialOrder) {
+        const row = displayedRows[idx]!;
+        const ang = nodeAngle[row.nodeIndex]!;
+        const rEnd = nodeRadius[row.nodeIndex]! + 3;
+        const lx = cx + rEnd * Math.cos(ang);
+        const ly = cy + rEnd * Math.sin(ang);
+        const isLeftHalf = Math.cos(ang) < 0;
+        const rotDeg = isLeftHalf ? (ang * 180) / Math.PI + 180 : (ang * 180) / Math.PI;
+        const anchor: TextAnchor = isLeftHalf ? 'end' : 'start';
+        const fitted = fitTextToWidth(row.label, Math.max(16, labelRingReserve - 5), tipFontPt, 'normal');
+        if (!fitted.text) continue;
+
+        const isHi = highlightedTips.has(row.nodeIndex) || searchMatchedTips.has(row.nodeIndex);
+        const tNode = makeTextNode(
+          `tip-label-${row.nodeIndex}`,
+          fitted.text,
+          lx,
+          ly,
+          tipFontPt,
+          isHi ? 'bold' : 'normal',
+          isHi ? SELECT_COLOR : INK_PRIMARY,
+          anchor,
+          { role: 'tip-label', nodeIndex: row.nodeIndex, tipName: row.tipName, interactive: true },
+          rotDeg
+        );
+
+        // Strictly inside contentBox and zero overlap with placed tip labels
+        const inside =
+          tNode.bbox.minX >= contentBox.minX &&
+          tNode.bbox.maxX <= contentBox.maxX &&
+          tNode.bbox.minY >= plotTop &&
+          tNode.bbox.maxY <= plotBottom;
+        if (!inside) continue;
+
+        let collides = false;
+        for (let k = 0; k < placedLabelBoxes.length; k++) {
+          if (boxesOverlap(tNode.bbox, placedLabelBoxes[k]!, 0.5)) {
+            collides = true;
+            break;
+          }
+        }
+        if (collides) continue;
+
+        placedLabelBoxes.push(tNode.bbox);
+        visibleFlags[idx] = 1;
+        layerMap['tip-labels'].push(tNode);
+        visibleTipLabelTexts.push(fitted.text);
+      }
+    }
+
+    for (let r = 0; r < displayedRows.length; r++) {
+      const row = displayedRows[r]!;
+      const ang = nodeAngle[row.nodeIndex]!;
+      const rad = nodeRadius[row.nodeIndex]!;
+      tipRows.push({
+        nodeIndex: row.nodeIndex,
+        tipName: row.tipName,
+        x: cx + rad * Math.cos(ang),
+        y: cy + rad * Math.sin(ang),
+        angleRad: ang,
+        rowHeight: (angularSpan * treeRadius) / rowCount,
+        labelVisible: visibleFlags[r] === 1,
+      });
+    }
+
+    // Scale bar in bottom-left of circular plot
+    if (showScaleBar && maxR > 0) {
+      const barVal = niceStep(maxR * 0.28, 1);
+      const barLen = Math.min(contentW * 0.25, Math.max(16, (barVal / maxR) * treeRadius));
+      const actualVal = (barLen / treeRadius) * maxR;
+      const sx1 = contentBox.minX + 4;
+      const sx2 = sx1 + barLen;
+      const sy = plotBottom + 5;
+      layerMap['grid-and-axes'].push({
+        kind: 'line',
+        id: 'scale-bar-line',
+        x1: sx1,
+        y1: sy,
+        x2: sx2,
+        y2: sy,
+        stroke: INK_PRIMARY,
+        strokeWidth: 0.9,
+        bbox: makeBBox(sx1, sy, sx2, sy),
+        meta: { role: 'scale-bar' },
+      });
+      const sbText = formatAxisTick(actualVal, barVal, false);
+      const sbNode = makeTextNode(
+        'scale-bar-label',
+        sbText,
+        (sx1 + sx2) / 2,
+        sy + axisFontPt + 2.5,
+        axisFontPt,
+        'normal',
+        INK_SECONDARY,
+        'middle',
+        { role: 'axis-label' }
+      );
+      layerMap['grid-and-axes'].push(sbNode);
+      visibleAxisTexts.push(sbText);
+    }
+
+    const treeBox = makeBBox(cx - maxAllowedRadius, cy - maxAllowedRadius, cx + maxAllowedRadius, cy + maxAllowedRadius);
+    const layers: SceneLayer[] = SCENE_LAYER_NAMES.map((name) => ({ name, nodes: layerMap[name] }));
+    const primitiveCount = layers.reduce((acc, l) => acc + l.nodes.length, 0);
+
+    return {
+      version: '1.0.0',
+      widthPt,
+      heightPt,
+      widthMm,
+      heightMm,
+      marginsPt,
+      layoutMode: input.layoutMode,
+      journalPreset: input.journalPreset,
+      layers,
+      tipRows,
+      trackRows,
+      regions: {
+        page: makeBBox(0, 0, widthPt, heightPt),
+        content: contentBox,
+        tree: treeBox,
+        tipLabels: treeBox,
+        metadataTracks: null,
+        snpHighlighter: null,
+        genomeMap: null,
+        legend: legendBox,
+      },
+      visibleTipLabelTexts,
+      visibleAxisTexts,
+      stats: {
+        totalNodes: n,
+        renderedTips: displayedRows.length,
+        visibleTipLabels: visibleTipLabelTexts.length,
+        collapsedClades: collapsedCladeCount,
+        primitiveCount,
+      },
+    };
+  }
+
+  // =========================================================================
+  // RECTANGULAR / CLADOGRAM / TIME-SCALED LAYOUT BRANCH
+  // =========================================================================
+
+  // Horizontal band partitioning (right-to-left: SNP -> Metadata -> Tip Labels -> Tree)
+  const snpW = showSnpTrack ? Math.max(48, Math.min(185, contentW * (resolvedTracks.length > 0 ? 0.27 : 0.34))) : 0;
+  const snpGap = showSnpTrack ? 6 : 0;
+
+  const trackGap = 2.0;
+  const metaW =
+    resolvedTracks.length > 0
+      ? resolvedTracks.reduce((a, t) => a + t.widthPt, 0) + Math.max(0, resolvedTracks.length - 1) * trackGap
+      : 0;
+  const metaGap = resolvedTracks.length > 0 ? 5 : 0;
+
+  // Measure actual tip labels (sample up to 120 for speed on 5,000-tip trees)
+  const rowHeight = plotH / rowCount;
+  const tipFontPt = Math.max(4.6, Math.min(baseFontPt, rowHeight * 0.78 > 4.6 ? Math.min(baseFontPt, rowHeight * 0.78) : baseFontPt));
+
+  let maxMeasuredTipW = 0;
+  if (showTipLabels) {
+    const stride = Math.max(1, Math.floor(displayedRows.length / 120));
+    for (let i = 0; i < displayedRows.length; i += stride) {
+      const w = measureTextPt(displayedRows[i]!.label, tipFontPt, 'normal').width;
+      if (w > maxMeasuredTipW) maxMeasuredTipW = w;
+    }
+  }
+
+  const remainingForTreeAndLabels = Math.max(40, contentW - snpW - snpGap - metaW - metaGap);
+  const maxLabelShare = showSnpTrack || resolvedTracks.length > 0 ? 0.36 : 0.44;
+  const labelW = showTipLabels
+    ? Math.min(Math.max(34, maxMeasuredTipW + 3), remainingForTreeAndLabels * maxLabelShare)
+    : 0;
+  const labelGap = showTipLabels ? 4 : 0;
+  const treeW = Math.max(36, remainingForTreeAndLabels - labelW - labelGap);
+
+  const treeMinX = contentBox.minX;
+  const treeMaxX = treeMinX + treeW;
+  const labelMinX = treeMaxX + labelGap;
+  const labelMaxX = labelMinX + labelW;
+  const metaMinX = labelMaxX + (resolvedTracks.length > 0 ? metaGap : 0);
+  const metaMaxX = metaMinX + metaW;
+  const snpMinX = (resolvedTracks.length > 0 ? metaMaxX : labelMaxX) + (showSnpTrack ? snpGap : 0);
+  const snpMaxX = snpMinX + snpW;
+
+  const treeRegion = makeBBox(treeMinX, plotTop, treeMaxX, plotBottom);
+  const tipLabelsRegion = makeBBox(labelMinX, plotTop, labelMaxX, plotBottom);
+  const metadataRegion = resolvedTracks.length > 0 ? makeBBox(metaMinX, plotTop, metaMaxX, plotBottom) : null;
+  const snpRegion = showSnpTrack ? makeBBox(snpMinX, plotTop, snpMaxX, plotBottom) : null;
+  const genomeMapRegion =
+    showGenomeMap && snpRegion ? makeBBox(snpMinX, contentBox.minY, snpMaxX, plotTop - 3) : null;
+
+  // 4. Compute X domain INCLUDING all visible HPD intervals so zero HPD bars EVER clip outside margins!
+  let xDomainMin = Infinity;
+  let xDomainMax = -Infinity;
+  const hpdRawRange = new Map<number, [number, number]>();
+
+  const refDateForHpd = Number.isFinite(calendarRefMaxDate) ? calendarRefMaxDate : maxRootDist;
+
+  for (let u = 0; u < n; u++) {
+    if (!visibleNodeMask[u]) continue;
+    const xVal = rawX[u]!;
+    if (xVal < xDomainMin) xDomainMin = xVal;
+    if (xVal > xDomainMax) xDomainMax = xVal;
+
+    if (showHpdBars && input.layoutMode !== 'cladogram') {
+      const hpd = tree.annotations[u]?.height95Hpd;
+      if (hpd) {
+        let loX: number;
+        let hiX: number;
+        if (isCalendarAxis) {
+          loX = refDateForHpd - hpd[1];
+          hiX = refDateForHpd - hpd[0];
+        } else {
+          // Phylogram coordinates: convert height difference around node's own rawX
+          const nodeHeight = tree.annotations[u]?.height;
+          if (nodeHeight !== undefined && Number.isFinite(nodeHeight)) {
+            loX = xVal - (hpd[1] - nodeHeight);
+            hiX = xVal + (nodeHeight - hpd[0]);
+          } else {
+            loX = Math.max(0, maxRootDist - hpd[1]);
+            hiX = Math.max(0, maxRootDist - hpd[0]);
+          }
+        }
+        if (loX > hiX) [loX, hiX] = [hiX, loX];
+        hpdRawRange.set(u, [loX, hiX]);
+        if (loX < xDomainMin) xDomainMin = loX;
+        if (hiX > xDomainMax) xDomainMax = hiX;
+      }
+    }
+  }
+
+  // Also include collapsed clade tips' max X
+  for (const row of displayedRows) {
+    if (row.isCollapsedClade) {
+      if (row.collapsedMaxXRaw > xDomainMax) xDomainMax = row.collapsedMaxXRaw;
+      if (row.collapsedMinXRaw < xDomainMin) xDomainMin = row.collapsedMinXRaw;
+    }
+  }
+
+  if (!Number.isFinite(xDomainMin) || !Number.isFinite(xDomainMax)) {
+    xDomainMin = 0;
+    xDomainMax = 1;
+  }
+  if (xDomainMax - xDomainMin < 1e-12) {
+    xDomainMax = xDomainMin + 1;
+  }
+
+  const xSpan = xDomainMax - xDomainMin;
+  // Small symmetric padding (1.5 pt) inside treeRegion so node markers & HPD caps never touch edges
+  const innerPadX = 1.5;
+  const usableTreeW = Math.max(10, treeW - innerPadX * 2);
+  const mapX = (val: number): number => treeMinX + innerPadX + ((val - xDomainMin) / xSpan) * usableTreeW;
+
+  // 5. Compute exact node (x, y) coordinates (rows locked to exact center y_r!)
+  const nodeX = new Float64Array(n);
+  const nodeY = new Float64Array(n);
+
+  for (let r = 0; r < displayedRows.length; r++) {
+    const row = displayedRows[r]!;
+    nodeX[row.nodeIndex] = mapX(rawX[row.nodeIndex]!);
+    nodeY[row.nodeIndex] = plotTop + (r + 0.5) * rowHeight;
+  }
+
+  for (let i = 0; i < n; i++) {
+    const u = post[i]!;
+    if (!visibleNodeMask[u] || nodeRowIndex[u] !== -1) continue;
+    nodeX[u] = mapX(rawX[u]!);
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (let c = tree.firstChild[u]!; c !== -1; c = tree.nextSibling[c]!) {
+      if (!visibleNodeMask[c]) continue;
+      const cy = nodeY[c]!;
+      if (cy < minY) minY = cy;
+      if (cy > maxY) maxY = cy;
+    }
+    nodeY[u] = Number.isFinite(minY) ? 0.5 * (minY + maxY) : plotTop + plotH / 2;
+  }
+
+  // 6. Layer: grid-and-axes (Calendar axis OR phylogram scale bar)
+  if (isCalendarAxis) {
+    const targetTicks = Math.max(3, Math.min(7, Math.floor(treeW / 38)));
+    const step = niceStep(xSpan, targetTicks);
+    const firstTick = Math.ceil((xDomainMin - 1e-9) / step) * step;
+    const axisY = plotBottom + 3;
+
+    // Horizontal axis baseline
+    layerMap['grid-and-axes'].push({
+      kind: 'line',
+      id: 'time-axis-line',
+      x1: treeMinX,
+      y1: axisY,
+      x2: treeMaxX,
+      y2: axisY,
+      stroke: AXIS_COLOR,
+      strokeWidth: 0.6,
+      bbox: makeBBox(treeMinX, axisY, treeMaxX, axisY),
+      meta: { role: 'axis-line' },
+    });
+
+    let lastTickLabelMaxX = -Infinity;
+    let tickIdx = 0;
+    for (let t = firstTick; t <= xDomainMax + step * 1e-6; t += step) {
+      const tx = mapX(t);
+      if (tx < treeMinX - 0.1 || tx > treeMaxX + 0.1) continue;
+
+      // Subtle vertical gridline
+      layerMap['grid-and-axes'].push({
+        kind: 'line',
+        id: `time-grid-${tickIdx}`,
+        x1: tx,
+        y1: plotTop,
+        x2: tx,
+        y2: plotBottom,
+        stroke: GRID_COLOR,
+        strokeWidth: 0.4,
+        dash: [2, 2],
+        bbox: makeBBox(tx, plotTop, tx, plotBottom),
+        meta: { role: 'axis-line' },
+      });
+
+      // Tick mark
+      layerMap['grid-and-axes'].push({
+        kind: 'line',
+        id: `time-tick-${tickIdx}`,
+        x1: tx,
+        y1: axisY,
+        x2: tx,
+        y2: axisY + 2.5,
+        stroke: AXIS_COLOR,
+        strokeWidth: 0.55,
+        bbox: makeBBox(tx, axisY, tx, axisY + 2.5),
+        meta: { role: 'axis-line' },
+      });
+
+      const labelStr = formatAxisTick(t, step, true);
+      const lblMetrics = measureTextPt(labelStr, axisFontPt, 'normal');
+      // Clamp horizontal alignment near margins so axis labels never clip
+      let anchor: TextAnchor = 'middle';
+      let lx = tx;
+      if (tx - lblMetrics.width / 2 < contentBox.minX) {
+        anchor = 'start';
+        lx = contentBox.minX;
+      } else if (tx + lblMetrics.width / 2 > treeMaxX) {
+        anchor = 'end';
+        lx = treeMaxX;
+      }
+
+      const tNode = makeTextNode(
+        `time-label-${tickIdx}`,
+        labelStr,
+        lx,
+        axisY + 2.5 + lblMetrics.ascent + 1.2,
+        axisFontPt,
+        'normal',
+        INK_SECONDARY,
+        anchor,
+        { role: 'axis-label' }
+      );
+
+      if (tNode.bbox.minX >= lastTickLabelMaxX + 3 && tNode.bbox.maxY <= contentBox.maxY) {
+        layerMap['grid-and-axes'].push(tNode);
+        visibleAxisTexts.push(labelStr);
+        lastTickLabelMaxX = tNode.bbox.maxX;
+      }
+      tickIdx++;
+    }
+  } else if (showScaleBar && input.layoutMode !== 'cladogram') {
+    const stepVal = niceStep(xSpan * 0.25, 1);
+    const barPx = Math.max(18, Math.min(treeW * 0.35, (stepVal / xSpan) * usableTreeW));
+    const exactVal = (barPx / usableTreeW) * xSpan;
+    const displayVal = Math.abs(exactVal - stepVal) / Math.max(1e-12, stepVal) < 0.05 ? stepVal : exactVal;
+
+    const sx1 = treeMinX + innerPadX;
+    const sx2 = sx1 + barPx;
+    const sy = plotBottom + 5;
+    layerMap['grid-and-axes'].push({
+      kind: 'line',
+      id: 'scale-bar-line',
+      x1: sx1,
+      y1: sy,
+      x2: sx2,
+      y2: sy,
+      stroke: INK_PRIMARY,
+      strokeWidth: 0.85,
+      bbox: makeBBox(sx1, sy, sx2, sy),
+      meta: { role: 'scale-bar' },
+    });
+    layerMap['grid-and-axes'].push({
+      kind: 'line',
+      id: 'scale-bar-cap-l',
+      x1: sx1,
+      y1: sy - 1.8,
+      x2: sx1,
+      y2: sy + 1.8,
+      stroke: INK_PRIMARY,
+      strokeWidth: 0.7,
+      bbox: makeBBox(sx1, sy - 1.8, sx1, sy + 1.8),
+      meta: { role: 'scale-bar' },
+    });
+    layerMap['grid-and-axes'].push({
+      kind: 'line',
+      id: 'scale-bar-cap-r',
+      x1: sx2,
+      y1: sy - 1.8,
+      x2: sx2,
+      y2: sy + 1.8,
+      stroke: INK_PRIMARY,
+      strokeWidth: 0.7,
+      bbox: makeBBox(sx2, sy - 1.8, sx2, sy + 1.8),
+      meta: { role: 'scale-bar' },
+    });
+
+    const sbText = formatAxisTick(displayVal, stepVal, false);
+    const lblM = measureTextPt(sbText, axisFontPt, 'normal');
+    const sbNode = makeTextNode(
+      'scale-bar-label',
+      sbText,
+      (sx1 + sx2) / 2,
+      sy + lblM.ascent + 2.2,
+      axisFontPt,
+      'normal',
+      INK_SECONDARY,
+      'middle',
+      { role: 'axis-label' }
+    );
+    layerMap['grid-and-axes'].push(sbNode);
+    visibleAxisTexts.push(sbText);
+  }
+
+  // 7. Layer: hpd-bars (95% HPD node uncertainty intervals — guaranteed inside treeRegion!)
+  if (showHpdBars && hpdRawRange.size > 0) {
+    const barH = Math.max(1.4, Math.min(3.2, rowHeight * 0.42));
+    for (const [u, [loRaw, hiRaw]] of hpdRawRange.entries()) {
+      if (!visibleNodeMask[u] || tree.isTip[u]) continue;
+      const x1 = Math.max(treeMinX, Math.min(treeMaxX, mapX(loRaw)));
+      const x2 = Math.max(treeMinX, Math.min(treeMaxX, mapX(hiRaw)));
+      const w = Math.max(0.8, x2 - x1);
+      const y = nodeY[u]! - barH / 2;
+      layerMap['hpd-bars'].push({
+        kind: 'rect',
+        id: `hpd-bar-${u}`,
+        x: x1,
+        y,
+        width: w,
+        height: barH,
+        rx: barH / 2,
+        fill: HPD_COLOR,
+        opacity: 0.48,
+        bbox: makeBBox(x1, y, x1 + w, y + barH),
+        meta: { role: 'hpd-bar', nodeIndex: u, interactive: true },
+      });
+    }
+  }
+
+  // Helper to resolve optional branch stroke color by trait/metadata column
+  const getBranchColor = (nodeIdx: number): string => {
+    if (input.selectedNodeId === nodeIdx) return SELECT_COLOR;
+    if (highlightedTips.has(nodeIdx)) return HIGHLIGHT_COLOR;
+    if (branchColorCol && branchCategoryColors) {
+      const tv = tree.annotations[nodeIdx]?.traits[branchColorCol];
+      if (typeof tv === 'string' && branchCategoryColors[tv]) {
+        return branchCategoryColors[tv]!;
+      }
+      if (tree.isTip[nodeIdx] && metaTable) {
+        const mv = metaTable.rowsByTipName[tree.names[nodeIdx] ?? '']?.[branchColorCol];
+        if (typeof mv === 'string' && branchCategoryColors[mv]) {
+          return branchCategoryColors[mv]!;
+        }
+      }
+    }
+    return INK_PRIMARY;
+  };
+
+  // 8. Layer: branches + collapsed clade triangles
+  const effectiveBranchStroke = rowCount > 800 ? Math.min(0.4, branchStrokePt) : branchStrokePt;
+  for (let u = 0; u < n; u++) {
+    if (!visibleNodeMask[u]) continue;
+    const ux = nodeX[u]!;
+    const uy = nodeY[u]!;
+    const p = tree.parent[u]!;
+
+    // Horizontal branch from parent x to child x at child y
+    if (p !== -1 && visibleNodeMask[p]) {
+      const px = nodeX[p]!;
+      const stroke = getBranchColor(u);
+      const isAccented = input.selectedNodeId === u || highlightedTips.has(u);
+      layerMap.branches.push({
+        kind: 'line',
+        id: `branch-h-${u}`,
+        x1: px,
+        y1: uy,
+        x2: ux,
+        y2: uy,
+        stroke,
+        strokeWidth: isAccented ? Math.max(1.2, effectiveBranchStroke * 2) : effectiveBranchStroke,
+        lineCap: 'round',
+        bbox: makeBBox(px, uy, ux, uy),
+        meta: { role: 'branch', nodeIndex: u, interactive: true },
+      });
+    }
+
+    // Vertical connector spanning visible children of internal uncollapsed node
+    if (!tree.isTip[u] && !collapsedSet.has(u)) {
+      let minCy = Infinity;
+      let maxCy = -Infinity;
+      for (let c = tree.firstChild[u]!; c !== -1; c = tree.nextSibling[c]!) {
+        if (!visibleNodeMask[c]) continue;
+        const cy = nodeY[c]!;
+        if (cy < minCy) minCy = cy;
+        if (cy > maxCy) maxCy = cy;
+      }
+      if (Number.isFinite(minCy) && maxCy > minCy) {
+        const stroke = getBranchColor(u);
+        layerMap.branches.push({
+          kind: 'line',
+          id: `branch-v-${u}`,
+          x1: ux,
+          y1: minCy,
+          x2: ux,
+          y2: maxCy,
+          stroke,
+          strokeWidth: input.selectedNodeId === u ? Math.max(1.2, effectiveBranchStroke * 2) : effectiveBranchStroke,
+          lineCap: 'round',
+          bbox: makeBBox(ux, minCy, ux, maxCy),
+          meta: { role: 'branch', nodeIndex: u, interactive: true },
+        });
+      }
+    }
+  }
+
+  // Collapsed clade triangles
+  for (let r = 0; r < displayedRows.length; r++) {
+    const row = displayedRows[r]!;
+    if (!row.isCollapsedClade) continue;
+    const u = row.nodeIndex;
+    const ux = nodeX[u]!;
+    const uy = nodeY[u]!;
+    const rightX = Math.max(ux + 8, Math.min(treeMaxX, mapX(row.collapsedMaxXRaw)));
+    const halfH = Math.max(2.2, Math.min(10, rowHeight * 0.42));
+    const d = `M ${ux.toFixed(3)} ${uy.toFixed(3)} L ${rightX.toFixed(3)} ${(uy - halfH).toFixed(3)} L ${rightX.toFixed(3)} ${(uy + halfH).toFixed(3)} Z`;
+    const fill = input.selectedNodeId === u ? '#FFEDD5' : '#E2E8F0';
+    const stroke = input.selectedNodeId === u ? SELECT_COLOR : INK_SECONDARY;
+    layerMap.branches.push({
+      kind: 'path',
+      id: `collapsed-clade-${u}`,
+      d,
+      fill,
+      stroke,
+      strokeWidth: 0.7,
+      lineJoin: 'round',
+      bbox: makeBBox(ux, uy - halfH, rightX, uy + halfH),
+      meta: { role: 'collapsed-clade', nodeIndex: u, interactive: true },
+    });
+  }
+
+  // Highlighted / search-matched tip dots
+  for (let r = 0; r < displayedRows.length; r++) {
+    const row = displayedRows[r]!;
+    const u = row.nodeIndex;
+    if (highlightedTips.has(u) || searchMatchedTips.has(u)) {
+      const tx = nodeX[u]!;
+      const ty = nodeY[u]!;
+      const rad = Math.max(1.4, Math.min(2.6, rowHeight * 0.35));
+      layerMap.branches.push({
+        kind: 'circle',
+        id: `tip-highlight-${u}`,
+        cx: tx,
+        cy: ty,
+        r: rad,
+        fill: highlightedTips.has(u) ? SELECT_COLOR : HIGHLIGHT_COLOR,
+        stroke: '#FFFFFF',
+        strokeWidth: 0.4,
+        bbox: makeBBox(tx - rad, ty - rad, tx + rad, ty + rad),
+        meta: { role: 'branch', nodeIndex: u, tipName: row.tipName, interactive: true },
+      });
+    }
+  }
+
+  // 9. Layer: node-supports (crisp publication circles for high support, optional non-overlapping text on sparse trees)
+  if (showNodeSupports && rowCount <= 1500) {
+    const placedSupportBoxes: BBox[] = [];
+    const supFontPt = Math.max(4.4, baseFontPt * 0.74);
+    const dotR = Math.max(1.0, Math.min(2.0, rowHeight * 0.25));
+    const showSupportText = rowCount <= 60;
+
+    for (let u = 0; u < n; u++) {
+      if (!visibleNodeMask[u] || tree.isTip[u] || u === tree.rootIndex) continue;
+      const ann = tree.annotations[u];
+      if (!ann) continue;
+      let normSup: number | null = null;
+      let displayStr = '';
+      if (ann.posterior !== undefined && Number.isFinite(ann.posterior)) {
+        normSup = ann.posterior;
+        displayStr = ann.posterior.toFixed(2);
+      } else if (ann.bootstrap !== undefined && Number.isFinite(ann.bootstrap)) {
+        normSup = ann.bootstrap > 1 ? ann.bootstrap / 100 : ann.bootstrap;
+        displayStr = ann.bootstrap > 1 ? String(Math.round(ann.bootstrap)) : ann.bootstrap.toFixed(2);
+      }
+      if (normSup === null || normSup < supportThreshold) continue;
+
+      const ux = nodeX[u]!;
+      const uy = nodeY[u]!;
+
+      // Solid circle for strong support (>= 0.90), hollow ring for moderate (>= threshold)
+      const isStrong = normSup >= 0.9;
+      layerMap['node-supports'].push({
+        kind: 'circle',
+        id: `support-dot-${u}`,
+        cx: ux,
+        cy: uy,
+        r: dotR,
+        fill: isStrong ? INK_PRIMARY : '#FFFFFF',
+        stroke: INK_PRIMARY,
+        strokeWidth: 0.55,
+        bbox: makeBBox(ux - dotR, uy - dotR, ux + dotR, uy + dotR),
+        meta: { role: 'node-support', nodeIndex: u, value: normSup, interactive: true },
+      });
+
+      if (showSupportText) {
+        const lx = ux - dotR - 1.5;
+        const ly = uy - 1.2;
+        const tNode = makeTextNode(
+          `support-txt-${u}`,
+          displayStr,
+          lx,
+          ly,
+          supFontPt,
+          'normal',
+          INK_MUTED,
+          'end',
+          { role: 'node-support', nodeIndex: u, value: normSup }
+        );
+        const inside =
+          tNode.bbox.minX >= treeMinX &&
+          tNode.bbox.maxX <= treeMaxX &&
+          tNode.bbox.minY >= plotTop &&
+          tNode.bbox.maxY <= plotBottom;
+        if (inside && !placedSupportBoxes.some((b) => boxesOverlap(tNode.bbox, b, 0.8))) {
+          placedSupportBoxes.push(tNode.bbox);
+          layerMap['node-supports'].push(tNode);
+        }
+      }
+    }
+  }
+
+  // 10. Layer: tip-labels (exact fontkit collision-aware placement — ZERO overlapping labels!)
+  const tipLabelVisible = new Uint8Array(displayedRows.length);
+  if (showTipLabels && labelW > 8) {
+    const sampleM = measureTextPt('Ag', tipFontPt, 'normal');
+    const baselineOffset = (sampleM.ascent - sampleM.descent) * 0.36;
+    const minVerticalGap = 0.6;
+    const placedYIntervals: Array<[number, number]> = [];
+
+    const canPlaceInterval = (yMin: number, yMax: number): boolean => {
+      if (yMin < contentBox.minY || yMax > contentBox.maxY) return false;
+      for (let i = 0; i < placedYIntervals.length; i++) {
+        const iv = placedYIntervals[i]!;
+        if (yMin - minVerticalGap < iv[1] && yMax + minVerticalGap > iv[0]) {
+          return false;
+        }
+      }
+      return true;
+    };
+
+    const tryPlaceRow = (r: number): void => {
+      const row = displayedRows[r]!;
+      const yCenter = plotTop + (r + 0.5) * rowHeight;
+      const yBase = yCenter + baselineOffset;
+      const isPriority =
+        highlightedTips.has(row.nodeIndex) ||
+        searchMatchedTips.has(row.nodeIndex) ||
+        input.selectedNodeId === row.nodeIndex;
+      const weight: FontWeight = isPriority || row.isCollapsedClade ? 'bold' : 'normal';
+      const fitted = fitTextToWidth(row.label, labelW - 1, tipFontPt, weight);
+      if (!fitted.text) return;
+
+      const yMin = yBase - fitted.metrics.ascent;
+      const yMax = yBase + fitted.metrics.descent;
+      if (!canPlaceInterval(yMin, yMax)) return;
+
+      placedYIntervals.push([yMin, yMax]);
+      tipLabelVisible[r] = 1;
+
+      const tNode = makeTextNode(
+        `tip-label-${row.nodeIndex}`,
+        fitted.text,
+        labelMinX,
+        yBase,
+        tipFontPt,
+        weight,
+        isPriority ? SELECT_COLOR : row.isCollapsedClade ? INK_SECONDARY : INK_PRIMARY,
+        'start',
+        { role: 'tip-label', nodeIndex: row.nodeIndex, tipName: row.tipName, interactive: true }
+      );
+      layerMap['tip-labels'].push(tNode);
+      visibleTipLabelTexts.push(fitted.text);
+
+      // Subtle dashed leader guide from tip branch x to labelMinX on rectangular/time-scaled trees
+      const tipEndX = row.isCollapsedClade
+        ? Math.max(nodeX[row.nodeIndex]! + 8, Math.min(treeMaxX, mapX(row.collapsedMaxXRaw)))
+        : nodeX[row.nodeIndex]!;
+      if (labelMinX - tipEndX > 4 && rowCount <= 250) {
+        layerMap['grid-and-axes'].push({
+          kind: 'line',
+          id: `leader-${row.nodeIndex}`,
+          x1: tipEndX + 1,
+          y1: yCenter,
+          x2: labelMinX - 1.5,
+          y2: yCenter,
+          stroke: '#E2E8F0',
+          strokeWidth: 0.35,
+          dash: [1.5, 1.8],
+          bbox: makeBBox(tipEndX + 1, yCenter, labelMinX - 1.5, yCenter),
+          meta: { role: 'axis-line' },
+        });
+      }
+    };
+
+    // Pass 1: priority tips (selected, brushed in TempEst, search hits, collapsed clades)
+    for (let r = 0; r < displayedRows.length; r++) {
+      const row = displayedRows[r]!;
+      if (
+        row.isCollapsedClade ||
+        highlightedTips.has(row.nodeIndex) ||
+        searchMatchedTips.has(row.nodeIndex) ||
+        input.selectedNodeId === row.nodeIndex
+      ) {
+        tryPlaceRow(r);
+      }
+    }
+
+    // Pass 2: O(N) fast top-to-bottom scan when dense (skip rows until vertical step clears placed interval)
+    const minRowSpacing = Math.max(1, Math.floor((sampleM.lineHeight + minVerticalGap) / Math.max(1e-6, rowHeight)));
+    for (let r = 0; r < displayedRows.length; r += minRowSpacing > 2 ? minRowSpacing : 1) {
+      if (tipLabelVisible[r]) continue;
+      tryPlaceRow(r);
+    }
+  }
+
+  for (let r = 0; r < displayedRows.length; r++) {
+    const row = displayedRows[r]!;
+    const yCenter = plotTop + (r + 0.5) * rowHeight;
+    tipRows.push({
+      nodeIndex: row.nodeIndex,
+      tipName: row.tipName,
+      x: nodeX[row.nodeIndex]!,
+      y: yCenter,
+      rowHeight,
+      labelVisible: tipLabelVisible[r] === 1,
+    });
+  }
+
+  // 11. Layer: metadata-tracks (row-for-row locked within 0.000 pt of tipRow.y!)
+  if (resolvedTracks.length > 0 && metaTable && metadataRegion) {
+    const cellH = rowHeight >= 1.5 ? Math.max(0.8, rowHeight - 0.15) : rowHeight;
+    const headerFontPt = Math.max(4.5, Math.min(baseFontPt * 0.85, 6.2));
+    let curX = metaMinX;
+
+    for (let tIdx = 0; tIdx < resolvedTracks.length; tIdx++) {
+      const tr = resolvedTracks[tIdx]!;
+      const colName = tr.config.column;
+      const colW = tr.widthPt;
+
+      // Track column header centered cleanly above track inside header band
+      const fittedHdr = fitTextToWidth(colName, Math.max(colW + 4, 24), headerFontPt, 'bold');
+      if (fittedHdr.text) {
+        const hdrX = curX + colW / 2;
+        const hdrY = plotTop - 3.5;
+        const hdrNode = makeTextNode(
+          `track-hdr-${tIdx}`,
+          fittedHdr.text,
+          hdrX,
+          hdrY,
+          headerFontPt,
+          'bold',
+          INK_SECONDARY,
+          'middle',
+          { role: 'track-header', column: colName }
+        );
+        // Only emit if header stays within page bounds and doesn't overlap previous track header
+        const prevHdr = layerMap['metadata-tracks'].find(
+          (nd) => nd.kind === 'text' && boxesOverlap(nd.bbox, hdrNode.bbox, 1.0)
+        );
+        if (
+          !prevHdr &&
+          hdrNode.bbox.minX >= contentBox.minX &&
+          hdrNode.bbox.maxX <= contentBox.maxX &&
+          hdrNode.bbox.minY >= contentBox.minY
+        ) {
+          layerMap['metadata-tracks'].push(hdrNode);
+        }
+      }
+
+      const cMin = tr.columnMeta.min ?? 0;
+      const cMax = tr.columnMeta.max ?? 1;
+      const cSpan = Math.max(1e-12, cMax - cMin);
+
+      for (let r = 0; r < displayedRows.length; r++) {
+        const row = displayedRows[r]!;
+        const yCenter = plotTop + (r + 0.5) * rowHeight;
+        const cellY = yCenter - cellH / 2;
+        const rec = metaTable.rowsByTipName[row.tipName];
+        const rawVal = rec ? rec[colName] : null;
+
+        let fill = NA_CELL_FILL;
+        if (rawVal !== null && rawVal !== undefined && rawVal !== '') {
+          if (tr.config.kind === 'categorical' && tr.categoryColors) {
+            fill = tr.categoryColors[String(rawVal)] ?? NA_CELL_FILL;
+          } else if (tr.config.kind === 'continuous' && typeof rawVal === 'number' && Number.isFinite(rawVal)) {
+            fill = sampleContinuousPalette(tr.palette, (rawVal - cMin) / cSpan);
+          }
+        }
+
+        layerMap['metadata-tracks'].push({
+          kind: 'rect',
+          id: `track-${tIdx}-${r}`,
+          x: curX,
+          y: cellY,
+          width: colW,
+          height: cellH,
+          fill,
+          bbox: makeBBox(curX, cellY, curX + colW, cellY + cellH),
+          meta: {
+            role: 'track-cell',
+            nodeIndex: row.nodeIndex,
+            tipName: row.tipName,
+            column: colName,
+            value: rawVal ?? null,
+            interactive: rowCount <= 1000,
+          },
+        });
+
+        trackRows.push({
+          column: colName,
+          nodeIndex: row.nodeIndex,
+          tipName: row.tipName,
+          x: curX,
+          y: cellY,
+          width: colW,
+          height: cellH,
+          centerY: cellY + cellH / 2,
+        });
+      }
+
+      // Crisp subtle border enclosing each track column
+      layerMap['metadata-tracks'].push({
+        kind: 'rect',
+        id: `track-frame-${tIdx}`,
+        x: curX,
+        y: plotTop,
+        width: colW,
+        height: plotH,
+        stroke: '#CBD5E1',
+        strokeWidth: 0.35,
+        bbox: makeBBox(curX, plotTop, curX + colW, plotBottom),
+        meta: { role: 'track-header', column: colName },
+      });
+
+      curX += colW + trackGap;
+    }
+  }
+
+  // 12. Layer: snp-highlighter + genome-map (ORF diagram & recombination breakpoints pinned above SNP track)
+  if (showSnpTrack && input.alignment && snpRegion) {
+    const aln: AlignmentData = input.alignment;
+    const rawWin = input.genomeWindow ?? [1, aln.length];
+    const winStart1 = Math.max(1, Math.min(aln.length, Math.floor(rawWin[0])));
+    const winEnd1 = Math.max(winStart1, Math.min(aln.length, Math.floor(rawWin[1])));
+    const winLen = Math.max(1, winEnd1 - winStart1 + 1);
+    const mapGenomeX = (pos1: number): number =>
+      snpMinX + ((pos1 - winStart1) / Math.max(1, winLen)) * snpW;
+
+    // Crisp light background frame for SNP track
+    layerMap['snp-highlighter'].push({
+      kind: 'rect',
+      id: 'snp-bg',
+      x: snpMinX,
+      y: plotTop,
+      width: snpW,
+      height: plotH,
+      fill: '#F8FAFC',
+      stroke: '#CBD5E1',
+      strokeWidth: 0.4,
+      bbox: makeBBox(snpMinX, plotTop, snpMaxX, plotBottom),
+      meta: { role: 'snp-cell' },
+    });
+
+    // Subtle translucent recombination highlight columns running down through SNP track
+    if (showRecombination && input.recombination) {
+      for (let i = 0; i < input.recombination.length; i++) {
+        const rec = input.recombination[i]!;
+        if (rec.end < winStart1 || rec.start > winEnd1) continue;
+        const rx1 = Math.max(snpMinX, mapGenomeX(Math.max(winStart1, rec.start)));
+        const rx2 = Math.min(snpMaxX, mapGenomeX(Math.min(winEnd1, rec.end) + 1));
+        if (rx2 - rx1 > 0.5) {
+          layerMap['snp-highlighter'].push({
+            kind: 'rect',
+            id: `snp-recomb-band-${i}`,
+            x: rx1,
+            y: plotTop,
+            width: rx2 - rx1,
+            height: plotH,
+            fill: RECOMB_BG,
+            opacity: 0.45,
+            bbox: makeBBox(rx1, plotTop, rx2, plotBottom),
+            meta: { role: 'recomb-bar', featureId: rec.id },
+          });
+        }
+      }
+    }
+
+    const rowCellH = rowHeight >= 1.5 ? Math.max(0.8, rowHeight - 0.25) : rowHeight;
+    const cdsList = (input.features ?? []).filter((f) => f.type.toUpperCase() === 'CDS' || f.type.toUpperCase() === 'ORF');
+    const isZoomedBaseView = winLen <= 120;
+    const snpMode = input.snpTrackMode ?? 'nt';
+
+    // Determine sites to inspect inside window
+    const sitesToRender: number[] = [];
+    if (isZoomedBaseView) {
+      for (let p1 = winStart1; p1 <= winEnd1; p1++) sitesToRender.push(p1 - 1);
+    } else {
+      for (let i = 0; i < aln.variableSites.length; i++) {
+        const s0 = aln.variableSites[i]!;
+        const s1 = s0 + 1;
+        if (s1 >= winStart1 && s1 <= winEnd1) sitesToRender.push(s0);
+      }
+    }
+
+    const baseCellW = snpW / winLen;
+    const tickW = isZoomedBaseView ? Math.max(0.8, baseCellW - 0.15) : Math.max(0.75, Math.min(2.0, baseCellW * 1.4));
+    const showBaseGlyphs = isZoomedBaseView && baseCellW >= 4.2 && rowCellH >= 5.2;
+    const glyphFontPt = Math.min(baseFontPt * 0.85, baseCellW * 0.72, rowCellH * 0.72);
+
+    // Pre-map site0 -> CDS for AA mode
+    const siteToCds = new Map<number, GenomeFeature>();
+    if (snpMode === 'aa' && cdsList.length > 0) {
+      for (const s0 of sitesToRender) {
+        const s1 = s0 + 1;
+        for (const f of cdsList) {
+          if (s1 >= f.start && s1 <= f.end) {
+            siteToCds.set(s0, f);
+            break;
+          }
+        }
+      }
+    }
+
+    for (let r = 0; r < displayedRows.length; r++) {
+      const row = displayedRows[r]!;
+      const yCenter = plotTop + (r + 0.5) * rowHeight;
+      const cellY = yCenter - rowCellH / 2;
+
+      // Subtle light lane line
+      if (rowCount <= 120) {
+        layerMap['snp-highlighter'].push({
+          kind: 'line',
+          id: `snp-lane-${r}`,
+          x1: snpMinX,
+          y1: yCenter,
+          x2: snpMaxX,
+          y2: yCenter,
+          stroke: '#E2E8F0',
+          strokeWidth: 0.25,
+          bbox: makeBBox(snpMinX, yCenter, snpMaxX, yCenter),
+          meta: { role: 'snp-cell', nodeIndex: row.nodeIndex },
+        });
+      }
+
+      const seqIdx = aln.nameToIndex[row.tipName];
+      if (seqIdx === undefined) continue;
+      const seqOffset = seqIdx * aln.length;
+
+      for (let k = 0; k < sitesToRender.length; k++) {
+        const s0 = sitesToRender[k]!;
+        const baseCode = aln.sequences[seqOffset + s0]!;
+        const consCode = aln.consensus[s0]!;
+
+        if (!isZoomedBaseView && baseCode === consCode) continue;
+
+        const baseChar = String.fromCharCode(baseCode);
+        const isDiff = baseCode !== consCode;
+        let fill = '#F1F5F9';
+
+        if (isDiff) {
+          if (baseChar === '-') {
+            fill = NT_COLORS['-']!;
+          } else if (baseChar !== 'A' && baseChar !== 'C' && baseChar !== 'G' && baseChar !== 'T') {
+            fill = NT_COLORS['N']!;
+          } else if (snpMode === 'aa') {
+            const cds = siteToCds.get(s0);
+            if (cds) {
+              const start0 = cds.start - 1 + cds.phase;
+              const rel = s0 - start0;
+              const cStart = start0 + Math.floor(rel / 3) * 3;
+              if (rel >= 0 && cStart + 2 < aln.length) {
+                const refCodon =
+                  String.fromCharCode(aln.consensus[cStart]!) +
+                  String.fromCharCode(aln.consensus[cStart + 1]!) +
+                  String.fromCharCode(aln.consensus[cStart + 2]!);
+                const tipCodon =
+                  String.fromCharCode(aln.sequences[seqOffset + cStart]!) +
+                  String.fromCharCode(aln.sequences[seqOffset + cStart + 1]!) +
+                  String.fromCharCode(aln.sequences[seqOffset + cStart + 2]!);
+                const isNonSyn = translateCodon(refCodon) !== translateCodon(tipCodon);
+                fill = isNonSyn ? '#D55E00' : '#56B4E9';
+              } else {
+                fill = NT_COLORS[baseChar] ?? '#64748B';
+              }
+            } else {
+              fill = '#94A3B8';
+            }
+          } else {
+            fill = NT_COLORS[baseChar] ?? '#94A3B8';
+          }
+        }
+
+        const rawXPos = mapGenomeX(s0 + 1);
+        const cx = Math.min(snpMaxX - tickW, Math.max(snpMinX, rawXPos));
+
+        layerMap['snp-highlighter'].push({
+          kind: 'rect',
+          id: `snp-${r}-${s0}`,
+          x: cx,
+          y: cellY,
+          width: tickW,
+          height: rowCellH,
+          fill,
+          bbox: makeBBox(cx, cellY, cx + tickW, cellY + rowCellH),
+          meta: {
+            role: 'snp-cell',
+            nodeIndex: row.nodeIndex,
+            tipName: row.tipName,
+            genomeSite: s0 + 1,
+            value: baseChar,
+          },
+        });
+
+        if (showBaseGlyphs) {
+          const gm = measureTextPt(baseChar, glyphFontPt, 'bold');
+          layerMap['snp-highlighter'].push(
+            makeTextNode(
+              `snp-glyph-${r}-${s0}`,
+              baseChar,
+              cx + tickW / 2,
+              yCenter + (gm.ascent - gm.descent) * 0.36,
+              glyphFontPt,
+              'bold',
+              isDiff ? '#FFFFFF' : INK_MUTED,
+              'middle',
+              { role: 'snp-cell', nodeIndex: row.nodeIndex, genomeSite: s0 + 1 }
+            )
+          );
+        }
+      }
+    }
+
+    // Genome coordinate axis beneath SNP highlighter
+    const gAxisY = plotBottom + 3;
+    layerMap['grid-and-axes'].push({
+      kind: 'line',
+      id: 'genome-axis-line',
+      x1: snpMinX,
+      y1: gAxisY,
+      x2: snpMaxX,
+      y2: gAxisY,
+      stroke: AXIS_COLOR,
+      strokeWidth: 0.55,
+      bbox: makeBBox(snpMinX, gAxisY, snpMaxX, gAxisY),
+      meta: { role: 'axis-line' },
+    });
+    const gTicks = Math.max(2, Math.min(5, Math.floor(snpW / 32)));
+    const gStep = niceStep(winLen, gTicks);
+    const gFirst = Math.ceil(winStart1 / gStep) * gStep;
+    let lastGenomeLblMaxX = -Infinity;
+    let gTickIdx = 0;
+    for (let pos = gFirst; pos <= winEnd1; pos += gStep) {
+      const gx = mapGenomeX(pos);
+      if (gx < snpMinX || gx > snpMaxX) continue;
+      layerMap['grid-and-axes'].push({
+        kind: 'line',
+        id: `genome-tick-${gTickIdx}`,
+        x1: gx,
+        y1: gAxisY,
+        x2: gx,
+        y2: gAxisY + 2.2,
+        stroke: AXIS_COLOR,
+        strokeWidth: 0.5,
+        bbox: makeBBox(gx, gAxisY, gx, gAxisY + 2.2),
+        meta: { role: 'axis-line' },
+      });
+      const lbl = formatGenomeCoord(pos, winLen);
+      const lm = measureTextPt(lbl, axisFontPt * 0.92, 'normal');
+      let anchor: TextAnchor = 'middle';
+      let lx = gx;
+      if (gx - lm.width / 2 < snpMinX) {
+        anchor = 'start';
+        lx = snpMinX;
+      } else if (gx + lm.width / 2 > snpMaxX) {
+        anchor = 'end';
+        lx = snpMaxX;
+      }
+      const gNode = makeTextNode(
+        `genome-axis-lbl-${gTickIdx++}`,
+        lbl,
+        lx,
+        gAxisY + 2.2 + lm.ascent + 1.0,
+        axisFontPt * 0.92,
+        'normal',
+        INK_SECONDARY,
+        anchor,
+        { role: 'axis-label' }
+      );
+      if (gNode.bbox.minX >= lastGenomeLblMaxX + 3 && gNode.bbox.maxY <= contentBox.maxY) {
+        layerMap['grid-and-axes'].push(gNode);
+        visibleAxisTexts.push(lbl);
+        lastGenomeLblMaxX = gNode.bbox.maxX;
+      }
+    }
+
+    // Layer: genome-map (pinned GFF3 ORF diagram + recombination breakpoint header above SNP track!)
+    if (showGenomeMap && genomeMapRegion) {
+      const orfTop = genomeMapRegion.minY + 2;
+      const orfH = showRecombination ? 13 : 16;
+      const orfMid = orfTop + orfH / 2;
+
+      // Genome backbone line
+      layerMap['genome-map'].push({
+        kind: 'line',
+        id: 'genome-backbone',
+        x1: snpMinX,
+        y1: orfMid,
+        x2: snpMaxX,
+        y2: orfMid,
+        stroke: '#94A3B8',
+        strokeWidth: 0.6,
+        bbox: makeBBox(snpMinX, orfMid, snpMaxX, orfMid),
+        meta: { role: 'genome-orf' },
+      });
+
+      const placedOrfLabelBoxes: BBox[] = [];
+      const orfFontPt = Math.max(4.4, Math.min(5.8, baseFontPt * 0.82));
+      const features = input.features ?? [];
+
+      for (let i = 0; i < features.length; i++) {
+        const f = features[i]!;
+        if (f.end < winStart1 || f.start > winEnd1) continue;
+        const x1 = Math.max(snpMinX, mapGenomeX(Math.max(winStart1, f.start)));
+        const x2 = Math.min(snpMaxX, mapGenomeX(Math.min(winEnd1, f.end) + 1));
+        const w = Math.max(1.2, x2 - x1);
+        const yOff = i % 2 === 0 ? orfTop : orfTop + 2.5;
+        const boxH = orfH - 2.5;
+
+        layerMap['genome-map'].push({
+          kind: 'rect',
+          id: `orf-box-${i}`,
+          x: x1,
+          y: yOff,
+          width: w,
+          height: boxH,
+          rx: 1.4,
+          fill: ORF_FILLS[i % ORF_FILLS.length]!,
+          stroke: ORF_STROKES[i % ORF_STROKES.length]!,
+          strokeWidth: 0.45,
+          bbox: makeBBox(x1, yOff, x1 + w, yOff + boxH),
+          meta: { role: 'genome-orf', featureId: f.id, value: f.name, interactive: true },
+        });
+
+        const om = measureTextPt(f.name, orfFontPt, 'bold');
+        if (om.width + 2 <= w) {
+          const lbl = makeTextNode(
+            `orf-lbl-${i}`,
+            f.name,
+            x1 + w / 2,
+            yOff + boxH / 2 + (om.ascent - om.descent) * 0.36,
+            orfFontPt,
+            'bold',
+            INK_PRIMARY,
+            'middle',
+            { role: 'genome-orf', featureId: f.id }
+          );
+          if (!placedOrfLabelBoxes.some((b) => boxesOverlap(b, lbl.bbox, 0.8))) {
+            placedOrfLabelBoxes.push(lbl.bbox);
+            layerMap['genome-map'].push(lbl);
+          }
+        }
+      }
+
+      // Recombination breakpoint track directly beneath ORF boxes
+      if (showRecombination && input.recombination) {
+        const recY = orfTop + orfH + 4;
+        const recH = 6.5;
+        const recFontPt = Math.max(4.3, baseFontPt * 0.76);
+        const placedRecLbls: BBox[] = [];
+
+        layerMap['genome-map'].push({
+          kind: 'line',
+          id: 'recomb-track-axis',
+          x1: snpMinX,
+          y1: recY + recH / 2,
+          x2: snpMaxX,
+          y2: recY + recH / 2,
+          stroke: '#CBD5E1',
+          strokeWidth: 0.45,
+          bbox: makeBBox(snpMinX, recY + recH / 2, snpMaxX, recY + recH / 2),
+          meta: { role: 'recomb-bar' },
+        });
+
+        for (let i = 0; i < input.recombination.length; i++) {
+          const rec = input.recombination[i]!;
+          if (rec.end < winStart1 || rec.start > winEnd1) continue;
+          const x1 = Math.max(snpMinX, mapGenomeX(Math.max(winStart1, rec.start)));
+          const x2 = Math.min(snpMaxX, mapGenomeX(Math.min(winEnd1, rec.end) + 1));
+          const w = Math.max(2, x2 - x1);
+
+          layerMap['genome-map'].push({
+            kind: 'rect',
+            id: `recomb-bar-${i}`,
+            x: x1,
+            y: recY,
+            width: w,
+            height: recH,
+            rx: 1.2,
+            fill: '#FCA5A5',
+            stroke: RECOMB_COLOR,
+            strokeWidth: 0.55,
+            bbox: makeBBox(x1, recY, x1 + w, recY + recH),
+            meta: { role: 'recomb-bar', featureId: rec.id, value: rec.label ?? rec.id, interactive: true },
+          });
+
+          const tag = rec.recombinant ? `${rec.recombinant}` : rec.id;
+          const fitted = fitTextToWidth(tag, Math.max(10, w - 2), recFontPt, 'bold');
+          if (fitted.text && fitted.metrics.width + 1.5 <= w) {
+            const lbl = makeTextNode(
+              `recomb-lbl-${i}`,
+              fitted.text,
+              x1 + w / 2,
+              recY + recH / 2 + (fitted.metrics.ascent - fitted.metrics.descent) * 0.36,
+              recFontPt,
+              'bold',
+              '#991B1B',
+              'middle',
+              { role: 'recomb-bar', featureId: rec.id }
+            );
+            if (!placedRecLbls.some((b) => boxesOverlap(b, lbl.bbox, 0.6))) {
+              placedRecLbls.push(lbl.bbox);
+              layerMap['genome-map'].push(lbl);
+            }
+          }
+        }
+      }
+    } else if (showSnpTrack) {
+      // Compact SNP track header label
+      const hdrFontPt = Math.max(4.6, baseFontPt * 0.85);
+      const hdrText = snpMode === 'aa' ? 'Amino Acid / Codon Track' : 'SNP Highlighter';
+      const fitted = fitTextToWidth(hdrText, snpW, hdrFontPt, 'bold');
+      if (fitted.text) {
+        layerMap['genome-map'].push(
+          makeTextNode(
+            'snp-hdr',
+            fitted.text,
+            snpMinX + snpW / 2,
+            plotTop - 3.5,
+            hdrFontPt,
+            'bold',
+            INK_SECONDARY,
+            'middle',
+            { role: 'track-header' }
+          )
+        );
+      }
+    }
+  }
+
+  const layers: SceneLayer[] = SCENE_LAYER_NAMES.map((name) => ({ name, nodes: layerMap[name] }));
+  const primitiveCount = layers.reduce((acc, l) => acc + l.nodes.length, 0);
+
+  return {
+    version: '1.0.0',
+    widthPt,
+    heightPt,
+    widthMm,
+    heightMm,
+    marginsPt,
+    layoutMode: input.layoutMode,
+    journalPreset: input.journalPreset,
+    layers,
+    tipRows,
+    trackRows,
+    regions: {
+      page: makeBBox(0, 0, widthPt, heightPt),
+      content: contentBox,
+      tree: treeRegion,
+      tipLabels: tipLabelsRegion,
+      metadataTracks: metadataRegion,
+      snpHighlighter: snpRegion,
+      genomeMap: genomeMapRegion,
+      legend: legendBox,
+    },
+    visibleTipLabelTexts,
+    visibleAxisTexts,
+    stats: {
+      totalNodes: n,
+      renderedTips: displayedRows.length,
+      visibleTipLabels: visibleTipLabelTexts.length,
+      collapsedClades: collapsedCladeCount,
+      primitiveCount,
+    },
+  };
+}
+
+/**
+ * Extract structured geometric bounding-box snapshot for programmatic QA verification
+ * (exposed on window.__DEBUG_SCENE__ in dev/QA builds and asserted in Vitest & Playwright).
+ */
+export function extractDebugSceneSnapshot(scene: SceneGraph): DebugSceneSnapshot {
+  const tipLabelBoxes: Array<{ id: string; text: string; nodeIndex?: number; bbox: BBox }> = [];
+  const hpdBoxes: Array<{ id: string; nodeIndex?: number; bbox: BBox }> = [];
+  const legendBoxes: Array<{ id: string; bbox: BBox }> = [];
+  const treeAndTrackBoxes: Array<{ id: string; layer: SceneLayerName; bbox: BBox }> = [];
+
+  for (const layer of scene.layers) {
+    for (const node of layer.nodes) {
+      if (layer.name === 'tip-labels' && node.kind === 'text') {
+        tipLabelBoxes.push({
+          id: node.id,
+          text: node.text,
+          nodeIndex: node.meta?.nodeIndex,
+          bbox: node.bbox,
+        });
+      } else if (layer.name === 'hpd-bars') {
+        hpdBoxes.push({
+          id: node.id,
+          nodeIndex: node.meta?.nodeIndex,
+          bbox: node.bbox,
+        });
+      } else if (layer.name === 'legends') {
+        legendBoxes.push({
+          id: node.id,
+          bbox: node.bbox,
+        });
+      }
+      if (
+        layer.name === 'branches' ||
+        layer.name === 'metadata-tracks' ||
+        layer.name === 'snp-highlighter' ||
+        layer.name === 'genome-map'
+      ) {
+        treeAndTrackBoxes.push({
+          id: node.id,
+          layer: layer.name,
+          bbox: node.bbox,
+        });
+      }
+    }
+  }
+
+  return {
+    widthPt: scene.widthPt,
+    heightPt: scene.heightPt,
+    widthMm: scene.widthMm,
+    heightMm: scene.heightMm,
+    journalPreset: scene.journalPreset,
+    layoutMode: scene.layoutMode,
+    regions: scene.regions,
+    tipLabelBoxes,
+    hpdBoxes,
+    legendBoxes,
+    treeAndTrackBoxes,
+    tipRows: scene.tipRows,
+    trackRows: scene.trackRows,
+    visibleTipLabelTexts: scene.visibleTipLabelTexts,
+    visibleAxisTexts: scene.visibleAxisTexts,
+  };
+}

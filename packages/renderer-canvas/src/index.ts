@@ -1,5 +1,2 @@
-import type { SceneGraph } from '@viralphy/scene-graph';
-
-export interface RendererPlaceholder {
-  readonly scene: SceneGraph;
-}
+export * from './spatial.js';
+export * from './renderer.js';

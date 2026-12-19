@@ -78,6 +78,12 @@ importers:
       '@types/pdfkit':
         specifier: ^0.17.7
         version: 0.17.7
+      '@viralphy/core':
+        specifier: workspace:*
+        version: link:../core
+      '@viralphy/renderer-canvas':
+        specifier: workspace:*
+        version: link:../renderer-canvas
 
   packages/renderer-canvas:
     dependencies:

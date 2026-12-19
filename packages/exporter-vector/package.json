@@ -13,7 +13,9 @@
     "pdfkit": "^0.21.0"
   },
   "devDependencies": {
-    "@types/pdfkit": "^0.17.7"
+    "@types/pdfkit": "^0.17.7",
+    "@viralphy/core": "workspace:*",
+    "@viralphy/renderer-canvas": "workspace:*"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

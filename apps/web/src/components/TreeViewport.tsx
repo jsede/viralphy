@@ -61,6 +61,7 @@ export const TreeViewport: React.FC = () => {
   const tree = useWorkbenchStore((s) => s.tree);
   const parsimony = useWorkbenchStore((s) => s.parsimony);
   const clickMode = useWorkbenchStore((s) => s.clickMode);
+  const toast = useWorkbenchStore((s) => s.toast);
   const cameraResetNonce = useWorkbenchStore((s) => s.cameraResetNonce);
   const selectNode = useWorkbenchStore((s) => s.selectNode);
   const runRerootAtBranch = useWorkbenchStore((s) => s.runRerootAtBranch);
@@ -398,6 +399,12 @@ export const TreeViewport: React.FC = () => {
         onDoubleClick={handleDoubleClick}
       />
 
+      {toast && (
+        <div className="toast-banner" role="status" data-testid="toast-banner">
+          {toast}
+        </div>
+      )}
+
       {tooltip && (
         <div className="hover-tooltip" style={{ left: tooltip.x, top: tooltip.y }}>
           {tooltip.lines.map((line, i) => (
@@ -426,7 +433,7 @@ export const TreeViewport: React.FC = () => {
       {scene && (
         <div className="viewport-meta-pill">
           <span>
-            {scene.widthMm} × {scene.heightMm} mm ({scene.widthPt.toFixed(1)} × {scene.heightPt.toFixed(1)} pt)
+            {scene.widthMm.toFixed(0)} × {scene.heightMm.toFixed(0)} mm ({scene.widthPt.toFixed(1)} × {scene.heightPt.toFixed(1)} pt)
           </span>
           <span>
             {scene.stats.visibleTipLabels}/{scene.stats.renderedTips} labels

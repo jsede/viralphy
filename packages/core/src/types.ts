@@ -247,9 +247,11 @@ export interface VphyViewState {
   readonly journalPreset: JournalPresetId;
   readonly widthMm: number;
   readonly heightMm: number;
+  readonly autoFitHeight?: boolean;
   readonly ladderize: 'none' | 'up' | 'down';
   readonly collapsedNodeIds: readonly number[];
   readonly showTipLabels: boolean;
+  readonly showTipLeaderLines?: boolean;
   readonly showHpdBars: boolean;
   readonly showNodeSupports: boolean;
   readonly showScaleBar: boolean;

@@ -86,6 +86,16 @@ def main() -> None:
     all_passed = True
     results: List[Dict[str, Any]] = []
 
+    PROOFS_DIR = REPORTS_DIR / "proofs"
+    PROOFS_DIR.mkdir(parents=True, exist_ok=True)
+    REQUIRED_PROOFS = [
+        "beast_mcc_80_174mm_autofit.pdf",
+        "beast_mcc_80_174mm_autofit.svg",
+        "recomb_viral_30kb_a4.pdf",
+        "recomb_viral_30kb_a4.svg",
+        "outbreak_5000_174mm.pdf",
+    ]
+
     for pdf_path in pdfs:
         slug = pdf_path.stem
         expected_path = E2E_DIR / f"{slug}.expected.json"
@@ -93,10 +103,11 @@ def main() -> None:
 
         expected_meta = json.loads(expected_path.read_text(encoding="utf-8")) if expected_path.exists() else {}
         expected_texts = expected_meta.get("expectedTexts", [])
+        required_track_headers = expected_meta.get("requiredTrackHeaders", [])
         expected_w = expected_meta.get("widthPt")
         expected_h = expected_meta.get("heightPt")
 
-        audit = audit_pdf(pdf_path, expected_texts, expected_w, expected_h)
+        audit = audit_pdf(pdf_path, expected_texts, expected_w, expected_h, required_track_headers)
         pdf_png = rasterize_pdf_300dpi(pdf_path, E2E_DIR / f"{slug}.pdf_300dpi")
 
         parity = compute_ssim(pdf_png, canvas_png)
@@ -123,6 +134,8 @@ def main() -> None:
                 "imageXObjectCount": audit["imageXObjectCount"],
                 "expectedTextCount": audit["expectedTextCount"],
                 "missingTextCount": audit["missingTextCount"],
+                "requiredTrackHeaderCount": audit["requiredTrackHeaderCount"],
+                "missingTrackHeaders": audit["missingTrackHeaders"],
                 "ssim": parity["ssim"],
                 "ssimPassed": ssim_ok,
                 "meanAbsDiffRgb": parity["meanAbsDiffRgb"],
@@ -133,6 +146,24 @@ def main() -> None:
             }
         )
 
+    # Copy inspectable vector proof artifacts (PDF + SVG) to qa/reports/proofs/
+    staged_proofs: List[Dict[str, Any]] = []
+    missing_proofs: List[str] = []
+    for fname in REQUIRED_PROOFS:
+        src = E2E_DIR / fname
+        dst = PROOFS_DIR / fname
+        if src.exists():
+            shutil.copy2(src, dst)
+            staged_proofs.append(
+                {
+                    "file": str(dst.relative_to(REPO_ROOT)),
+                    "bytes": dst.stat().st_size,
+                }
+            )
+        else:
+            missing_proofs.append(fname)
+            all_passed = False
+
     # Also copy key UI screenshots for visual verification
     for ui_png in sorted(E2E_DIR.glob("ui_*.png")):
         shutil.copy2(ui_png, REPORTS_DIR / ui_png.name)
@@ -142,6 +173,8 @@ def main() -> None:
         "ssimThreshold": SSIM_THRESHOLD,
         "e2e": e2e_metrics,
         "pdfAudits": results,
+        "vectorProofs": staged_proofs,
+        "missingProofs": missing_proofs,
     }
 
     summary_path = REPORTS_DIR / "qa_summary.json"
@@ -153,10 +186,17 @@ def main() -> None:
         font_names = ",".join(f"{f['name']}({f['type']},emb={f['emb']})" for f in r["fonts"])
         print(
             f"  [{status}] {r['slug']:30s}  SSIM={r['ssim']:.4f}  imgs={r['imageXObjectCount']}  "
-            f"txt={r['expectedTextCount'] - r['missingTextCount']}/{r['expectedTextCount']}  fonts=[{font_names}]"
+            f"txt={r['expectedTextCount'] - r['missingTextCount']}/{r['expectedTextCount']}  "
+            f"hdrs={r['requiredTrackHeaderCount'] - len(r['missingTrackHeaders'])}/{r['requiredTrackHeaderCount']}  "
+            f"fonts=[{font_names}]"
         )
         for err in r["errors"]:
             print(f"         ERROR: {err}")
+
+    if missing_proofs:
+        print(f"  [FAIL] Missing required vector proofs: {missing_proofs}")
+    else:
+        print(f"  [PASS] Staged {len(staged_proofs)} inspectable vector proofs in qa/reports/proofs/")
 
     if not all_passed:
         sys.exit(1)

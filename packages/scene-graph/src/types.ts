@@ -215,6 +215,8 @@ export interface SceneGraph {
   readonly regions: SceneRegions;
   readonly visibleTipLabelTexts: readonly string[];
   readonly visibleAxisTexts: readonly string[];
+  readonly visibleTrackHeaderTexts: readonly string[];
+  readonly visibleLegendTexts: readonly string[];
   readonly stats: {
     readonly totalNodes: number;
     readonly renderedTips: number;
@@ -246,8 +248,10 @@ export interface LayoutInput {
   readonly journalPreset: JournalPresetId;
   readonly widthMm?: number;
   readonly heightMm?: number;
+  readonly autoFitHeight?: boolean;
   readonly collapsedNodeIds?: ReadonlySet<number>;
   readonly showTipLabels?: boolean;
+  readonly showTipLeaderLines?: boolean;
   readonly showHpdBars?: boolean;
   readonly showNodeSupports?: boolean;
   readonly supportThreshold?: number;
@@ -267,6 +271,18 @@ export interface LayoutInput {
   readonly dateByTipName?: Readonly<Record<string, number>>;
 }
 
+export type Point2D = readonly [number, number];
+
+export interface DebugTextBox {
+  readonly id: string;
+  readonly text: string;
+  readonly nodeIndex?: number;
+  readonly column?: string;
+  readonly bbox: BBox;
+  readonly rotationDeg?: number;
+  readonly obb: readonly [Point2D, Point2D, Point2D, Point2D];
+}
+
 export interface DebugSceneSnapshot {
   readonly widthPt: number;
   readonly heightPt: number;
@@ -275,7 +291,8 @@ export interface DebugSceneSnapshot {
   readonly journalPreset: JournalPresetId;
   readonly layoutMode: TreeLayoutMode;
   readonly regions: SceneRegions;
-  readonly tipLabelBoxes: readonly { readonly id: string; readonly text: string; readonly nodeIndex?: number; readonly bbox: BBox }[];
+  readonly tipLabelBoxes: readonly DebugTextBox[];
+  readonly trackHeaderBoxes: readonly DebugTextBox[];
   readonly hpdBoxes: readonly { readonly id: string; readonly nodeIndex?: number; readonly bbox: BBox }[];
   readonly legendBoxes: readonly { readonly id: string; readonly bbox: BBox }[];
   readonly treeAndTrackBoxes: readonly { readonly id: string; readonly layer: SceneLayerName; readonly bbox: BBox }[];
@@ -283,4 +300,6 @@ export interface DebugSceneSnapshot {
   readonly trackRows: readonly TrackRowGeometry[];
   readonly visibleTipLabelTexts: readonly string[];
   readonly visibleAxisTexts: readonly string[];
+  readonly visibleTrackHeaderTexts: readonly string[];
+  readonly visibleLegendTexts: readonly string[];
 }

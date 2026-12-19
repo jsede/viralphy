@@ -387,20 +387,49 @@ def generate_recomb_viral_30kb() -> None:
         opts = [b for b in bases if b != orig]
         return rng.choice(opts)
 
+    def is_safe_orf_mutation(seq: List[str], pos1: int, alt: str) -> bool:
+        """Return True iff mutating 1-based pos1 to alt preserves start/terminal stops and never creates an internal stop codon."""
+        for _, _, start, end, _ in orfs:
+            if pos1 < start or pos1 > end:
+                continue
+            n_codons = (end - start + 1) // 3
+            rel = pos1 - start
+            c_idx = rel // 3
+            if c_idx <= 0 or c_idx >= n_codons - 1:
+                return False
+            c_start0 = (start - 1) + c_idx * 3
+            offset = rel % 3
+            orig_cod = "".join(seq[c_start0 : c_start0 + 3])
+            if len(orig_cod) != 3 or any(ch not in bases for ch in orig_cod):
+                return False
+            cand_cod = orig_cod[:offset] + alt + orig_cod[offset + 1 :]
+            if CODON_TABLE.get(cand_cod) == "*":
+                return False
+        return True
+
+    def pick_safe_diff_base(seq: List[str], pos1: int) -> Optional[str]:
+        orig = seq[pos1 - 1]
+        if orig not in bases:
+            return None
+        opts = [b for b in bases if b != orig and is_safe_orf_mutation(seq, pos1, b)]
+        return rng.choice(opts) if opts else None
+
     def make_nonsyn_mutation(orf_start_1: int, codon_1: int, seq: List[str]) -> Tuple[int, str]:
-        """Choose a 1st or 2nd codon position mutation guaranteed to change amino acid (non-stop)."""
+        """Choose a codon mutation guaranteed to change amino acid without creating a stop codon in any overlapping ORF."""
         p0 = (orf_start_1 - 1) + (codon_1 - 1) * 3
         orig_codon = "".join(seq[p0 : p0 + 3])
         orig_aa = CODON_TABLE.get(orig_codon, "X")
         for offset in (0, 1, 2):
+            pos1 = p0 + offset + 1
             for alt in bases:
                 if alt == orig_codon[offset]:
                     continue
                 cand = orig_codon[:offset] + alt + orig_codon[offset + 1 :]
                 cand_aa = CODON_TABLE[cand]
-                if cand_aa != orig_aa and cand_aa != "*":
-                    return (p0 + offset + 1, alt)  # 1-based site
-        return (p0 + 1, pick_diff_base(seq[p0]))
+                if cand_aa != orig_aa and cand_aa != "*" and is_safe_orf_mutation(seq, pos1, alt):
+                    return (pos1, alt)  # 1-based site
+        safe = pick_safe_diff_base(seq, p0 + 1)
+        return (p0 + 1, safe if safe is not None else pick_diff_base(seq[p0]))
 
     # Define deterministic clade-defining synapomorphies (1-based site -> alt base)
     # 4 clades of 10 tips each: Clade_A (0..9), Clade_B (10..19), Clade_C (20..29), Recomb_R (30..39)
@@ -480,11 +509,34 @@ def generate_recomb_viral_30kb() -> None:
     meta_lines = ["taxon\tclade\thost\tlocation\tdate\trecombinant"]
 
     for c_idx, (clade_name, host, loc, base_muts) in enumerate(clade_defs):
-        # Sub-clade mutations on half of each clade (tips 5..9)
+        # Build clade consensus sequence first so sub-clade mutations never combine into a stop codon
+        clade_seq = list(ref)
+        if clade_name == "Recomb_R":
+            for s, alt in clade_a_muts.items():
+                if s < 21551 or s > 25400:
+                    clade_seq[s - 1] = alt
+            for s, alt in clade_c_muts.items():
+                if 21551 <= s <= 25400:
+                    clade_seq[s - 1] = alt
+            for s, alt in recomb_own_muts.items():
+                clade_seq[s - 1] = alt
+        else:
+            for s, alt in base_muts.items():
+                clade_seq[s - 1] = alt
+
+        # Sub-clade mutations on half of each clade (tips 5..9), guaranteed non-stop
         sub_muts: Dict[int, str] = {}
-        for k in range(3):
-            pos = rng.randint(400, 29400)
-            sub_muts[pos] = pick_diff_base(ref[pos - 1])
+        sub_seq = list(clade_seq)
+        for _ in range(3):
+            for _attempt in range(40):
+                pos = rng.randint(400, 29400)
+                if pos in sub_muts:
+                    continue
+                alt = pick_safe_diff_base(sub_seq, pos)
+                if alt is not None:
+                    sub_muts[pos] = alt
+                    sub_seq[pos - 1] = alt
+                    break
 
         for j in range(10):
             tip_num = c_idx * 10 + j + 1
@@ -492,29 +544,19 @@ def generate_recomb_viral_30kb() -> None:
             tname = f"CoV30K_{clade_name}_{j+1:02d}|{sample_date.isoformat()}"
             tip_names.append(tname)
 
-            seq = list(ref)
-            if clade_name == "Recomb_R":
-                # Major parent = Clade A (1..21550 and 25401..30000), Minor parent = Clade C in Spike (21551..25400)
-                for s, alt in clade_a_muts.items():
-                    if s < 21551 or s > 25400:
-                        seq[s - 1] = alt
-                for s, alt in clade_c_muts.items():
-                    if 21551 <= s <= 25400:
-                        seq[s - 1] = alt
-                for s, alt in recomb_own_muts.items():
-                    seq[s - 1] = alt
-            else:
-                for s, alt in base_muts.items():
-                    seq[s - 1] = alt
-
+            seq = list(clade_seq)
             if j >= 5:
                 for s, alt in sub_muts.items():
                     seq[s - 1] = alt
 
-            # Add 2-4 private tip mutations
+            # Add 2-4 private tip mutations (guaranteed non-stop in any overlapping ORF)
             for _ in range(rng.randint(2, 4)):
-                pos = rng.randint(300, 29600)
-                seq[pos - 1] = pick_diff_base(seq[pos - 1])
+                for _attempt in range(40):
+                    pos = rng.randint(300, 29600)
+                    alt = pick_safe_diff_base(seq, pos)
+                    if alt is not None:
+                        seq[pos - 1] = alt
+                        break
 
             # Inject IUPAC ambiguities (N, R, Y, W, S, K, M)
             iupac_chars = ["N", "R", "Y", "W", "S", "K", "M"]

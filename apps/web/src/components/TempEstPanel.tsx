@@ -1,8 +1,9 @@
-import React, { useRef, useState } from 'react';
-import { Activity, Sparkles, X } from 'lucide-react';
+import React, { useMemo, useRef, useState } from 'react';
+import { Activity, Info, Sparkles, X } from 'lucide-react';
 import { useWorkbenchStore } from '../store/workbenchStore.js';
 
 export const TempEstPanel: React.FC = () => {
+  const tree = useWorkbenchStore((s) => s.tree);
   const tempEst = useWorkbenchStore((s) => s.tempEst);
   const metadata = useWorkbenchStore((s) => s.metadata);
   const viewState = useWorkbenchStore((s) => s.viewState);
@@ -14,6 +15,29 @@ export const TempEstPanel: React.FC = () => {
 
   const svgRef = useRef<SVGSVGElement>(null);
   const [brushBox, setBrushBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
+
+  const isTimeScaledTree = useMemo(() => {
+    if (!tree || !tempEst || tempEst.validPointCount < 2) return false;
+    let maxDist = 0;
+    let minDate = Infinity;
+    let maxDate = -Infinity;
+    for (const p of tempEst.points) {
+      if (p.rootToTipDistance > maxDist) maxDist = p.rootToTipDistance;
+      if (p.date < minDate) minDate = p.date;
+      if (p.date > maxDate) maxDate = p.date;
+    }
+    const dateSpan = Math.max(0, maxDate - minDate);
+    let heightAnnotatedNodes = 0;
+    for (const ann of tree.annotations) {
+      if (ann && (ann.height !== undefined || ann.height95Hpd !== undefined)) {
+        heightAnnotatedNodes++;
+        if (heightAnnotatedNodes >= 2) break;
+      }
+    }
+    const slopeNearOne = tempEst.slope >= 0.65 && tempEst.slope <= 1.65 && maxDist >= 0.25;
+    const beastTimeScale = heightAnnotatedNodes >= 2 && maxDist >= 0.4 && tempEst.slope >= 0.45 && dateSpan > 0;
+    return slopeNearOne || beastTimeScale;
+  }, [tree, tempEst]);
 
   if (!viewState.showTempEstPanel) return null;
 
@@ -99,7 +123,11 @@ export const TempEstPanel: React.FC = () => {
   const outlierIds = tempEst ? tempEst.points.filter((p) => p.isOutlier).map((p) => p.nodeIndex) : [];
 
   return (
-    <section className="tempest-panel" data-testid="tempest-panel" aria-label="TempEst Root-to-Tip Clock Regression">
+    <section
+      className={`tempest-panel ${isTimeScaledTree ? 'has-notice' : ''}`}
+      data-testid="tempest-panel"
+      aria-label="TempEst Root-to-Tip Clock Regression"
+    >
       <div className="panel-header">
         <div className="panel-header-title">
           <Activity size={13} color="#0072B2" />
@@ -166,6 +194,15 @@ export const TempEstPanel: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {isTimeScaledTree && (
+        <div className="tempest-notice" data-testid="tempest-timescaled-notice" role="status">
+          <Info size={12} style={{ flexShrink: 0 }} />
+          <span>
+            Time-scaled tree detected (branch lengths appear to be in years; slope ~ 1.0 yr/yr). Load a genetic-distance ML tree to estimate substitution rate.
+          </span>
+        </div>
+      )}
 
       <div className="tempest-body">
         {!tempEst || tempEst.validPointCount < 2 ? (

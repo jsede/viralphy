@@ -1,6 +1,6 @@
 /**
- * Publication-grade colorblind-safe light palettes and journal dimension presets.
- * Zero dark/neon heatmap backgrounds; Okabe-Ito categorical & light sequential ramps.
+ * Publication-grade colorblind-safe light palettes, binary alert styling, and journal dimension presets.
+ * Zero dark/neon heatmap backgrounds; 3 distinct 12-color categorical palettes for adjacent tracks.
  */
 
 import type { ContinuousPaletteName, JournalPresetId } from '@viralphy/core';
@@ -50,8 +50,8 @@ export const JOURNAL_PRESETS: Readonly<Record<JournalPresetId, JournalPresetSpec
 };
 
 /**
- * Okabe-Ito colorblind-safe categorical palette (deepened yellow for crisp contrast on white paper)
- * extended with harmonious publication tones.
+ * Palette A: Okabe-Ito colorblind-safe categorical palette (deepened ochre for white-paper contrast)
+ * extended cleanly to 12 distinct publication tones.
  */
 export const OKABE_ITO_PALETTE: readonly string[] = [
   '#0072B2', // Blue
@@ -60,16 +60,105 @@ export const OKABE_ITO_PALETTE: readonly string[] = [
   '#CC79A7', // Reddish Purple
   '#56B4E9', // Sky Blue
   '#D55E00', // Vermilion
-  '#C9A200', // Warm Ochre (high-contrast white-bg yellow)
-  '#64748B', // Slate
+  '#B89B00', // Deep Ochre
+  '#475569', // Slate
   '#2563EB', // Cobalt
-  '#16A34A', // Leaf
-  '#9333EA', // Plum
-  '#0D9488', // Teal
+  '#65A30D', // Olive Lime
+  '#9333EA', // Violet
+  '#0D9488', // Deep Teal
+];
+
+/**
+ * Palette B: Paul Tol Muted / Editorial (12 distinct colorblind-safe tones) for 2nd adjacent categorical track.
+ */
+export const TOL_MUTED_PALETTE: readonly string[] = [
+  '#332288', // Indigo
+  '#44AA99', // Sea Teal
+  '#DDCC77', // Warm Sand
+  '#882255', // Wine
+  '#88CCEE', // Ice Cyan
+  '#117733', // Forest
+  '#CC6677', // Dusty Rose
+  '#999933', // Olive
+  '#AA4499', // Orchid
+  '#6699CC', // Steel Blue
+  '#8C564B', // Umber
+  '#64748B', // Cool Gray
+];
+
+/**
+ * Palette C: Carto / ColorBrewer Safe Editorial (12 distinct colorblind-safe tones) for 3rd+ categorical track.
+ */
+export const EDITORIAL_SAFE_PALETTE: readonly string[] = [
+  '#1B9E77', // Emerald
+  '#D95F02', // Burnt Sienna
+  '#7570B3', // Periwinkle
+  '#E7298A', // Magenta
+  '#66A61E', // Moss Green
+  '#E6AB02', // Mustard
+  '#A6761D', // Chestnut
+  '#386CB0', // Denim
+  '#38A6A5', // Lagoon
+  '#F06292', // Coral Pink
+  '#5C6BC0', // Cornflower
+  '#78909C', // Blue Gray
+];
+
+export const CATEGORICAL_PALETTE_SETS: readonly (readonly string[])[] = [
+  OKABE_ITO_PALETTE,
+  TOL_MUTED_PALETTE,
+  EDITORIAL_SAFE_PALETTE,
 ];
 
 export const NA_CELL_FILL = '#F1F5F9';
 export const NA_CELL_STROKE = '#CBD5E1';
+
+export const BINARY_NEGATIVE_FILL = '#F1F5F9';
+export const BINARY_ALERT_POSITIVE_FILL = '#DC2626';
+export const BINARY_NEUTRAL_POSITIVE_FILL = '#0F172A';
+
+const BINARY_NEG_VALUES = new Set(['no', 'false', '0', 'neg', 'negative', 'absent', 'n', 'none']);
+const BINARY_POS_VALUES = new Set(['yes', 'true', '1', 'pos', 'positive', 'present', 'y']);
+const ALERT_COL_PATTERN = /outlier|recomb|alert|warn|risk|resistance|escape|flag/i;
+const BINARY_COL_PATTERN = /outlier|recomb|flag|alert|is_|has_/i;
+
+/**
+ * Detect binary/boolean flag metadata columns (e.g., yes/no, true/false, 0/1, clock_outlier, recombinant).
+ */
+export function isBinaryFlagColumn(columnName: string, uniqueValues?: readonly string[]): boolean {
+  const vals = (uniqueValues ?? []).map((v) => v.trim().toLowerCase()).filter(Boolean);
+  if (vals.length === 0 || vals.length > 2) return false;
+  const allKnownBool = vals.every((v) => BINARY_NEG_VALUES.has(v) || BINARY_POS_VALUES.has(v));
+  if (allKnownBool) return true;
+  return BINARY_COL_PATTERN.test(columnName) && vals.length <= 2;
+}
+
+export function buildBinaryFlagColorMap(
+  columnName: string,
+  values: readonly string[],
+  overrides?: Readonly<Record<string, string>>
+): Record<string, string> {
+  const posAccent = ALERT_COL_PATTERN.test(columnName)
+    ? BINARY_ALERT_POSITIVE_FILL
+    : BINARY_NEUTRAL_POSITIVE_FILL;
+  const map: Record<string, string> = {};
+  for (let i = 0; i < values.length; i++) {
+    const raw = values[i]!;
+    if (overrides?.[raw]) {
+      map[raw] = overrides[raw]!;
+      continue;
+    }
+    const low = raw.trim().toLowerCase();
+    if (BINARY_NEG_VALUES.has(low)) {
+      map[raw] = BINARY_NEGATIVE_FILL;
+    } else if (BINARY_POS_VALUES.has(low)) {
+      map[raw] = posAccent;
+    } else {
+      map[raw] = i === 0 ? BINARY_NEGATIVE_FILL : posAccent;
+    }
+  }
+  return map;
+}
 
 interface Rgb {
   readonly r: number;
@@ -120,14 +209,23 @@ export function sampleContinuousPalette(palette: ContinuousPaletteName, tRaw: nu
   );
 }
 
+/**
+ * Assign up to 12 distinct colors from a selected categorical palette set (or automatic binary alert styling).
+ */
 export function buildCategoryColorMap(
   values: readonly string[],
-  overrides?: Readonly<Record<string, string>>
+  overrides?: Readonly<Record<string, string>>,
+  paletteSetIndex = 0,
+  columnName?: string
 ): Record<string, string> {
+  if (columnName && isBinaryFlagColumn(columnName, values)) {
+    return buildBinaryFlagColorMap(columnName, values, overrides);
+  }
+  const palette = CATEGORICAL_PALETTE_SETS[paletteSetIndex % CATEGORICAL_PALETTE_SETS.length]!;
   const map: Record<string, string> = {};
   for (let i = 0; i < values.length; i++) {
     const v = values[i]!;
-    map[v] = overrides?.[v] ?? OKABE_ITO_PALETTE[i % OKABE_ITO_PALETTE.length]!;
+    map[v] = overrides?.[v] ?? palette[i % palette.length]!;
   }
   return map;
 }

@@ -114,13 +114,13 @@
       "specs": [],
       "suites": [
         {
-          "title": "viralphy Milestone 4 Autonomous E2E, Zero-Egress, Perf & Vector QA",
+          "title": "viralphy Milestone 4 & v0.2 Autonomous E2E, Zero-Egress, Perf & Vector QA",
           "file": "workbench.spec.ts",
-          "line": 196,
+          "line": 323,
           "column": 6,
           "specs": [
             {
-              "title": "enforces zero network egress, verifies 3 demos + 4 torture fixtures, perf budget, geometry & real PDF export",
+              "title": "enforces zero network egress, verifies 3 demos + 4 torture fixtures, autofit, perf budget, geometry & real PDF/SVG export",
               "ok": true,
               "tags": [],
               "tests": [
@@ -135,12 +135,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 13951,
+                      "duration": 15706,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-19T12:00:09.950Z",
+                      "startTime": "2026-12-19T12:45:31.536Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -148,9 +148,9 @@
                   "status": "expected"
                 }
               ],
-              "id": "921e070f285a8b470d11-dab813038db84d0a5708",
+              "id": "921e070f285a8b470d11-4ab8e81aa937e758185e",
               "file": "workbench.spec.ts",
-              "line": 197,
+              "line": 324,
               "column": 3
             }
           ]
@@ -160,8 +160,8 @@
   ],
   "errors": [],
   "stats": {
-    "startTime": "2026-12-19T12:00:09.143Z",
-    "duration": 15179.623,
+    "startTime": "2026-12-19T12:45:30.455Z",
+    "duration": 17250.497,
     "expected": 1,
     "skipped": 0,
     "unexpected": 0,

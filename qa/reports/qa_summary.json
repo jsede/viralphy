@@ -7,16 +7,18 @@
     "consoleErrorCount": 0,
     "pageErrorCount": 0,
     "benchmark5000Tips": {
-      "workerParseMs": 82.6,
-      "layoutMs": 119.3,
-      "panZoomMedianFrameMs": 16.7,
-      "panZoomP95FrameMs": 16.8
+      "workerParseMs": 85.7,
+      "layoutMs": 145.9,
+      "panZoomMedianFrameMs": 16.6,
+      "panZoomP95FrameMs": 17
     },
     "exports": [
       {
         "slug": "beast_mcc_80_174mm",
         "geometry": {
           "tipLabelOverlaps": 0,
+          "trackHeaderOverlaps": 0,
+          "clippedTrackHeaders": 0,
           "clippedHpds": 0,
           "clippedLabels": 0,
           "maxTrackYErrorPt": 0,
@@ -26,12 +28,35 @@
         "heightMm": 125,
         "layoutMode": "time-scaled",
         "visibleTipLabels": 27,
-        "visibleAxisLabels": 5
+        "visibleAxisLabels": 5,
+        "visibleTrackHeaders": 4,
+        "visibleLegendTexts": 23
+      },
+      {
+        "slug": "beast_mcc_80_174mm_autofit",
+        "geometry": {
+          "tipLabelOverlaps": 0,
+          "trackHeaderOverlaps": 0,
+          "clippedTrackHeaders": 0,
+          "clippedHpds": 0,
+          "clippedLabels": 0,
+          "maxTrackYErrorPt": 0,
+          "legendOverlaps": 0
+        },
+        "widthMm": 174,
+        "heightMm": 294.17,
+        "layoutMode": "time-scaled",
+        "visibleTipLabels": 80,
+        "visibleAxisLabels": 5,
+        "visibleTrackHeaders": 4,
+        "visibleLegendTexts": 23
       },
       {
         "slug": "beast_mcc_80_85mm",
         "geometry": {
           "tipLabelOverlaps": 0,
+          "trackHeaderOverlaps": 0,
+          "clippedTrackHeaders": 0,
           "clippedHpds": 0,
           "clippedLabels": 0,
           "maxTrackYErrorPt": 0,
@@ -41,12 +66,16 @@
         "heightMm": 110,
         "layoutMode": "time-scaled",
         "visibleTipLabels": 27,
-        "visibleAxisLabels": 3
+        "visibleAxisLabels": 3,
+        "visibleTrackHeaders": 4,
+        "visibleLegendTexts": 23
       },
       {
         "slug": "outbreak_5000_174mm",
         "geometry": {
           "tipLabelOverlaps": 0,
+          "trackHeaderOverlaps": 0,
+          "clippedTrackHeaders": 0,
           "clippedHpds": 0,
           "clippedLabels": 0,
           "maxTrackYErrorPt": 5.684341886080802e-14,
@@ -55,13 +84,17 @@
         "widthMm": 174,
         "heightMm": 125,
         "layoutMode": "rectangular",
-        "visibleTipLabels": 17,
-        "visibleAxisLabels": 1
+        "visibleTipLabels": 16,
+        "visibleAxisLabels": 1,
+        "visibleTrackHeaders": 6,
+        "visibleLegendTexts": 28
       },
       {
         "slug": "polytomy_edge_85mm",
         "geometry": {
           "tipLabelOverlaps": 0,
+          "trackHeaderOverlaps": 0,
+          "clippedTrackHeaders": 0,
           "clippedHpds": 0,
           "clippedLabels": 0,
           "maxTrackYErrorPt": 0,
@@ -71,12 +104,16 @@
         "heightMm": 110,
         "layoutMode": "rectangular",
         "visibleTipLabels": 17,
-        "visibleAxisLabels": 1
+        "visibleAxisLabels": 1,
+        "visibleTrackHeaders": 0,
+        "visibleLegendTexts": 3
       },
       {
         "slug": "polytomy_edge_circular_174mm",
         "geometry": {
           "tipLabelOverlaps": 0,
+          "trackHeaderOverlaps": 0,
+          "clippedTrackHeaders": 0,
           "clippedHpds": 0,
           "clippedLabels": 0,
           "maxTrackYErrorPt": 0,
@@ -85,13 +122,17 @@
         "widthMm": 174,
         "heightMm": 125,
         "layoutMode": "circular",
-        "visibleTipLabels": 11,
-        "visibleAxisLabels": 1
+        "visibleTipLabels": 17,
+        "visibleAxisLabels": 1,
+        "visibleTrackHeaders": 0,
+        "visibleLegendTexts": 0
       },
       {
         "slug": "recomb_viral_30kb_a4",
         "geometry": {
           "tipLabelOverlaps": 0,
+          "trackHeaderOverlaps": 0,
+          "clippedTrackHeaders": 0,
           "clippedHpds": 0,
           "clippedLabels": 0,
           "maxTrackYErrorPt": 0,
@@ -101,12 +142,16 @@
         "heightMm": 210,
         "layoutMode": "rectangular",
         "visibleTipLabels": 40,
-        "visibleAxisLabels": 7
+        "visibleAxisLabels": 7,
+        "visibleTrackHeaders": 4,
+        "visibleLegendTexts": 28
       },
       {
         "slug": "recomb_viral_30kb_174mm",
         "geometry": {
           "tipLabelOverlaps": 0,
+          "trackHeaderOverlaps": 0,
+          "clippedTrackHeaders": 0,
           "clippedHpds": 0,
           "clippedLabels": 0,
           "maxTrackYErrorPt": 0,
@@ -116,7 +161,9 @@
         "heightMm": 125,
         "layoutMode": "rectangular",
         "visibleTipLabels": 40,
-        "visibleAxisLabels": 4
+        "visibleAxisLabels": 4,
+        "visibleTrackHeaders": 4,
+        "visibleLegendTexts": 28
       }
     ]
   },
@@ -128,7 +175,7 @@
       "heightMm": 125,
       "layoutMode": "time-scaled",
       "journalPreset": "double-column",
-      "pdfBytes": 46106,
+      "pdfBytes": 46982,
       "fonts": [
         {
           "name": "BZZZZZ+LiberationSans",
@@ -148,16 +195,59 @@
         }
       ],
       "imageXObjectCount": 0,
-      "expectedTextCount": 32,
+      "expectedTextCount": 59,
       "missingTextCount": 0,
-      "ssim": 0.96274,
+      "requiredTrackHeaderCount": 4,
+      "missingTrackHeaders": [],
+      "ssim": 0.96056,
       "ssimPassed": true,
-      "meanAbsDiffRgb": 2.415,
+      "meanAbsDiffRgb": 2.678,
       "resolutionPx": [
         2056,
         1477
       ],
       "renderedPng": "qa/reports/render_300dpi_beast_mcc_80_174mm.png",
+      "errors": []
+    },
+    {
+      "slug": "beast_mcc_80_174mm_autofit",
+      "passed": true,
+      "widthMm": 174,
+      "heightMm": 294.17,
+      "layoutMode": "time-scaled",
+      "journalPreset": "double-column",
+      "pdfBytes": 47862,
+      "fonts": [
+        {
+          "name": "BZZZZZ+LiberationSans",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        },
+        {
+          "name": "CZZZZZ+LiberationSans-Bold",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        }
+      ],
+      "imageXObjectCount": 0,
+      "expectedTextCount": 112,
+      "missingTextCount": 0,
+      "requiredTrackHeaderCount": 4,
+      "missingTrackHeaders": [],
+      "ssim": 0.96468,
+      "ssimPassed": true,
+      "meanAbsDiffRgb": 2.68,
+      "resolutionPx": [
+        2056,
+        3475
+      ],
+      "renderedPng": "qa/reports/render_300dpi_beast_mcc_80_174mm_autofit.png",
       "errors": []
     },
     {
@@ -167,7 +257,7 @@
       "heightMm": 110,
       "layoutMode": "time-scaled",
       "journalPreset": "single-column",
-      "pdfBytes": 44810,
+      "pdfBytes": 45599,
       "fonts": [
         {
           "name": "BZZZZZ+LiberationSans",
@@ -187,11 +277,13 @@
         }
       ],
       "imageXObjectCount": 0,
-      "expectedTextCount": 30,
+      "expectedTextCount": 57,
       "missingTextCount": 0,
-      "ssim": 0.95357,
+      "requiredTrackHeaderCount": 4,
+      "missingTrackHeaders": [],
+      "ssim": 0.95479,
       "ssimPassed": true,
-      "meanAbsDiffRgb": 3.025,
+      "meanAbsDiffRgb": 2.768,
       "resolutionPx": [
         1004,
         1300
@@ -206,7 +298,7 @@
       "heightMm": 125,
       "layoutMode": "rectangular",
       "journalPreset": "double-column",
-      "pdfBytes": 231005,
+      "pdfBytes": 231133,
       "fonts": [
         {
           "name": "BZZZZZ+LiberationSans",
@@ -226,11 +318,13 @@
         }
       ],
       "imageXObjectCount": 0,
-      "expectedTextCount": 18,
+      "expectedTextCount": 51,
       "missingTextCount": 0,
-      "ssim": 0.95963,
+      "requiredTrackHeaderCount": 6,
+      "missingTrackHeaders": [],
+      "ssim": 0.96023,
       "ssimPassed": true,
-      "meanAbsDiffRgb": 2.548,
+      "meanAbsDiffRgb": 2.492,
       "resolutionPx": [
         2056,
         1477
@@ -245,7 +339,7 @@
       "heightMm": 110,
       "layoutMode": "rectangular",
       "journalPreset": "single-column",
-      "pdfBytes": 18276,
+      "pdfBytes": 24349,
       "fonts": [
         {
           "name": "BZZZZZ+LiberationSans",
@@ -254,14 +348,24 @@
           "emb": "yes",
           "sub": "yes",
           "uni": "yes"
+        },
+        {
+          "name": "CZZZZZ+LiberationSans-Bold",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
         }
       ],
       "imageXObjectCount": 0,
-      "expectedTextCount": 18,
+      "expectedTextCount": 21,
       "missingTextCount": 0,
-      "ssim": 0.98436,
+      "requiredTrackHeaderCount": 0,
+      "missingTrackHeaders": [],
+      "ssim": 0.97974,
       "ssimPassed": true,
-      "meanAbsDiffRgb": 1.273,
+      "meanAbsDiffRgb": 1.444,
       "resolutionPx": [
         1004,
         1300
@@ -276,7 +380,7 @@
       "heightMm": 125,
       "layoutMode": "circular",
       "journalPreset": "double-column",
-      "pdfBytes": 14677,
+      "pdfBytes": 17299,
       "fonts": [
         {
           "name": "BZZZZZ+LiberationSans",
@@ -288,11 +392,13 @@
         }
       ],
       "imageXObjectCount": 0,
-      "expectedTextCount": 12,
+      "expectedTextCount": 18,
       "missingTextCount": 0,
-      "ssim": 0.99689,
+      "requiredTrackHeaderCount": 0,
+      "missingTrackHeaders": [],
+      "ssim": 0.99485,
       "ssimPassed": true,
-      "meanAbsDiffRgb": 0.259,
+      "meanAbsDiffRgb": 0.417,
       "resolutionPx": [
         2056,
         1477
@@ -307,7 +413,7 @@
       "heightMm": 125,
       "layoutMode": "rectangular",
       "journalPreset": "double-column",
-      "pdfBytes": 40755,
+      "pdfBytes": 42169,
       "fonts": [
         {
           "name": "BZZZZZ+LiberationSans",
@@ -327,11 +433,13 @@
         }
       ],
       "imageXObjectCount": 0,
-      "expectedTextCount": 44,
+      "expectedTextCount": 76,
       "missingTextCount": 0,
-      "ssim": 0.9622,
+      "requiredTrackHeaderCount": 4,
+      "missingTrackHeaders": [],
+      "ssim": 0.95901,
       "ssimPassed": true,
-      "meanAbsDiffRgb": 2.889,
+      "meanAbsDiffRgb": 2.976,
       "resolutionPx": [
         2056,
         1477
@@ -346,7 +454,7 @@
       "heightMm": 210,
       "layoutMode": "rectangular",
       "journalPreset": "a4-landscape",
-      "pdfBytes": 40284,
+      "pdfBytes": 41680,
       "fonts": [
         {
           "name": "BZZZZZ+LiberationSans",
@@ -366,11 +474,13 @@
         }
       ],
       "imageXObjectCount": 0,
-      "expectedTextCount": 47,
+      "expectedTextCount": 79,
       "missingTextCount": 0,
-      "ssim": 0.97898,
+      "requiredTrackHeaderCount": 4,
+      "missingTrackHeaders": [],
+      "ssim": 0.98019,
       "ssimPassed": true,
-      "meanAbsDiffRgb": 1.692,
+      "meanAbsDiffRgb": 1.686,
       "resolutionPx": [
         3508,
         2481
@@ -378,5 +488,28 @@
       "renderedPng": "qa/reports/render_300dpi_recomb_viral_30kb_a4.png",
       "errors": []
     }
-  ]
+  ],
+  "vectorProofs": [
+    {
+      "file": "qa/reports/proofs/beast_mcc_80_174mm_autofit.pdf",
+      "bytes": 47862
+    },
+    {
+      "file": "qa/reports/proofs/beast_mcc_80_174mm_autofit.svg",
+      "bytes": 107254
+    },
+    {
+      "file": "qa/reports/proofs/recomb_viral_30kb_a4.pdf",
+      "bytes": 41680
+    },
+    {
+      "file": "qa/reports/proofs/recomb_viral_30kb_a4.svg",
+      "bytes": 151904
+    },
+    {
+      "file": "qa/reports/proofs/outbreak_5000_174mm.pdf",
+      "bytes": 231133
+    }
+  ],
+  "missingProofs": []
 }

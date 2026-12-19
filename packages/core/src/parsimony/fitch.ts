@@ -52,13 +52,6 @@ function pickSingleBit(mask: number, preferredBit: number): number {
   return BIT_T;
 }
 
-const COMPLEMENT: Record<string, string> = {
-  A: 'T',
-  T: 'A',
-  C: 'G',
-  G: 'C',
-};
-
 const CODON_TABLE: Readonly<Record<string, string>> = {
   TTT: 'F', TTC: 'F', TTA: 'L', TTG: 'L',
   TCT: 'S', TCC: 'S', TCA: 'S', TCG: 'S',
@@ -78,8 +71,85 @@ const CODON_TABLE: Readonly<Record<string, string>> = {
   GGT: 'G', GGC: 'G', GGA: 'G', GGG: 'G',
 };
 
+// Strict raw ASCII -> codon nucleotide mask: returns 0 for gaps ('-'), '?', or invalid symbols
+const RAW_CODON_MASK = new Uint8Array(128).fill(0);
+RAW_CODON_MASK[65] = BIT_A; // A
+RAW_CODON_MASK[67] = BIT_C; // C
+RAW_CODON_MASK[71] = BIT_G; // G
+RAW_CODON_MASK[84] = BIT_T; // T
+RAW_CODON_MASK[85] = BIT_T; // U
+RAW_CODON_MASK[82] = BIT_A | BIT_G; // R
+RAW_CODON_MASK[89] = BIT_C | BIT_T; // Y
+RAW_CODON_MASK[83] = BIT_G | BIT_C; // S
+RAW_CODON_MASK[87] = BIT_A | BIT_T; // W
+RAW_CODON_MASK[75] = BIT_G | BIT_T; // K
+RAW_CODON_MASK[77] = BIT_A | BIT_C; // M
+RAW_CODON_MASK[66] = BIT_C | BIT_G | BIT_T; // B
+RAW_CODON_MASK[68] = BIT_A | BIT_G | BIT_T; // D
+RAW_CODON_MASK[72] = BIT_A | BIT_C | BIT_T; // H
+RAW_CODON_MASK[86] = BIT_A | BIT_C | BIT_G; // V
+RAW_CODON_MASK[78] = BIT_ANY; // N
+// Lowercase fallback just in case
+for (let c = 97; c <= 122; c++) {
+  RAW_CODON_MASK[c] = RAW_CODON_MASK[c - 32]!;
+}
+
+const SINGLE_BITS: readonly number[] = [BIT_A, BIT_C, BIT_G, BIT_T];
+
+function rawAsciiToCodonMask(code: number): number {
+  return code >= 0 && code < 128 ? RAW_CODON_MASK[code]! : 0;
+}
+
+function complementMask(m: number): number {
+  if (m === 0) return 0;
+  let out = 0;
+  if (m & BIT_A) out |= BIT_T;
+  if (m & BIT_T) out |= BIT_A;
+  if (m & BIT_C) out |= BIT_G;
+  if (m & BIT_G) out |= BIT_C;
+  return out;
+}
+
+/**
+ * Translates a 3-position nucleotide bitmask codon into an unambiguous amino acid.
+ * Returns null whenever any position is a gap (mask === 0) or when IUPAC ambiguity
+ * expands to more than one distinct amino acid.
+ */
+export function translateCodonMasks(m0: number, m1: number, m2: number): string | null {
+  if (m0 === 0 || m1 === 0 || m2 === 0) return null;
+  let resolved: string | null = null;
+  for (let i = 0; i < 4; i++) {
+    const b0 = SINGLE_BITS[i]!;
+    if ((m0 & b0) === 0) continue;
+    const ch0 = MASK_TO_BASE[b0]!;
+    for (let j = 0; j < 4; j++) {
+      const b1 = SINGLE_BITS[j]!;
+      if ((m1 & b1) === 0) continue;
+      const ch1 = MASK_TO_BASE[b1]!;
+      for (let k = 0; k < 4; k++) {
+        const b2 = SINGLE_BITS[k]!;
+        if ((m2 & b2) === 0) continue;
+        const aa = CODON_TABLE[ch0 + ch1 + MASK_TO_BASE[b2]!];
+        if (!aa) return null;
+        if (resolved === null) {
+          resolved = aa;
+        } else if (resolved !== aa) {
+          return null;
+        }
+      }
+    }
+  }
+  return resolved;
+}
+
 export function translateCodon(codon: string): string {
-  return CODON_TABLE[codon] ?? 'X';
+  if (codon.length !== 3) return 'X';
+  const aa = translateCodonMasks(
+    rawAsciiToCodonMask(codon.charCodeAt(0)),
+    rawAsciiToCodonMask(codon.charCodeAt(1)),
+    rawAsciiToCodonMask(codon.charCodeAt(2))
+  );
+  return aa ?? 'X';
 }
 
 interface CdsEntry {
@@ -279,15 +349,70 @@ export function reconstructParsimonyMutations(
     };
   }
 
-  // Helper to get reconstructed base letter for node u at any 0-based genome position pos0
-  const getNodeBase = (nodeIdx: number, pos0: number): string => {
+  // Lazily memoize whether a site contains any gap ('-') or non-ACGT IUPAC ambiguity in the alignment
+  const siteHasGapOrAmbig = new Map<number, boolean>();
+  const checkSiteHasGapOrAmbig = (pos0: number): boolean => {
+    const cached = siteHasGapOrAmbig.get(pos0);
+    if (cached !== undefined) return cached;
+    let flagged = false;
+    for (let s = 0; s < alignment.sequenceCount; s++) {
+      const m = rawAsciiToCodonMask(alignment.sequences[s * seqLen + pos0]!);
+      if (m !== BIT_A && m !== BIT_C && m !== BIT_G && m !== BIT_T) {
+        flagged = true;
+        break;
+      }
+    }
+    siteHasGapOrAmbig.set(pos0, flagged);
+    return flagged;
+  };
+
+  // Return strict 4-bit nucleotide mask for nodeIdx at 0-based pos0 (0 = gap/missing, multi-bit = unresolved IUPAC)
+  const getNodeCodonMask = (nodeIdx: number, pos0: number): number => {
+    if (tree.isTip[nodeIdx]) {
+      const sIdx = tipToSeqIdx[nodeIdx]!;
+      if (sIdx >= 0) {
+        return rawAsciiToCodonMask(alignment.sequences[sIdx * seqLen + pos0]!);
+      }
+    } else if (checkSiteHasGapOrAmbig(pos0)) {
+      let mapped = 0;
+      let gapped = 0;
+      let concrete = 0;
+      let unionMask = 0;
+      const stack: number[] = [nodeIdx];
+      while (stack.length > 0) {
+        const cur = stack.pop()!;
+        if (tree.isTip[cur]) {
+          const sIdx = tipToSeqIdx[cur]!;
+          if (sIdx >= 0) {
+            mapped++;
+            const m = rawAsciiToCodonMask(alignment.sequences[sIdx * seqLen + pos0]!);
+            if (m === 0) {
+              gapped++;
+            } else {
+              unionMask |= m;
+              if (m === BIT_A || m === BIT_C || m === BIT_G || m === BIT_T) {
+                concrete++;
+              }
+            }
+          }
+        } else {
+          for (let c = tree.firstChild[cur]!; c !== -1; c = tree.nextSibling[c]!) {
+            stack.push(c);
+          }
+        }
+      }
+      if (mapped > 0) {
+        // Clade-defining deletion / frameshift or completely non-concrete site in this clade
+        if (gapped === mapped || (gapped > 0 && concrete === 0)) return 0;
+        if (concrete === 0 && unionMask !== 0) return unionMask;
+      }
+    }
+
     const vIdx = varSiteToIndex.get(pos0);
     if (vIdx !== undefined) {
-      const bit = reconstructedStates[vIdx * n + nodeIdx]!;
-      return MASK_TO_BASE[bit] || 'N';
+      return reconstructedStates[vIdx * n + nodeIdx]!;
     }
-    const c = alignment.consensus[pos0]!;
-    return String.fromCharCode(c);
+    return rawAsciiToCodonMask(alignment.consensus[pos0]!);
   };
 
   const cdsList = buildCdsList(features);
@@ -325,19 +450,23 @@ export function reconstructParsimonyMutations(
             const cIdx = Math.floor(rel / 3);
             const cStart = cds.start0 + cds.phase + cIdx * 3;
             if (cStart + 2 <= cds.end0 && cStart + 2 < seqLen) {
-              const pCodon =
-                getNodeBase(parentIdx, cStart) +
-                getNodeBase(parentIdx, cStart + 1) +
-                getNodeBase(parentIdx, cStart + 2);
-              const uCodon =
-                getNodeBase(nodeIdx, cStart) +
-                getNodeBase(nodeIdx, cStart + 1) +
-                getNodeBase(nodeIdx, cStart + 2);
-              codonPosition = cIdx + 1;
-              fromAa = translateCodon(pCodon);
-              toAa = translateCodon(uCodon);
-              isSynonymous = fromAa === toAa;
-              aaLabel = `${gene}:${fromAa}${codonPosition}${toAa}`;
+              const pAa = translateCodonMasks(
+                getNodeCodonMask(parentIdx, cStart),
+                getNodeCodonMask(parentIdx, cStart + 1),
+                getNodeCodonMask(parentIdx, cStart + 2)
+              );
+              const uAa = translateCodonMasks(
+                getNodeCodonMask(nodeIdx, cStart),
+                getNodeCodonMask(nodeIdx, cStart + 1),
+                getNodeCodonMask(nodeIdx, cStart + 2)
+              );
+              if (pAa !== null && uAa !== null) {
+                codonPosition = cIdx + 1;
+                fromAa = pAa;
+                toAa = uAa;
+                isSynonymous = pAa === uAa;
+                aaLabel = `${gene}:${pAa}${codonPosition}${uAa}`;
+              }
             }
           }
         } else {
@@ -347,20 +476,23 @@ export function reconstructParsimonyMutations(
             const cIdx = Math.floor(rel / 3);
             const cEnd = cds.end0 - cds.phase - cIdx * 3;
             if (cEnd - 2 >= cds.start0 && cEnd < seqLen) {
-              const rc = (b: string) => COMPLEMENT[b] ?? 'N';
-              const pCodon =
-                rc(getNodeBase(parentIdx, cEnd)) +
-                rc(getNodeBase(parentIdx, cEnd - 1)) +
-                rc(getNodeBase(parentIdx, cEnd - 2));
-              const uCodon =
-                rc(getNodeBase(nodeIdx, cEnd)) +
-                rc(getNodeBase(nodeIdx, cEnd - 1)) +
-                rc(getNodeBase(nodeIdx, cEnd - 2));
-              codonPosition = cIdx + 1;
-              fromAa = translateCodon(pCodon);
-              toAa = translateCodon(uCodon);
-              isSynonymous = fromAa === toAa;
-              aaLabel = `${gene}:${fromAa}${codonPosition}${toAa}`;
+              const pAa = translateCodonMasks(
+                complementMask(getNodeCodonMask(parentIdx, cEnd)),
+                complementMask(getNodeCodonMask(parentIdx, cEnd - 1)),
+                complementMask(getNodeCodonMask(parentIdx, cEnd - 2))
+              );
+              const uAa = translateCodonMasks(
+                complementMask(getNodeCodonMask(nodeIdx, cEnd)),
+                complementMask(getNodeCodonMask(nodeIdx, cEnd - 1)),
+                complementMask(getNodeCodonMask(nodeIdx, cEnd - 2))
+              );
+              if (pAa !== null && uAa !== null) {
+                codonPosition = cIdx + 1;
+                fromAa = pAa;
+                toAa = uAa;
+                isSynonymous = pAa === uAa;
+                aaLabel = `${gene}:${pAa}${codonPosition}${uAa}`;
+              }
             }
           }
         }

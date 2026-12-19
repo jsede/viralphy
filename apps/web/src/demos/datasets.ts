@@ -300,6 +300,25 @@ function buildRecombViralDemo(): BuiltInDemoDataset {
     ['N', 5501, 5950, 'Nucleocapsid phosphoprotein'],
   ];
 
+  const codonTable: Readonly<Record<string, string>> = {
+    TTT: 'F', TTC: 'F', TTA: 'L', TTG: 'L',
+    TCT: 'S', TCC: 'S', TCA: 'S', TCG: 'S',
+    TAT: 'Y', TAC: 'Y', TAA: '*', TAG: '*',
+    TGT: 'C', TGC: 'C', TGA: '*', TGG: 'W',
+    CTT: 'L', CTC: 'L', CTA: 'L', CTG: 'L',
+    CCT: 'P', CCC: 'P', CCA: 'P', CCG: 'P',
+    CAT: 'H', CAC: 'H', CAA: 'Q', CAG: 'Q',
+    CGT: 'R', CGC: 'R', CGA: 'R', CGG: 'R',
+    ATT: 'I', ATC: 'I', ATA: 'I', ATG: 'M',
+    ACT: 'T', ACC: 'T', ACA: 'T', ACG: 'T',
+    AAT: 'N', AAC: 'N', AAA: 'K', AAG: 'K',
+    AGT: 'S', AGC: 'S', AGA: 'R', AGG: 'R',
+    GTT: 'V', GTC: 'V', GTA: 'V', GTG: 'V',
+    GCT: 'A', GCC: 'A', GCA: 'A', GCG: 'A',
+    GAT: 'D', GAC: 'D', GAA: 'E', GAG: 'E',
+    GGT: 'G', GGC: 'G', GGA: 'G', GGG: 'G',
+  };
+
   const ref: string[] = Array.from({ length: genomeLen }, () => bases[Math.floor(rng() * 4)]!);
   for (const [, start, end] of orfs) {
     const nCodons = Math.floor((end - start + 1) / 3);
@@ -317,30 +336,82 @@ function buildRecombViralDemo(): BuiltInDemoDataset {
     ref[stopP + 2] = 'A';
   }
 
-  const flipBase = (b: string, step: number): string => {
-    const idx = bases.indexOf(b);
-    return bases[(idx + step) % 4]!;
+  const isSafeOrfBase = (seq: readonly string[], pos1: number, alt: string, requireNonsyn: boolean): boolean => {
+    for (const [, start, end] of orfs) {
+      if (pos1 < start || pos1 > end) continue;
+      const nCodons = Math.floor((end - start + 1) / 3);
+      const rel = pos1 - start;
+      const cIdx = Math.floor(rel / 3);
+      if (cIdx <= 0 || cIdx >= nCodons - 1) return false; // preserve start & terminal stop codons
+      const cStart0 = start - 1 + cIdx * 3;
+      const offset = rel % 3;
+      const b0 = seq[cStart0]!;
+      const b1 = seq[cStart0 + 1]!;
+      const b2 = seq[cStart0 + 2]!;
+      const origCodon = b0 + b1 + b2;
+      const candCodon =
+        (offset === 0 ? alt : b0) +
+        (offset === 1 ? alt : b1) +
+        (offset === 2 ? alt : b2);
+      const origAa = codonTable[origCodon];
+      const candAa = codonTable[candCodon];
+      if (!origAa || !candAa || candAa === '*') return false;
+      if (requireNonsyn && candAa === origAa) return false;
+    }
+    return true;
   };
 
-  // Clade-defining non-synonymous codon-1/2 mutations
+  // Pick a non-stop mutation near targetPos1 (adjusting within the codon if needed to avoid stops)
+  const pickSafeMutation = (
+    seq: readonly string[],
+    targetPos1: number,
+    step: number,
+    requireNonsyn: boolean
+  ): { pos1: number; alt: string } | null => {
+    const candidatePositions = [targetPos1, targetPos1 + 1, targetPos1 - 1, targetPos1 + 2, targetPos1 - 2];
+    for (const pos1 of candidatePositions) {
+      if (pos1 < 1 || pos1 > genomeLen) continue;
+      const orig = seq[pos1 - 1]!;
+      const idx = bases.indexOf(orig);
+      if (idx < 0) continue;
+      for (let s = 0; s < 3; s++) {
+        const alt = bases[(idx + ((step + s - 1) % 3) + 1) % 4]!;
+        if (alt === orig) continue;
+        if (isSafeOrfBase(seq, pos1, alt, requireNonsyn)) {
+          return { pos1, alt };
+        }
+      }
+    }
+    return null;
+  };
+
+  // Clade-defining non-synonymous codon-1/2 mutations (guaranteed non-stop)
   const cladeAMuts: Record<number, string> = {};
   const cladeBMuts: Record<number, string> = {};
   const cladeCMuts: Record<number, string> = {};
   for (const p of [251, 581, 1022, 1490, 2120, 2642, 3101, 3620, 4010, 4490, 5210, 5690]) {
-    cladeAMuts[p] = flipBase(ref[p - 1]!, 1);
+    const m = pickSafeMutation(ref, p, 1, true);
+    if (m) cladeAMuts[m.pos1] = m.alt;
   }
   for (const p of [341, 710, 1205, 1730, 2300, 2891, 3530, 3890, 4340, 4712, 5300, 5780]) {
-    cladeBMuts[p] = flipBase(ref[p - 1]!, 2);
+    const m = pickSafeMutation(ref, p, 2, true);
+    if (m) cladeBMuts[m.pos1] = m.alt;
   }
   for (const p of [422, 890, 1340, 1811, 2450, 2981, 3560, 3770, 3980, 4190, 4412, 4622, 4811, 5390, 5840]) {
-    cladeCMuts[p] = flipBase(ref[p - 1]!, 3);
+    const m = pickSafeMutation(ref, p, 3, true);
+    if (m) cladeCMuts[m.pos1] = m.alt;
   }
-  // Convergent homoplasies shared independently by Clade A and Clade C
+  // Convergent homoplasies shared independently by Clade A and Clade C (guaranteed non-stop)
   for (const p of [2510, 4121, 5612]) {
-    const alt = flipBase(ref[p - 1]!, 1);
-    cladeAMuts[p] = alt;
-    cladeCMuts[p] = alt;
+    const m = pickSafeMutation(ref, p, 1, true);
+    if (m) {
+      cladeAMuts[m.pos1] = m.alt;
+      cladeCMuts[m.pos1] = m.alt;
+    }
   }
+
+  const recombPrivate1 = pickSafeMutation(ref, 5011, 2, true);
+  const recombPrivate2 = pickSafeMutation(ref, 5421, 1, true);
 
   const clades: Array<{ name: string; host: string; region: string; muts: Record<number, string> }> = [
     { name: 'Clade_A', host: 'Human', region: 'NSW', muts: cladeAMuts },
@@ -373,18 +444,24 @@ function buildRecombViralDemo(): BuiltInDemoDataset {
           const pos = Number(k);
           if (pos >= 3410 && pos <= 4909) seq[pos - 1] = v;
         }
-        // Private Recomb_X synapomorphies
-        seq[5010] = flipBase(ref[5010]!, 2);
-        seq[5420] = flipBase(ref[5420]!, 1);
+        // Private Recomb_X synapomorphies (guaranteed non-stop)
+        if (recombPrivate1) seq[recombPrivate1.pos1 - 1] = recombPrivate1.alt;
+        if (recombPrivate2) seq[recombPrivate2.pos1 - 1] = recombPrivate2.alt;
       } else {
         for (const [k, v] of Object.entries(cd.muts)) {
           seq[Number(k) - 1] = v;
         }
       }
-      // 2 private tip SNPs + 1 IUPAC ambiguity
+      // 2 private tip SNPs (checked against current seq to prevent premature stops) + 1 IUPAC ambiguity
       for (let p = 0; p < 2; p++) {
-        const pos = 150 + Math.floor(rng() * 5700);
-        seq[pos] = flipBase(seq[pos]!, 1);
+        for (let attempt = 0; attempt < 25; attempt++) {
+          const pos1 = 151 + Math.floor(rng() * 5700);
+          const m = pickSafeMutation(seq, pos1, 1, false);
+          if (m) {
+            seq[m.pos1 - 1] = m.alt;
+            break;
+          }
+        }
       }
       if (j === 2) seq[600 + c * 40] = 'R';
       if (j === 4) seq[1100 + c * 40] = '-';
@@ -426,6 +503,7 @@ function buildRecombViralDemo(): BuiltInDemoDataset {
     defaultTracks: [
       { column: 'clade', visible: true, kind: 'categorical' },
       { column: 'host', visible: true, kind: 'categorical' },
+      { column: 'recombinant', visible: true, kind: 'categorical' },
     ],
     defaultColorBranchesBy: 'clade',
     openTempEst: false,

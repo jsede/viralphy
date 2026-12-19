@@ -31,6 +31,7 @@ import {
   buildCategoryColorMap,
   buildSceneGraph,
   extractDebugSceneSnapshot,
+  isBinaryFlagColumn,
   JOURNAL_PRESETS,
   type DebugSceneSnapshot,
   type SceneGraph,
@@ -116,6 +117,8 @@ const DEFAULT_VIEW_STATE: VphyViewState = {
   journalPreset: 'double-column',
   widthMm: 174,
   heightMm: 125,
+  autoFitHeight: false,
+  showTipLeaderLines: true,
   ladderize: 'none',
   collapsedNodeIds: [],
   showTipLabels: true,
@@ -154,17 +157,21 @@ function mergeTracksPreservingColors(
 
   const out: VphyTrackConfig[] = [];
   let autoEnabledCount = 0;
+  let catPaletteIdx = 0;
 
   for (const col of metadata.columns) {
     if (col.kind !== 'categorical' && col.kind !== 'continuous') continue;
     const prev = existingByCol.get(col.name);
     const def = defaultByCol.get(col.name);
+    const isBinary =
+      col.kind === 'categorical' && isBinaryFlagColumn(col.name, col.uniqueValues ?? []);
+    const paletteSetIdx = col.kind === 'categorical' && !isBinary ? catPaletteIdx++ : 0;
 
     if (prev) {
       // Hot-reload preservation: keep visibility, palette, and existing category color map intact!
       const mergedColors =
         col.kind === 'categorical'
-          ? buildCategoryColorMap(col.uniqueValues ?? [], prev.categoryColors)
+          ? buildCategoryColorMap(col.uniqueValues ?? [], prev.categoryColors, paletteSetIdx, col.name)
           : undefined;
       out.push({
         column: col.name,
@@ -181,7 +188,7 @@ function mergeTracksPreservingColors(
         palette: def.palette ?? (col.kind === 'continuous' ? 'Blues' : undefined),
         categoryColors:
           col.kind === 'categorical'
-            ? buildCategoryColorMap(col.uniqueValues ?? [], def.categoryColors)
+            ? buildCategoryColorMap(col.uniqueValues ?? [], def.categoryColors, paletteSetIdx, col.name)
             : undefined,
       });
     } else {
@@ -194,7 +201,9 @@ function mergeTracksPreservingColors(
         kind: col.kind,
         palette: col.kind === 'continuous' ? palettes[out.length % palettes.length] : undefined,
         categoryColors:
-          col.kind === 'categorical' ? buildCategoryColorMap(col.uniqueValues ?? []) : undefined,
+          col.kind === 'categorical'
+            ? buildCategoryColorMap(col.uniqueValues ?? [], undefined, paletteSetIdx, col.name)
+            : undefined,
       });
     }
   }
@@ -252,6 +261,8 @@ function recomputeScene(state: {
     journalPreset: vs.journalPreset,
     widthMm: vs.widthMm,
     heightMm: vs.heightMm,
+    autoFitHeight: vs.autoFitHeight ?? false,
+    showTipLeaderLines: vs.showTipLeaderLines ?? true,
     collapsedNodeIds: new Set(vs.collapsedNodeIds),
     showTipLabels: vs.showTipLabels,
     showHpdBars: vs.showHpdBars,
@@ -379,7 +390,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     loadDemo: async (demoId) => {
       const demo = getBuiltInDemos().find((d) => d.id === demoId);
       if (!demo) return;
-      set({ busy: true, busyMessage: `Loading ${demo.name}…`, error: null });
+      set({ busy: true, busyMessage: `Loading ${demo.name}…`, error: null, toast: null });
       try {
         const treeRes = await phyloWorker.call({
           type: 'parseTree',
@@ -757,9 +768,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       const s = get();
       const nextViewState: VphyViewState = { ...s.viewState, ...patch };
       const { scene, layoutMs } = recomputeScene({ ...s, viewState: nextViewState });
+      const shouldRefit =
+        patch.autoFitHeight !== undefined && patch.autoFitHeight !== s.viewState.autoFitHeight;
       set({
         viewState: nextViewState,
         scene,
+        cameraResetNonce: shouldRefit ? s.cameraResetNonce + 1 : s.cameraResetNonce,
         metrics: { ...s.metrics, lastLayoutMs: layoutMs },
       });
     },

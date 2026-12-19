@@ -441,6 +441,83 @@ describe('Delphy-inspired Fitch Parsimony Mutation Mapper (recomb_viral_30kb)', 
     expect(internalAaMuts.some((m) => m.gene === 'S')).toBe(true);
     expect(internalAaMuts.some((m) => m.gene === 'ORF1b')).toBe(true);
     expect(internalAaMuts.some((m) => m.isHomoplasy)).toBe(true);
+
+    // Zero premature internal stop codons ('*') and zero bogus 'X' AA calls across all branches
+    for (const mut of allMuts) {
+      expect(mut.fromAa).not.toBe('X');
+      expect(mut.toAa).not.toBe('X');
+      expect(mut.toAa).not.toBe('*');
+      expect(mut.fromAa).not.toBe('*');
+    }
+  });
+
+  it('safely skips AA translation for partial-codon gaps, frameshift indels, and unresolved IUPAC codons', () => {
+    // 5-tip tree: ((A, B), ((C, D), E))
+    // 18 bp synthetic CDS (6 codons, 1-based 1..18):
+    //   Codon 1 (1..3):   ATG (M) - conserved start
+    //   Codon 2 (4..6):   GCT (A) -> tip A has 'A-T' (1-nt frameshift gap + pos4 G->A) -> MUST skip AA!
+    //   Codon 3 (7..9):   AAA (K) -> clade (C,D) both have 'C--' (2-nt clade frameshift gap + pos7 A->C) -> MUST skip AA!
+    //   Codon 4 (10..12): AAC (N) -> tip B has 'CAN' (pos10 A->C + unresolved N at pos12: CAA/CAG=Q vs CAC/CAT=H) -> MUST skip AA!
+    //   Codon 5 (13..15): GCT (A) -> clade (C,D) has 'ACT' (A->T clean nonsynonymous) -> MUST translate ORF1:A5T!
+    //   Codon 6 (16..18): TAA (*) - conserved terminal stop
+    const nwk = '((A:0.01,B:0.01):0.01,((C:0.01,D:0.01):0.01,E:0.01):0.01);';
+    const fasta = [
+      '>A',
+      'ATGA-TAAAAACGCTTAA',
+      '>B',
+      'ATGGCTAAACANGCTTAA',
+      '>C',
+      'ATGGCTC--AACACTTAA',
+      '>D',
+      'ATGGCTC--AACACTTAA',
+      '>E',
+      'ATGGCTAAAAACGCTTAA',
+    ].join('\n');
+    const gff3 = [
+      '##gff-version 3',
+      'SYN\tviralphy\tCDS\t1\t18\t.\t+\t0\tID=ORF1;Name=ORF1;product=Synthetic test CDS',
+    ].join('\n');
+
+    const tree = parseNewick(nwk);
+    const alignment = parseFasta(fasta);
+    const features = parseGff3(gff3);
+    const pars = reconstructParsimonyMutations(tree, alignment, features);
+    const allMuts = Object.values(pars.branchMutations).flat();
+
+    // Never emit 'X' as an amino acid
+    expect(allMuts.every((m) => m.fromAa !== 'X' && m.toAa !== 'X')).toBe(true);
+
+    // Site 4 (G4A on tip A inside partial-codon gap A-T): NT mutation kept, AA translation skipped!
+    const mutSite4 = allMuts.find((m) => m.site === 4);
+    expect(mutSite4).toBeDefined();
+    expect(mutSite4!.ntLabel).toBe('G4A');
+    expect(mutSite4!.gene).toBe('ORF1');
+    expect(mutSite4!.aaLabel).toBeUndefined();
+    expect(mutSite4!.fromAa).toBeUndefined();
+    expect(mutSite4!.toAa).toBeUndefined();
+
+    // Site 7 (A7C on clade (C,D) inside 2-nt frameshift gap C--): NT mutation kept, AA translation skipped!
+    const mutSite7 = allMuts.find((m) => m.site === 7);
+    expect(mutSite7).toBeDefined();
+    expect(mutSite7!.ntLabel).toBe('A7C');
+    expect(mutSite7!.gene).toBe('ORF1');
+    expect(mutSite7!.aaLabel).toBeUndefined();
+
+    // Site 10 (A10C on tip B inside unresolved IUPAC codon CAN): NT mutation kept, AA translation skipped!
+    const mutSite10 = allMuts.find((m) => m.site === 10);
+    expect(mutSite10).toBeDefined();
+    expect(mutSite10!.ntLabel).toBe('A10C');
+    expect(mutSite10!.gene).toBe('ORF1');
+    expect(mutSite10!.aaLabel).toBeUndefined();
+
+    // Site 13 (G13A on clade (C,D) inside clean codon GCT->ACT): translates accurately to ORF1:A5T!
+    const mutSite13 = allMuts.find((m) => m.site === 13);
+    expect(mutSite13).toBeDefined();
+    expect(mutSite13!.ntLabel).toBe('G13A');
+    expect(mutSite13!.aaLabel).toBe('ORF1:A5T');
+    expect(mutSite13!.fromAa).toBe('A');
+    expect(mutSite13!.toAa).toBe('T');
+    expect(mutSite13!.isSynonymous).toBe(false);
   });
 });
 

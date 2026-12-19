@@ -15,8 +15,10 @@ import {
   type VphyTrackConfig,
 } from '@viralphy/core';
 import {
+  buildCategoryColorMap,
   buildSceneGraph,
   extractDebugSceneSnapshot,
+  obbsOverlap,
   SCENE_LAYER_NAMES,
   type BBox,
   type DebugSceneSnapshot,
@@ -38,10 +40,14 @@ function boxesOverlapStrict(a: BBox, b: BBox): boolean {
   return a.minX + eps < b.maxX && a.maxX - eps > b.minX && a.minY + eps < b.maxY && a.maxY - eps > b.minY;
 }
 
-function assertGeometryInvariants(snap: DebugSceneSnapshot, label: string): void {
+function assertGeometryInvariants(
+  snap: DebugSceneSnapshot,
+  label: string,
+  expectedTrackHeaders: readonly string[] = []
+): void {
   const { content } = snap.regions;
 
-  // 1. Zero overlapping visible tip labels
+  // 1. Zero overlapping visible tip labels (exact 2D SAT OBB check handles both horizontal & circular rotated text)
   for (let i = 0; i < snap.tipLabelBoxes.length; i++) {
     const a = snap.tipLabelBoxes[i]!;
     // Zero clipped labels outside canvas margins
@@ -61,10 +67,53 @@ function assertGeometryInvariants(snap: DebugSceneSnapshot, label: string): void
     for (let j = i + 1; j < snap.tipLabelBoxes.length; j++) {
       const b = snap.tipLabelBoxes[j]!;
       expect(
-        boxesOverlapStrict(a.bbox, b.bbox),
+        obbsOverlap(a.obb, b.obb, -1e-3),
         `${label}: overlapping visible tip labels "${a.text}" and "${b.text}"`
       ).toBe(false);
     }
+  }
+
+  // 1b. Zero overlapping or clipped track headers, and 100% of enabled headers present
+  for (let i = 0; i < snap.trackHeaderBoxes.length; i++) {
+    const a = snap.trackHeaderBoxes[i]!;
+    expect(a.bbox.minX, `${label}: track header "${a.text}" clipped left`).toBeGreaterThanOrEqual(
+      content.minX - 0.5
+    );
+    expect(a.bbox.maxX, `${label}: track header "${a.text}" clipped right`).toBeLessThanOrEqual(
+      content.maxX + 0.5
+    );
+    expect(a.bbox.minY, `${label}: track header "${a.text}" clipped top`).toBeGreaterThanOrEqual(
+      content.minY - 0.5
+    );
+    expect(a.bbox.maxY, `${label}: track header "${a.text}" clipped bottom`).toBeLessThanOrEqual(
+      content.maxY + 0.5
+    );
+    for (let j = i + 1; j < snap.trackHeaderBoxes.length; j++) {
+      const b = snap.trackHeaderBoxes[j]!;
+      expect(
+        obbsOverlap(a.obb, b.obb, -1e-3),
+        `${label}: overlapping track headers "${a.text}" and "${b.text}"`
+      ).toBe(false);
+    }
+    if (snap.regions.genomeMap) {
+      const gm = snap.regions.genomeMap;
+      const gmCorners = [
+        [gm.minX, gm.minY],
+        [gm.maxX, gm.minY],
+        [gm.maxX, gm.maxY],
+        [gm.minX, gm.maxY],
+      ] as const;
+      expect(
+        obbsOverlap(a.obb, gmCorners, -1e-3),
+        `${label}: track header "${a.text}" overlaps genome-map header`
+      ).toBe(false);
+    }
+  }
+  for (const hdr of expectedTrackHeaders) {
+    expect(
+      snap.visibleTrackHeaderTexts,
+      `${label}: missing enabled track header "${hdr}"`
+    ).toContain(hdr);
   }
 
   // 2. Zero clipped HPD bars outside canvas margins
@@ -113,14 +162,15 @@ function runPdfAudit(
   name: string,
   expectedTexts: readonly string[],
   widthPt: number,
-  heightPt: number
+  heightPt: number,
+  requiredTrackHeaders: readonly string[] = []
 ): void {
   const pdfPath = resolve(TMP_OUT_DIR, `${name}.pdf`);
   const metaPath = resolve(TMP_OUT_DIR, `${name}.expected.json`);
   writeFileSync(pdfPath, pdfBytes);
   writeFileSync(
     metaPath,
-    JSON.stringify({ expectedTexts, widthPt, heightPt }, null, 2),
+    JSON.stringify({ expectedTexts, requiredTrackHeaders, widthPt, heightPt }, null, 2),
     'utf-8'
   );
 
@@ -133,12 +183,14 @@ function runPdfAudit(
     passed: boolean;
     imageXObjectCount: number;
     missingTextCount: number;
+    missingTrackHeaders: string[];
     fonts: Array<{ name: string; emb: string; type: string }>;
     errors: string[];
   };
   expect(report.passed, `PDF audit failed for ${name}: ${report.errors.join('; ')}`).toBe(true);
   expect(report.imageXObjectCount).toBe(0);
   expect(report.missingTextCount).toBe(0);
+  expect(report.missingTrackHeaders).toEqual([]);
   expect(report.fonts.length).toBeGreaterThan(0);
   expect(report.fonts.every((f) => f.emb === 'yes')).toBe(true);
 }
@@ -161,7 +213,28 @@ beforeAll(() => {
 });
 
 describe('Gate 2: SceneGraph geometry invariants, rbush spatial index, PDFKit & SVG 1.1 export', () => {
-  it('exports beast_mcc_80 (85 mm & 174 mm time-scaled with HPDs, supports & tracks) passing all audits', async () => {
+  it('assigns distinct adjacent categorical palettes up to 12 categories and alert styling to binary tracks', () => {
+    const cats12 = Array.from({ length: 12 }, (_, i) => `Cat_${i + 1}`);
+    const pal0 = buildCategoryColorMap(cats12, undefined, 0, 'host');
+    const pal1 = buildCategoryColorMap(cats12, undefined, 1, 'location');
+    const pal2 = buildCategoryColorMap(cats12, undefined, 2, 'clade');
+
+    // Zero duplicate colors within a 12-category track
+    expect(new Set(Object.values(pal0)).size).toBe(12);
+    expect(new Set(Object.values(pal1)).size).toBe(12);
+    expect(new Set(Object.values(pal2)).size).toBe(12);
+
+    // Adjacent palettes do not recycle the exact same lead colors
+    expect(pal0['Cat_1']).not.toBe(pal1['Cat_1']);
+    expect(pal1['Cat_1']).not.toBe(pal2['Cat_1']);
+
+    // Binary alert tracks get quiet neutral negative + high-contrast positive
+    const alertMap = buildCategoryColorMap(['no', 'yes'], undefined, 0, 'clock_outlier');
+    expect(alertMap['no']).toBe('#F1F5F9');
+    expect(alertMap['yes']).toBe('#DC2626');
+  });
+
+  it('exports beast_mcc_80 (85 mm, 174 mm, and 174 mm autoFitHeight 80/80 tips) passing all audits', async () => {
     const tree = parseNexus(readFixture('beast_mcc_80.nexus'));
     const meta = parseMetadataTable(readFixture('beast_mcc_80.tsv'), tree);
     const dates = resolveTipDates(tree, meta);
@@ -169,14 +242,24 @@ describe('Gate 2: SceneGraph geometry invariants, rbush spatial index, PDFKit & 
       { column: 'host', visible: true, kind: 'categorical' },
       { column: 'location', visible: true, kind: 'categorical' },
       { column: 'ct_value', visible: true, kind: 'continuous', palette: 'YlGnBu' },
+      { column: 'clock_outlier', visible: true, kind: 'categorical' },
+    ];
+    const expectedHeaders = ['host', 'location', 'ct_value', 'clock_outlier'];
+
+    const cases: Array<{ name: string; preset: 'single-column' | 'double-column'; autoFitHeight: boolean }> = [
+      { name: 'beast_mcc_80_single-column', preset: 'single-column', autoFitHeight: false },
+      { name: 'beast_mcc_80_double-column', preset: 'double-column', autoFitHeight: false },
+      { name: 'beast_mcc_80_double-column_autofit', preset: 'double-column', autoFitHeight: true },
     ];
 
-    for (const preset of ['single-column', 'double-column'] as const) {
+    for (const c of cases) {
       const scene = buildSceneGraph({
         tree,
         metadata: meta,
         layoutMode: 'time-scaled',
-        journalPreset: preset,
+        journalPreset: c.preset,
+        autoFitHeight: c.autoFitHeight,
+        showTipLeaderLines: true,
         showTipLabels: true,
         showHpdBars: true,
         showNodeSupports: true,
@@ -188,9 +271,18 @@ describe('Gate 2: SceneGraph geometry invariants, rbush spatial index, PDFKit & 
 
       const snap = extractDebugSceneSnapshot(scene);
       expect(snap.hpdBoxes.length).toBeGreaterThan(50);
-      expect(snap.visibleTipLabelTexts.length).toBeGreaterThan(15);
       expect(snap.visibleAxisTexts.length).toBeGreaterThanOrEqual(3);
-      assertGeometryInvariants(snap, `beast_mcc_80_${preset}`);
+      if (c.autoFitHeight) {
+        expect(snap.visibleTipLabelTexts.length).toBe(80);
+      } else {
+        expect(snap.visibleTipLabelTexts.length).toBeGreaterThan(15);
+      }
+      // Explicit node support legend entries must appear whenever node supports are enabled
+      expect(snap.visibleLegendTexts).toContain('Posterior:');
+      expect(snap.visibleLegendTexts.some((t) => t.includes('0.95'))).toBe(true);
+      expect(snap.visibleLegendTexts.some((t) => t.includes('0.70'))).toBe(true);
+
+      assertGeometryInvariants(snap, c.name, expectedHeaders);
 
       // Verify spatial index hit-testing works on tip positions
       const spatial = new SceneSpatialIndex(scene);
@@ -200,21 +292,27 @@ describe('Gate 2: SceneGraph geometry invariants, rbush spatial index, PDFKit & 
 
       // Export SVG & PDF
       const svg = exportSceneToSvg(scene);
-      assertLayeredSvg(svg, `beast_mcc_80_${preset}`);
-      writeFileSync(resolve(TMP_OUT_DIR, `beast_mcc_80_${preset}.svg`), svg, 'utf-8');
+      assertLayeredSvg(svg, c.name);
+      writeFileSync(resolve(TMP_OUT_DIR, `${c.name}.svg`), svg, 'utf-8');
 
-      const pdfBytes = await exportSceneToPdf(scene, { title: `beast_mcc_80_${preset}` });
+      const pdfBytes = await exportSceneToPdf(scene, { title: c.name });
       runPdfAudit(
         pdfBytes,
-        `beast_mcc_80_${preset}`,
-        [...scene.visibleTipLabelTexts, ...scene.visibleAxisTexts],
+        c.name,
+        [
+          ...scene.visibleTipLabelTexts,
+          ...scene.visibleAxisTexts,
+          ...scene.visibleTrackHeaderTexts,
+          ...scene.visibleLegendTexts,
+        ],
         scene.widthPt,
-        scene.heightPt
+        scene.heightPt,
+        expectedHeaders
       );
     }
   });
 
-  it('exports outbreak_5000 (5,000 tips + 6 metadata tracks) cleanly under 174 mm preset', async () => {
+  it('exports outbreak_5000 (5,000 tips + all 6 uncullable metadata track headers) under 174 mm preset', async () => {
     const tree = parseNewick(readFixture('outbreak_5000.nwk'));
     const meta = parseMetadataTable(readFixture('outbreak_5000.tsv'), tree);
     const tracks: VphyTrackConfig[] = [
@@ -225,6 +323,7 @@ describe('Gate 2: SceneGraph geometry invariants, rbush spatial index, PDFKit & 
       { column: 'divergence', visible: true, kind: 'continuous', palette: 'YlGnBu' },
       { column: 'coverage_pct', visible: true, kind: 'continuous', palette: 'ViridisSoft' },
     ];
+    const expectedHeaders = ['lineage', 'region', 'host_setting', 'ct_value', 'divergence', 'coverage_pct'];
 
     const t0 = performance.now();
     const scene = buildSceneGraph({
@@ -242,7 +341,7 @@ describe('Gate 2: SceneGraph geometry invariants, rbush spatial index, PDFKit & 
     const snap = extractDebugSceneSnapshot(scene);
     expect(snap.tipRows.length).toBe(5000);
     expect(snap.trackRows.length).toBeGreaterThan(500);
-    assertGeometryInvariants(snap, 'outbreak_5000');
+    assertGeometryInvariants(snap, 'outbreak_5000', expectedHeaders);
 
     const svg = exportSceneToSvg(scene);
     assertLayeredSvg(svg, 'outbreak_5000');
@@ -251,44 +350,57 @@ describe('Gate 2: SceneGraph geometry invariants, rbush spatial index, PDFKit & 
     runPdfAudit(
       pdfBytes,
       'outbreak_5000',
-      [...scene.visibleTipLabelTexts, ...scene.visibleAxisTexts],
+      [
+        ...scene.visibleTipLabelTexts,
+        ...scene.visibleAxisTexts,
+        ...scene.visibleTrackHeaderTexts,
+        ...scene.visibleLegendTexts,
+      ],
       scene.widthPt,
-      scene.heightPt
+      scene.heightPt,
+      expectedHeaders
     );
   });
 
-  it('exports polytomy_edge (rectangular & circular) preserving special-char quoted labels', async () => {
+  it('exports polytomy_edge (rectangular & dense circular) preserving special-char quoted labels', async () => {
     const tree = parseNewick(readFixture('polytomy_edge.nwk'));
 
-    for (const layoutMode of ['rectangular', 'circular'] as const) {
+    for (const cfg of [
+      { layoutMode: 'rectangular' as const, preset: 'single-column' as const, minLabels: 15 },
+      { layoutMode: 'circular' as const, preset: 'double-column' as const, minLabels: 15 },
+    ]) {
       const scene = buildSceneGraph({
         tree,
-        layoutMode,
-        journalPreset: 'single-column',
+        layoutMode: cfg.layoutMode,
+        journalPreset: cfg.preset,
         showTipLabels: true,
         showNodeSupports: true,
         showScaleBar: true,
       });
 
       const snap = extractDebugSceneSnapshot(scene);
-      expect(snap.visibleTipLabelTexts.length).toBeGreaterThan(8);
-      assertGeometryInvariants(snap, `polytomy_edge_${layoutMode}`);
+      expect(snap.visibleTipLabelTexts.length).toBeGreaterThanOrEqual(cfg.minLabels);
+      assertGeometryInvariants(snap, `polytomy_edge_${cfg.layoutMode}_${cfg.preset}`);
 
       const svg = exportSceneToSvg(scene);
-      assertLayeredSvg(svg, `polytomy_edge_${layoutMode}`);
+      assertLayeredSvg(svg, `polytomy_edge_${cfg.layoutMode}`);
 
-      const pdfBytes = await exportSceneToPdf(scene, { title: `polytomy_edge_${layoutMode}` });
+      const pdfBytes = await exportSceneToPdf(scene, { title: `polytomy_edge_${cfg.layoutMode}` });
       runPdfAudit(
         pdfBytes,
-        `polytomy_edge_${layoutMode}`,
-        [...scene.visibleTipLabelTexts, ...scene.visibleAxisTexts],
+        `polytomy_edge_${cfg.layoutMode}`,
+        [
+          ...scene.visibleTipLabelTexts,
+          ...scene.visibleAxisTexts,
+          ...scene.visibleLegendTexts,
+        ],
         scene.widthPt,
         scene.heightPt
       );
     }
   });
 
-  it('exports recomb_viral_30kb (tree + metadata + SNP/AA highlighter + GFF3 ORFs + recomb breakpoints)', async () => {
+  it('exports recomb_viral_30kb (tree + 4 metadata tracks + SNP/AA highlighter + GFF3 ORFs + recomb)', async () => {
     const tree = parseNewick(readFixture('recomb_viral_30kb/tree.nwk'));
     const meta = parseMetadataTable(readFixture('recomb_viral_30kb/metadata.tsv'), tree);
     const aln = parseFasta(readFixture('recomb_viral_30kb/alignment.fasta'));
@@ -300,7 +412,10 @@ describe('Gate 2: SceneGraph geometry invariants, rbush spatial index, PDFKit & 
     const tracks: VphyTrackConfig[] = [
       { column: 'clade', visible: true, kind: 'categorical' },
       { column: 'host', visible: true, kind: 'categorical' },
+      { column: 'location', visible: true, kind: 'categorical' },
+      { column: 'recombinant', visible: true, kind: 'categorical' },
     ];
+    const expectedHeaders = ['clade', 'host', 'location', 'recombinant'];
 
     const scene = buildSceneGraph({
       tree,
@@ -326,7 +441,7 @@ describe('Gate 2: SceneGraph geometry invariants, rbush spatial index, PDFKit & 
     expect(snap.regions.genomeMap).not.toBeNull();
     expect(snap.regions.snpHighlighter).not.toBeNull();
     expect(snap.visibleTipLabelTexts.length).toBe(40);
-    assertGeometryInvariants(snap, 'recomb_viral_30kb');
+    assertGeometryInvariants(snap, 'recomb_viral_30kb', expectedHeaders);
 
     const svg = exportSceneToSvg(scene);
     assertLayeredSvg(svg, 'recomb_viral_30kb');
@@ -336,9 +451,15 @@ describe('Gate 2: SceneGraph geometry invariants, rbush spatial index, PDFKit & 
     runPdfAudit(
       pdfBytes,
       'recomb_viral_30kb',
-      [...scene.visibleTipLabelTexts, ...scene.visibleAxisTexts],
+      [
+        ...scene.visibleTipLabelTexts,
+        ...scene.visibleAxisTexts,
+        ...scene.visibleTrackHeaderTexts,
+        ...scene.visibleLegendTexts,
+      ],
       scene.widthPt,
-      scene.heightPt
+      scene.heightPt,
+      expectedHeaders
     );
   });
 });

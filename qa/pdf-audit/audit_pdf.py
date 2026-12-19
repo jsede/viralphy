@@ -128,6 +128,7 @@ def audit_pdf(
     expected_texts: List[str],
     expected_width_pt: float | None = None,
     expected_height_pt: float | None = None,
+    required_track_headers: List[str] | None = None,
 ) -> Dict[str, Any]:
     errors: List[str] = []
 
@@ -145,27 +146,40 @@ def audit_pdf(
     extracted_compact = re.sub(r"\s+", "", extracted_raw)
     extracted_pypdf = run_pypdf_text(pdf_path)
     extracted_pypdf_norm = normalize_ws(extracted_pypdf)
+    extracted_pypdf_compact = re.sub(r"\s+", "", extracted_pypdf)
+
+    def text_present(txt: str) -> bool:
+        if not txt:
+            return True
+        txt_norm = normalize_ws(txt)
+        txt_compact = re.sub(r"\s+", "", txt)
+        in_pdftotext = txt in extracted_raw or txt_norm in extracted_norm
+        # Steeply rotated text runs (e.g. -58 deg track headers or circular tip labels) can be split
+        # character-by-character across lines by Poppler's geometric line breaker (dropping inline spaces);
+        # accept only if present BOTH in pypdf's exact TJ text stream AND in pdftotext's compact stream.
+        in_rotated_both = (
+            (txt in extracted_pypdf or txt_norm in extracted_pypdf_norm or txt_compact in extracted_pypdf_compact)
+            and txt_compact in extracted_compact
+        )
+        return in_pdftotext or in_rotated_both
 
     missing_texts: List[str] = []
     for txt in expected_texts:
         if not txt:
             continue
-        txt_norm = normalize_ws(txt)
-        txt_compact = re.sub(r"\s+", "", txt)
-        in_pdftotext = txt in extracted_raw or txt_norm in extracted_norm
-        # Steeply rotated text runs (e.g. circular trees) can be split character-by-character across
-        # lines by Poppler's geometric line breaker (dropping inline spaces); accept only if present
-        # BOTH verbatim in pypdf's exact TJ text stream AND in pdftotext's compact character stream.
-        in_rotated_both = (
-            (txt in extracted_pypdf or txt_norm in extracted_pypdf_norm)
-            and txt_compact in extracted_compact
-        )
-        if not (in_pdftotext or in_rotated_both):
+        if not text_present(txt):
             missing_texts.append(txt)
 
     if missing_texts:
         errors.append(
             f"pdftotext missing {len(missing_texts)}/{len(expected_texts)} expected verbatim texts: {missing_texts[:8]}"
+        )
+
+    req_headers = list(required_track_headers or [])
+    missing_track_headers = [h for h in req_headers if h and not text_present(h)]
+    if missing_track_headers:
+        errors.append(
+            f"Missing {len(missing_track_headers)}/{len(req_headers)} enabled track header(s) in PDF: {missing_track_headers}"
         )
 
     stream_info = count_image_xobjects(pdf_path)
@@ -189,6 +203,8 @@ def audit_pdf(
         "expectedTextCount": len(expected_texts),
         "missingTextCount": len(missing_texts),
         "missingTextsSample": missing_texts[:10],
+        "requiredTrackHeaderCount": len(req_headers),
+        "missingTrackHeaders": missing_track_headers,
         "errors": errors,
     }
 
@@ -200,20 +216,22 @@ def main() -> None:
         "--expected-json",
         type=Path,
         default=None,
-        help="Optional JSON file with { expectedTexts: [...], widthPt, heightPt }",
+        help="Optional JSON file with { expectedTexts: [...], requiredTrackHeaders: [...], widthPt, heightPt }",
     )
     args = parser.parse_args()
 
     expected_texts: List[str] = []
+    required_track_headers: List[str] = []
     expected_w = None
     expected_h = None
     if args.expected_json and args.expected_json.exists():
         meta = json.loads(args.expected_json.read_text(encoding="utf-8"))
         expected_texts = list(meta.get("expectedTexts", []))
+        required_track_headers = list(meta.get("requiredTrackHeaders", []))
         expected_w = meta.get("widthPt")
         expected_h = meta.get("heightPt")
 
-    result = audit_pdf(args.pdf, expected_texts, expected_w, expected_h)
+    result = audit_pdf(args.pdf, expected_texts, expected_w, expected_h, required_track_headers)
     print(json.dumps(result, indent=2))
     sys.exit(0 if result["passed"] else 1)
 

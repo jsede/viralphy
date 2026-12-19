@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import type { BBox, DebugSceneSnapshot } from '@viralphy/scene-graph';
+import type { BBox, DebugSceneSnapshot, Point2D } from '@viralphy/scene-graph';
 
 const REPO_ROOT = resolve(process.cwd());
 const FIXTURES_DIR = resolve(REPO_ROOT, 'qa/fixtures/generated');
@@ -12,8 +12,52 @@ function boxesOverlapStrict(a: BBox, b: BBox): boolean {
   return a.minX + eps < b.maxX && a.maxX - eps > b.minX && a.minY + eps < b.maxY && a.maxY - eps > b.minY;
 }
 
-function assertGeometryInvariants(snap: DebugSceneSnapshot, label: string): {
+function obbsOverlapStrict(
+  a: readonly [Point2D, Point2D, Point2D, Point2D],
+  b: readonly [Point2D, Point2D, Point2D, Point2D]
+): boolean {
+  const eps = 1e-3;
+  const polys = [a, b];
+  for (let p = 0; p < 2; p++) {
+    const poly = polys[p]!;
+    for (let i = 0; i < 4; i++) {
+      const p1 = poly[i]!;
+      const p2 = poly[(i + 1) % 4]!;
+      const ax = -(p2[1] - p1[1]);
+      const ay = p2[0] - p1[0];
+      const len = Math.hypot(ax, ay);
+      if (len < 1e-9) continue;
+      const nx = ax / len;
+      const ny = ay / len;
+
+      let minA = Infinity;
+      let maxA = -Infinity;
+      for (const pt of a) {
+        const proj = pt[0] * nx + pt[1] * ny;
+        if (proj < minA) minA = proj;
+        if (proj > maxA) maxA = proj;
+      }
+      let minB = Infinity;
+      let maxB = -Infinity;
+      for (const pt of b) {
+        const proj = pt[0] * nx + pt[1] * ny;
+        if (proj < minB) minB = proj;
+        if (proj > maxB) maxB = proj;
+      }
+      if (maxA - eps <= minB || maxB - eps <= minA) return false;
+    }
+  }
+  return true;
+}
+
+function assertGeometryInvariants(
+  snap: DebugSceneSnapshot,
+  label: string,
+  requiredTrackHeaders: readonly string[] = []
+): {
   tipLabelOverlaps: number;
+  trackHeaderOverlaps: number;
+  clippedTrackHeaders: number;
   clippedHpds: number;
   clippedLabels: number;
   maxTrackYErrorPt: number;
@@ -21,12 +65,14 @@ function assertGeometryInvariants(snap: DebugSceneSnapshot, label: string): {
 } {
   const { content } = snap.regions;
   let tipLabelOverlaps = 0;
+  let trackHeaderOverlaps = 0;
+  let clippedTrackHeaders = 0;
   let clippedLabels = 0;
   let clippedHpds = 0;
   let maxTrackYErrorPt = 0;
   let legendOverlaps = 0;
 
-  // 1. Zero overlapping visible tip labels & zero clipped labels outside margins
+  // 1. Zero overlapping visible tip labels (exact OBB SAT) & zero clipped labels outside margins
   for (let i = 0; i < snap.tipLabelBoxes.length; i++) {
     const a = snap.tipLabelBoxes[i]!;
     if (
@@ -39,10 +85,47 @@ function assertGeometryInvariants(snap: DebugSceneSnapshot, label: string): {
     }
     for (let j = i + 1; j < snap.tipLabelBoxes.length; j++) {
       const b = snap.tipLabelBoxes[j]!;
-      if (boxesOverlapStrict(a.bbox, b.bbox)) {
+      if (obbsOverlapStrict(a.obb, b.obb)) {
         tipLabelOverlaps++;
       }
     }
+  }
+
+  // 1b. Zero overlapping or clipped track headers, and 100% of enabled track headers present
+  for (let i = 0; i < snap.trackHeaderBoxes.length; i++) {
+    const a = snap.trackHeaderBoxes[i]!;
+    if (
+      a.bbox.minX < content.minX - 0.5 ||
+      a.bbox.maxX > content.maxX + 0.5 ||
+      a.bbox.minY < content.minY - 0.5 ||
+      a.bbox.maxY > content.maxY + 0.5
+    ) {
+      clippedTrackHeaders++;
+    }
+    for (let j = i + 1; j < snap.trackHeaderBoxes.length; j++) {
+      const b = snap.trackHeaderBoxes[j]!;
+      if (obbsOverlapStrict(a.obb, b.obb)) {
+        trackHeaderOverlaps++;
+      }
+    }
+    if (snap.regions.genomeMap) {
+      const gm = snap.regions.genomeMap;
+      const gmCorners: readonly [Point2D, Point2D, Point2D, Point2D] = [
+        [gm.minX, gm.minY],
+        [gm.maxX, gm.minY],
+        [gm.maxX, gm.maxY],
+        [gm.minX, gm.maxY],
+      ];
+      if (obbsOverlapStrict(a.obb, gmCorners)) {
+        trackHeaderOverlaps++;
+      }
+    }
+  }
+  for (const hdr of requiredTrackHeaders) {
+    expect(
+      snap.visibleTrackHeaderTexts,
+      `${label}: missing enabled track header "${hdr}"`
+    ).toContain(hdr);
   }
 
   // 2. Zero clipped HPD bars outside canvas margins
@@ -78,12 +161,22 @@ function assertGeometryInvariants(snap: DebugSceneSnapshot, label: string): {
   }
 
   expect(tipLabelOverlaps, `${label}: overlapping visible tip labels`).toBe(0);
+  expect(trackHeaderOverlaps, `${label}: overlapping track headers`).toBe(0);
+  expect(clippedTrackHeaders, `${label}: clipped track headers outside margins`).toBe(0);
   expect(clippedLabels, `${label}: clipped tip labels outside margins`).toBe(0);
   expect(clippedHpds, `${label}: clipped HPD bars outside margins`).toBe(0);
   expect(maxTrackYErrorPt, `${label}: track row y-alignment error > 0.01 pt`).toBeLessThanOrEqual(0.01);
   expect(legendOverlaps, `${label}: legend overlaps tree/tracks`).toBe(0);
 
-  return { tipLabelOverlaps, clippedHpds, clippedLabels, maxTrackYErrorPt, legendOverlaps };
+  return {
+    tipLabelOverlaps,
+    trackHeaderOverlaps,
+    clippedTrackHeaders,
+    clippedHpds,
+    clippedLabels,
+    maxTrackYErrorPt,
+    legendOverlaps,
+  };
 }
 
 async function waitForIdle(page: Page): Promise<void> {
@@ -93,7 +186,6 @@ async function waitForIdle(page: Page): Promise<void> {
       Boolean((window as unknown as { __DEBUG_SCENE__?: unknown }).__DEBUG_SCENE__),
     { timeout: 30_000 }
   );
-  // Allow one paint tick
   await page.waitForTimeout(120);
 }
 
@@ -113,7 +205,7 @@ async function waitForTipCount(page: Page, expectedTips: number): Promise<void> 
 
 async function waitForSceneSpec(
   page: Page,
-  expected: { preset?: string; layout?: string }
+  expected: { preset?: string; layout?: string; minVisibleLabels?: number; minHeightMm?: number }
 ): Promise<void> {
   await page.waitForFunction(
     (exp) => {
@@ -121,6 +213,12 @@ async function waitForSceneSpec(
       if (!sc || document.querySelector('.busy-bar') !== null) return false;
       if (exp.preset && sc.journalPreset !== exp.preset) return false;
       if (exp.layout && sc.layoutMode !== exp.layout) return false;
+      if (exp.minVisibleLabels !== undefined && sc.visibleTipLabelTexts.length < exp.minVisibleLabels) {
+        return false;
+      }
+      if (exp.minHeightMm !== undefined && sc.heightMm < exp.minHeightMm) {
+        return false;
+      }
       return true;
     },
     expected,
@@ -137,7 +235,11 @@ async function getDebugScene(page: Page): Promise<DebugSceneSnapshot> {
   return snap;
 }
 
-async function captureAndExportPdf(page: Page, slug: string): Promise<{
+async function captureAndExportPdf(
+  page: Page,
+  slug: string,
+  opts: { exportSvg?: boolean; requiredTrackHeaders?: readonly string[] } = {}
+): Promise<{
   slug: string;
   geometry: ReturnType<typeof assertGeometryInvariants>;
   widthMm: number;
@@ -145,10 +247,13 @@ async function captureAndExportPdf(page: Page, slug: string): Promise<{
   layoutMode: string;
   visibleTipLabels: number;
   visibleAxisLabels: number;
+  visibleTrackHeaders: number;
+  visibleLegendTexts: number;
 }> {
   await waitForIdle(page);
   const snap = await getDebugScene(page);
-  const geometry = assertGeometryInvariants(snap, slug);
+  const reqHeaders = opts.requiredTrackHeaders ?? snap.visibleTrackHeaderTexts;
+  const geometry = assertGeometryInvariants(snap, slug, reqHeaders);
 
   // Capture exact 300 DPI Canvas page image matching the PDF framing 1:1
   const dataUrl = await page.evaluate(() => {
@@ -170,9 +275,29 @@ async function captureAndExportPdf(page: Page, slug: string): Promise<{
   await download.saveAs(pdfDest);
   expect(existsSync(pdfDest)).toBe(true);
 
+  // Optionally trigger real UI Export SVG download for inspectable vector proof artifacts
+  if (opts.exportSvg) {
+    await page.click('[data-testid="btn-export-more"]');
+    const [svgDownload] = await Promise.all([
+      page.waitForEvent('download', { timeout: 20_000 }),
+      page.click('[data-testid="btn-export-svg"]'),
+    ]);
+    const svgDest = resolve(OUT_DIR, `${slug}.svg`);
+    await svgDownload.saveAs(svgDest);
+    expect(existsSync(svgDest)).toBe(true);
+  }
+
+  // Hardened v0.2 pdftotext expectation: tips + axes + ALL enabled track headers + ALL visible legend strings
+  const expectedTexts = [
+    ...snap.visibleTipLabelTexts,
+    ...snap.visibleAxisTexts,
+    ...snap.visibleTrackHeaderTexts,
+    ...snap.visibleLegendTexts,
+  ];
   const expectedMeta = {
     slug,
-    expectedTexts: [...snap.visibleTipLabelTexts, ...snap.visibleAxisTexts],
+    expectedTexts,
+    requiredTrackHeaders: [...reqHeaders],
     widthPt: snap.widthPt,
     heightPt: snap.heightPt,
     widthMm: snap.widthMm,
@@ -190,11 +315,13 @@ async function captureAndExportPdf(page: Page, slug: string): Promise<{
     layoutMode: snap.layoutMode,
     visibleTipLabels: snap.visibleTipLabelTexts.length,
     visibleAxisLabels: snap.visibleAxisTexts.length,
+    visibleTrackHeaders: snap.visibleTrackHeaderTexts.length,
+    visibleLegendTexts: snap.visibleLegendTexts.length,
   };
 }
 
-test.describe('viralphy Milestone 4 Autonomous E2E, Zero-Egress, Perf & Vector QA', () => {
-  test('enforces zero network egress, verifies 3 demos + 4 torture fixtures, perf budget, geometry & real PDF export', async ({
+test.describe('viralphy Milestone 4 & v0.2 Autonomous E2E, Zero-Egress, Perf & Vector QA', () => {
+  test('enforces zero network egress, verifies 3 demos + 4 torture fixtures, autofit, perf budget, geometry & real PDF/SVG export', async ({
     page,
   }) => {
     mkdirSync(OUT_DIR, { recursive: true });
@@ -233,16 +360,32 @@ test.describe('viralphy Milestone 4 Autonomous E2E, Zero-Egress, Perf & Vector Q
     const exportRecords: Array<Awaited<ReturnType<typeof captureAndExportPdf>>> = [];
 
     // -----------------------------------------------------------------------
-    // 1. Verify all 3 built-in demos (with UI screenshots, TempEst best-fit, hot-reload)
+    // 1. Verify all 3 built-in demos (with UI screenshots, TempEst notice & best-fit, zero stop codons, toast placement)
     // -----------------------------------------------------------------------
     // Demo 1: Outbreak Time-Tree (already loaded at boot)
     const demo1Snap = await getDebugScene(page);
-    assertGeometryInvariants(demo1Snap, 'demo_outbreak_beast');
-    await page.screenshot({ path: resolve(OUT_DIR, 'ui_demo_outbreak.png') });
+    assertGeometryInvariants(demo1Snap, 'demo_outbreak_beast', ['host', 'region', 'ct_value']);
+    // Verify TempEst time-scaled tree notice badge appears cleanly
+    const timeNotice = page.locator('[data-testid="tempest-timescaled-notice"]');
+    await expect(timeNotice).toBeVisible();
+    await expect(timeNotice).toContainText('Time-scaled tree detected');
 
-    // Click 1-click Best-Fit Root (Max R²) on TempEst panel
+    // Click 1-click Best-Fit Root (Max R²) on TempEst panel & verify top-right toast does NOT overlap bottom status bar
     await page.click('[data-testid="btn-best-fit-r2"]');
     await waitForIdle(page);
+    const toastEl = page.locator('[data-testid="toast-banner"]');
+    if (await toastEl.isVisible()) {
+      const toastBox = await toastEl.boundingBox();
+      const statusBox = await page.locator('.viewport-meta-pill').boundingBox();
+      const controlsBox = await page.locator('.viewport-controls').boundingBox();
+      if (toastBox && statusBox) {
+        expect(toastBox.y + toastBox.height).toBeLessThan(statusBox.y);
+      }
+      if (toastBox && controlsBox) {
+        expect(toastBox.y + toastBox.height).toBeLessThan(controlsBox.y);
+      }
+    }
+    await page.screenshot({ path: resolve(OUT_DIR, 'ui_demo_outbreak.png') });
     const r2Text = await page.textContent('[data-testid="tempest-r2"]');
     expect(Number(r2Text)).toBeGreaterThan(0.5);
 
@@ -250,13 +393,16 @@ test.describe('viralphy Milestone 4 Autonomous E2E, Zero-Egress, Perf & Vector Q
     await page.click('[data-testid="demo-wildlife-paramyxo"]');
     await waitForIdle(page);
     const demo2Snap = await getDebugScene(page);
-    assertGeometryInvariants(demo2Snap, 'demo_wildlife_paramyxo');
+    assertGeometryInvariants(demo2Snap, 'demo_wildlife_paramyxo', ['genus', 'host_order', 'aa_identity_pct']);
 
     // Demo 3: Recombinant Viral Genome (FASTA + GFF3 + Recomb + Fitch mutations)
     await page.click('[data-testid="demo-recomb-viral"]');
     await waitForIdle(page);
     const demo3Snap = await getDebugScene(page);
-    assertGeometryInvariants(demo3Snap, 'demo_recomb_viral');
+    assertGeometryInvariants(demo3Snap, 'demo_recomb_viral', ['clade', 'host', 'recombinant']);
+    // Assert zero premature stop codons ('*') appear in Clade Inspector mutations
+    const inspectorText = (await page.locator('[data-testid="clade-inspector"]').textContent()) ?? '';
+    expect(inspectorText).not.toContain('*');
     await page.screenshot({ path: resolve(OUT_DIR, 'ui_demo_recomb.png') });
 
     // Test hot-reloadable metadata preserves existing tracks & layout
@@ -275,33 +421,59 @@ test.describe('viralphy Milestone 4 Autonomous E2E, Zero-Egress, Perf & Vector Q
     await page.setInputFiles('[data-testid="file-input"]', hotMetaPath);
     await waitForIdle(page);
     const afterHotReload = await page.evaluate(
-      () => (window as unknown as { __VIRALPHY_QA__: { getStateSummary: () => { tipCount: number; hasAlignment: boolean } } }).__VIRALPHY_QA__.getStateSummary()
+      () =>
+        (
+          window as unknown as {
+            __VIRALPHY_QA__: { getStateSummary: () => { tipCount: number; hasAlignment: boolean } };
+          }
+        ).__VIRALPHY_QA__.getStateSummary()
     );
     expect(afterHotReload.tipCount).toBe(24);
     expect(afterHotReload.hasAlignment).toBe(true);
 
     // -----------------------------------------------------------------------
-    // 2. Fixture 1: beast_mcc_80.nexus + beast_mcc_80.tsv (85 mm & 174 mm)
+    // 2. Fixture 1: beast_mcc_80.nexus + beast_mcc_80.tsv (174 mm, 174 mm autofit 80/80 tips, & 85 mm)
     // -----------------------------------------------------------------------
+    const beastHeaders = ['host', 'location', 'ct_value', 'clock_outlier'];
     await page.setInputFiles('[data-testid="file-input"]', [
       resolve(FIXTURES_DIR, 'beast_mcc_80.nexus'),
       resolve(FIXTURES_DIR, 'beast_mcc_80.tsv'),
     ]);
     await waitForTipCount(page, 80);
 
-    // 174 mm double-column preset
+    // 174 mm double-column fixed height preset
     await page.selectOption('[data-testid="journal-preset-select"]', 'double-column');
     await waitForSceneSpec(page, { preset: 'double-column' });
-    exportRecords.push(await captureAndExportPdf(page, 'beast_mcc_80_174mm'));
+    exportRecords.push(
+      await captureAndExportPdf(page, 'beast_mcc_80_174mm', { requiredTrackHeaders: beastHeaders })
+    );
+
+    // 174 mm double-column Auto-Fit Height (Show All Tips -> 80/80 tips, PDF + SVG proofs)
+    await page.check('[data-testid="toggle-autofit-height"]');
+    await waitForSceneSpec(page, { preset: 'double-column', minVisibleLabels: 80, minHeightMm: 160 });
+    const autofitSnap = await getDebugScene(page);
+    expect(autofitSnap.visibleTipLabelTexts.length).toBe(80);
+    expect(autofitSnap.visibleLegendTexts).toContain('Posterior:');
+    exportRecords.push(
+      await captureAndExportPdf(page, 'beast_mcc_80_174mm_autofit', {
+        exportSvg: true,
+        requiredTrackHeaders: beastHeaders,
+      })
+    );
+    await page.uncheck('[data-testid="toggle-autofit-height"]');
+    await waitForIdle(page);
 
     // 85 mm single-column preset
     await page.selectOption('[data-testid="journal-preset-select"]', 'single-column');
     await waitForSceneSpec(page, { preset: 'single-column' });
-    exportRecords.push(await captureAndExportPdf(page, 'beast_mcc_80_85mm'));
+    exportRecords.push(
+      await captureAndExportPdf(page, 'beast_mcc_80_85mm', { requiredTrackHeaders: beastHeaders })
+    );
 
     // -----------------------------------------------------------------------
     // 3. Fixture 2: outbreak_5000.nwk + outbreak_5000.tsv (Perf Gate + Export)
     // -----------------------------------------------------------------------
+    const outbreakHeaders = ['lineage', 'region', 'host_setting', 'ct_value', 'divergence', 'coverage_pct'];
     await page.setInputFiles('[data-testid="file-input"]', [
       resolve(FIXTURES_DIR, 'outbreak_5000.nwk'),
       resolve(FIXTURES_DIR, 'outbreak_5000.tsv'),
@@ -325,85 +497,90 @@ test.describe('viralphy Milestone 4 Autonomous E2E, Zero-Egress, Perf & Vector Q
     const canvasBox = await page.locator('[data-testid="tree-canvas"]').boundingBox();
     expect(canvasBox).toBeTruthy();
 
-    const frameStats = await page.evaluate(async ({ cx, cy }) => {
-      const canvas = document.getElementById('tree-canvas')!;
-      const frameDeltas: number[] = [];
+    const frameStats = await page.evaluate(
+      async ({ cx, cy }) => {
+        const canvas = document.getElementById('tree-canvas')!;
+        const frameDeltas: number[] = [];
 
-      // Warm up interactive cache on first wheel tick
-      canvas.dispatchEvent(
-        new WheelEvent('wheel', {
-          clientX: cx,
-          clientY: cy,
-          deltaY: -100,
-          bubbles: true,
-          cancelable: true,
-        })
-      );
-      await new Promise<void>((res) => requestAnimationFrame(() => res()));
-      await new Promise<void>((res) => requestAnimationFrame(() => res()));
-
-      // Measure 12 wheel zoom frames
-      for (let i = 0; i < 12; i++) {
-        const t0 = performance.now();
+        // Warm up interactive cache on first wheel tick
         canvas.dispatchEvent(
           new WheelEvent('wheel', {
             clientX: cx,
             clientY: cy,
-            deltaY: i < 6 ? -120 : 120,
+            deltaY: -100,
             bubbles: true,
             cancelable: true,
           })
         );
         await new Promise<void>((res) => requestAnimationFrame(() => res()));
-        frameDeltas.push(performance.now() - t0);
-      }
+        await new Promise<void>((res) => requestAnimationFrame(() => res()));
 
-      // Measure 12 continuous pan drag frames (single pointerdown -> 12 pointermoves -> pointerup)
-      canvas.dispatchEvent(
-        new PointerEvent('pointerdown', {
-          clientX: cx,
-          clientY: cy,
-          button: 0,
-          pointerId: 1,
-          bubbles: true,
-        })
-      );
-      for (let i = 1; i <= 12; i++) {
-        const t0 = performance.now();
+        // Measure 12 wheel zoom frames
+        for (let i = 0; i < 12; i++) {
+          const t0 = performance.now();
+          canvas.dispatchEvent(
+            new WheelEvent('wheel', {
+              clientX: cx,
+              clientY: cy,
+              deltaY: i < 6 ? -120 : 120,
+              bubbles: true,
+              cancelable: true,
+            })
+          );
+          await new Promise<void>((res) => requestAnimationFrame(() => res()));
+          frameDeltas.push(performance.now() - t0);
+        }
+
+        // Measure 12 continuous pan drag frames
         canvas.dispatchEvent(
-          new PointerEvent('pointermove', {
-            clientX: cx + i * 14,
-            clientY: cy + i * 6,
+          new PointerEvent('pointerdown', {
+            clientX: cx,
+            clientY: cy,
             button: 0,
             pointerId: 1,
             bubbles: true,
           })
         );
-        await new Promise<void>((res) => requestAnimationFrame(() => res()));
-        frameDeltas.push(performance.now() - t0);
-      }
-      canvas.dispatchEvent(
-        new PointerEvent('pointerup', {
-          clientX: cx + 168,
-          clientY: cy + 72,
-          button: 0,
-          pointerId: 1,
-          bubbles: true,
-        })
-      );
+        for (let i = 1; i <= 12; i++) {
+          const t0 = performance.now();
+          canvas.dispatchEvent(
+            new PointerEvent('pointermove', {
+              clientX: cx + i * 14,
+              clientY: cy + i * 6,
+              button: 0,
+              pointerId: 1,
+              bubbles: true,
+            })
+          );
+          await new Promise<void>((res) => requestAnimationFrame(() => res()));
+          frameDeltas.push(performance.now() - t0);
+        }
+        canvas.dispatchEvent(
+          new PointerEvent('pointerup', {
+            clientX: cx + 168,
+            clientY: cy + 72,
+            button: 0,
+            pointerId: 1,
+            bubbles: true,
+          })
+        );
 
-      const sorted = [...frameDeltas].sort((a, b) => a - b);
-      const median = sorted[Math.floor(sorted.length / 2)]!;
-      const p95 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))]!;
-      return { medianMs: median, p95Ms: p95, samples: frameDeltas };
-    }, { cx: canvasBox!.x + canvasBox!.width / 2, cy: canvasBox!.y + canvasBox!.height / 2 });
+        const sorted = [...frameDeltas].sort((a, b) => a - b);
+        const median = sorted[Math.floor(sorted.length / 2)]!;
+        const p95 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))]!;
+        return { medianMs: median, p95Ms: p95, samples: frameDeltas };
+      },
+      { cx: canvasBox!.x + canvasBox!.width / 2, cy: canvasBox!.y + canvasBox!.height / 2 }
+    );
 
     expect(frameStats.medianMs).toBeLessThan(16.7);
 
     // Export 5,000-tip PDF at 174 mm preset
     await page.selectOption('[data-testid="journal-preset-select"]', 'double-column');
     await waitForSceneSpec(page, { preset: 'double-column' });
-    exportRecords.push(await captureAndExportPdf(page, 'outbreak_5000_174mm'));
+    exportRecords.push(
+      await captureAndExportPdf(page, 'outbreak_5000_174mm', { requiredTrackHeaders: outbreakHeaders })
+    );
 
     // -----------------------------------------------------------------------
     // 4. Fixture 3: polytomy_edge.nwk (85 mm rectangular & 174 mm circular)
@@ -417,11 +594,14 @@ test.describe('viralphy Milestone 4 Autonomous E2E, Zero-Egress, Perf & Vector Q
     await page.click('[data-testid="layout-circular"]');
     await page.selectOption('[data-testid="journal-preset-select"]', 'double-column');
     await waitForSceneSpec(page, { layout: 'circular', preset: 'double-column' });
-    exportRecords.push(await captureAndExportPdf(page, 'polytomy_edge_circular_174mm'));
+    const circRecord = await captureAndExportPdf(page, 'polytomy_edge_circular_174mm');
+    expect(circRecord.visibleTipLabels).toBeGreaterThanOrEqual(15);
+    exportRecords.push(circRecord);
 
     // -----------------------------------------------------------------------
     // 5. Fixture 4: recomb_viral_30kb (all 5 files: tree, 30kb FASTA, GFF3, recomb, metadata)
     // -----------------------------------------------------------------------
+    const recombHeaders = ['clade', 'host', 'location', 'recombinant'];
     await page.setInputFiles('[data-testid="file-input"]', [
       resolve(FIXTURES_DIR, 'recomb_viral_30kb/tree.nwk'),
       resolve(FIXTURES_DIR, 'recomb_viral_30kb/metadata.tsv'),
@@ -431,16 +611,25 @@ test.describe('viralphy Milestone 4 Autonomous E2E, Zero-Egress, Perf & Vector Q
     ]);
     await waitForTipCount(page, 40);
 
-    // A4 Landscape full multi-track figure
+    // A4 Landscape full multi-track figure (PDF + SVG proofs)
     await page.selectOption('[data-testid="journal-preset-select"]', 'a4-landscape');
     await waitForSceneSpec(page, { preset: 'a4-landscape' });
     await page.screenshot({ path: resolve(OUT_DIR, 'ui_fixture_recomb30kb.png') });
-    exportRecords.push(await captureAndExportPdf(page, 'recomb_viral_30kb_a4'));
+    exportRecords.push(
+      await captureAndExportPdf(page, 'recomb_viral_30kb_a4', {
+        exportSvg: true,
+        requiredTrackHeaders: recombHeaders,
+      })
+    );
 
     // 174 mm double-column figure
     await page.selectOption('[data-testid="journal-preset-select"]', 'double-column');
     await waitForSceneSpec(page, { preset: 'double-column' });
-    exportRecords.push(await captureAndExportPdf(page, 'recomb_viral_30kb_174mm'));
+    exportRecords.push(
+      await captureAndExportPdf(page, 'recomb_viral_30kb_174mm', {
+        requiredTrackHeaders: recombHeaders,
+      })
+    );
 
     // -----------------------------------------------------------------------
     // Final strict Zero-Egress & Zero-Error Assertions

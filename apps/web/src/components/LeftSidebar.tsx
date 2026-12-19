@@ -17,6 +17,7 @@ export const LeftSidebar: React.FC = () => {
   const demos = getBuiltInDemos();
   const activeDemoId = useWorkbenchStore((s) => s.activeDemoId);
   const tree = useWorkbenchStore((s) => s.tree);
+  const scene = useWorkbenchStore((s) => s.scene);
   const metadata = useWorkbenchStore((s) => s.metadata);
   const alignment = useWorkbenchStore((s) => s.alignment);
   const features = useWorkbenchStore((s) => s.features);
@@ -159,7 +160,7 @@ export const LeftSidebar: React.FC = () => {
         <h2 className="section-title">
           <span>Figure Style</span>
           <span className="mono">
-            {viewState.widthMm}×{viewState.heightMm} mm
+            {scene ? `${scene.widthMm.toFixed(0)}×${scene.heightMm.toFixed(0)}` : `${viewState.widthMm}×${viewState.heightMm}`} mm
           </span>
         </h2>
 
@@ -196,12 +197,41 @@ export const LeftSidebar: React.FC = () => {
           </div>
         )}
 
+        <label
+          className="checkbox-row"
+          title={
+            (tree?.tipCount ?? 0) > 350
+              ? 'Disabled for massive trees (>350 tips); fixed journal height keeps figures compact'
+              : 'Expand figure height dynamically so 100% of tips render 1:1 with metadata rows without culling'
+          }
+        >
+          <span>Auto-Fit Height (Show All Tips)</span>
+          <input
+            id="toggle-autofit-height"
+            data-testid="toggle-autofit-height"
+            type="checkbox"
+            checked={Boolean(viewState.autoFitHeight)}
+            disabled={viewState.layoutMode === 'circular' || (tree?.tipCount ?? 0) > 350}
+            onChange={(e) => updateViewState({ autoFitHeight: e.target.checked })}
+          />
+        </label>
         <label className="checkbox-row">
           <span>Tip Labels</span>
           <input
             type="checkbox"
             checked={viewState.showTipLabels}
             onChange={(e) => updateViewState({ showTipLabels: e.target.checked })}
+          />
+        </label>
+        <label className="checkbox-row">
+          <span>Tip Leader Lines</span>
+          <input
+            id="toggle-leader-lines"
+            data-testid="toggle-leader-lines"
+            type="checkbox"
+            checked={viewState.showTipLeaderLines ?? true}
+            disabled={viewState.layoutMode === 'circular' || !viewState.showTipLabels}
+            onChange={(e) => updateViewState({ showTipLeaderLines: e.target.checked })}
           />
         </label>
         <label className="checkbox-row">

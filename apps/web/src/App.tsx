@@ -14,7 +14,6 @@ export const App: React.FC = () => {
 
   const busy = useWorkbenchStore((s) => s.busy);
   const error = useWorkbenchStore((s) => s.error);
-  const toast = useWorkbenchStore((s) => s.toast);
   const loadDemo = useWorkbenchStore((s) => s.loadDemo);
   const ingestFiles = useWorkbenchStore((s) => s.ingestFiles);
   const clearError = useWorkbenchStore((s) => s.clearError);
@@ -102,11 +101,6 @@ export const App: React.FC = () => {
       </main>
 
       <DropOverlay visible={dragActive} />
-      {toast && (
-        <div className="toast-banner" role="status" data-testid="toast-banner">
-          {toast}
-        </div>
-      )}
     </div>
   );
 };

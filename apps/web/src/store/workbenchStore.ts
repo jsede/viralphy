@@ -1,0 +1,1116 @@
+/**
+ * Zustand state store for the viralphy workbench.
+ * Orchestrates Web Worker compute, hot-reloadable metadata, SceneGraph rebuilds,
+ * synchronized TempEst & Clade Inspector views, and .vphy / PDF / SVG / PNG exports.
+ */
+
+import { create } from 'zustand';
+import {
+  createVphySession,
+  parseVphySession,
+  resolveTipDates,
+  serializeVphySession,
+  type AlignmentData,
+  type ContinuousPaletteName,
+  type GenomeFeature,
+  type JournalPresetId,
+  type MetadataTable,
+  type ParsimonyResult,
+  type PhyloTree,
+  type RecombinationInterval,
+  type RootOptimizationObjective,
+  type SnpTrackMode,
+  type TempEstResult,
+  type TreeLayoutMode,
+  type TreeSearchMatch,
+  type TreeSourceFormat,
+  type VphyTrackConfig,
+  type VphyViewState,
+} from '@viralphy/core';
+import {
+  buildCategoryColorMap,
+  buildSceneGraph,
+  extractDebugSceneSnapshot,
+  JOURNAL_PRESETS,
+  type DebugSceneSnapshot,
+  type SceneGraph,
+} from '@viralphy/scene-graph';
+import { renderSceneExactPage } from '@viralphy/renderer-canvas';
+import { exportSceneToPdf, exportSceneToPngBlob, exportSceneToSvg } from '@viralphy/exporter-vector';
+import { phyloWorker } from '../worker/client.js';
+import { getBuiltInDemos, type BuiltInDemoDataset } from '../demos/datasets.js';
+import { detectDroppedFileKind, triggerBlobDownload } from '../utils/files.js';
+
+export type ClickActionMode = 'inspect' | 'reroot';
+
+export interface WorkbenchMetrics {
+  readonly lastWorkerParseMs: number;
+  readonly lastLayoutMs: number;
+  readonly lastOpLabel: string;
+}
+
+interface RawDatasetTexts {
+  treeText: string;
+  treeFormat: TreeSourceFormat;
+  metadataText?: string;
+  fastaText?: string;
+  gff3Text?: string;
+  recombinationText?: string;
+}
+
+export interface WorkbenchState {
+  datasetName: string;
+  activeDemoId: BuiltInDemoDataset['id'] | null;
+  busy: boolean;
+  busyMessage: string;
+  error: string | null;
+  toast: string | null;
+
+  tree: PhyloTree | null;
+  metadata: MetadataTable | null;
+  alignment: AlignmentData | null;
+  features: readonly GenomeFeature[];
+  recombination: readonly RecombinationInterval[];
+  tempEst: TempEstResult | null;
+  parsimony: ParsimonyResult | null;
+  searchMatches: readonly TreeSearchMatch[];
+  dateByTipName: Record<string, number>;
+  scene: SceneGraph | null;
+
+  rawTexts: RawDatasetTexts | null;
+  viewState: VphyViewState;
+  clickMode: ClickActionMode;
+  cameraResetNonce: number;
+  metrics: WorkbenchMetrics;
+
+  // Actions
+  loadDemo: (demoId: BuiltInDemoDataset['id']) => Promise<void>;
+  ingestFiles: (files: Array<{ name: string; text: string }>) => Promise<void>;
+  updateViewState: (patch: Partial<VphyViewState>) => void;
+  setJournalPreset: (preset: JournalPresetId) => void;
+  setLayoutMode: (mode: TreeLayoutMode) => void;
+  toggleTrackVisibility: (column: string) => void;
+  setTrackPalette: (column: string, palette: ContinuousPaletteName) => void;
+  setSearchQuery: (query: string) => Promise<void>;
+  setClickMode: (mode: ClickActionMode) => void;
+  selectNode: (nodeId: number | null, openInspector?: boolean) => void;
+  setHighlightedTips: (tipIds: number[]) => void;
+  toggleCollapseNode: (nodeId: number) => void;
+  expandAllClades: () => void;
+  runMidpointRoot: () => Promise<void>;
+  runRerootAtBranch: (childNodeIndex: number, fraction?: number) => Promise<void>;
+  runLadderize: (direction: 'up' | 'down') => Promise<void>;
+  runBestFitRoot: (objective: RootOptimizationObjective) => Promise<void>;
+  setDateColumn: (column: string | null) => Promise<void>;
+  zoomGenomeWindow: (window: readonly [number, number] | null) => void;
+  exportPdf: () => Promise<void>;
+  exportSvg: () => void;
+  exportPng: (dpi?: number) => Promise<void>;
+  exportTreeFile: (format: 'newick' | 'nexus') => Promise<void>;
+  saveSessionVphy: (embedData?: boolean) => void;
+  clearError: () => void;
+}
+
+const DEFAULT_VIEW_STATE: VphyViewState = {
+  layoutMode: 'rectangular',
+  journalPreset: 'double-column',
+  widthMm: 174,
+  heightMm: 125,
+  ladderize: 'none',
+  collapsedNodeIds: [],
+  showTipLabels: true,
+  showHpdBars: true,
+  showNodeSupports: true,
+  showScaleBar: true,
+  showLegends: true,
+  supportThreshold: 0.7,
+  showSnpTrack: false,
+  snpTrackMode: 'nt',
+  genomeWindow: null,
+  showGenomeMap: false,
+  showRecombination: false,
+  tracks: [],
+  colorBranchesBy: null,
+  dateColumn: null,
+  searchQuery: '',
+  selectedNodeId: null,
+  highlightedTipIds: [],
+  showTempEstPanel: false,
+  showCladeInspector: false,
+};
+
+function mergeTracksPreservingColors(
+  existing: readonly VphyTrackConfig[],
+  metadata: MetadataTable | null,
+  defaults?: readonly VphyTrackConfig[]
+): VphyTrackConfig[] {
+  if (!metadata) return [];
+  const existingByCol = new Map<string, VphyTrackConfig>();
+  for (const t of existing) existingByCol.set(t.column, t);
+  const defaultByCol = new Map<string, VphyTrackConfig>();
+  if (defaults) {
+    for (const d of defaults) defaultByCol.set(d.column, d);
+  }
+
+  const out: VphyTrackConfig[] = [];
+  let autoEnabledCount = 0;
+
+  for (const col of metadata.columns) {
+    if (col.kind !== 'categorical' && col.kind !== 'continuous') continue;
+    const prev = existingByCol.get(col.name);
+    const def = defaultByCol.get(col.name);
+
+    if (prev) {
+      // Hot-reload preservation: keep visibility, palette, and existing category color map intact!
+      const mergedColors =
+        col.kind === 'categorical'
+          ? buildCategoryColorMap(col.uniqueValues ?? [], prev.categoryColors)
+          : undefined;
+      out.push({
+        column: col.name,
+        visible: prev.visible,
+        kind: col.kind,
+        palette: prev.palette ?? (col.kind === 'continuous' ? 'Blues' : undefined),
+        categoryColors: mergedColors,
+      });
+    } else if (def) {
+      out.push({
+        column: col.name,
+        visible: def.visible,
+        kind: col.kind,
+        palette: def.palette ?? (col.kind === 'continuous' ? 'Blues' : undefined),
+        categoryColors:
+          col.kind === 'categorical'
+            ? buildCategoryColorMap(col.uniqueValues ?? [], def.categoryColors)
+            : undefined,
+      });
+    } else {
+      const visible = defaults ? false : autoEnabledCount < 6;
+      if (visible) autoEnabledCount++;
+      const palettes: ContinuousPaletteName[] = ['Blues', 'YlGnBu', 'ViridisSoft'];
+      out.push({
+        column: col.name,
+        visible,
+        kind: col.kind,
+        palette: col.kind === 'continuous' ? palettes[out.length % palettes.length] : undefined,
+        categoryColors:
+          col.kind === 'categorical' ? buildCategoryColorMap(col.uniqueValues ?? []) : undefined,
+      });
+    }
+  }
+  return out;
+}
+
+declare global {
+  interface Window {
+    __DEBUG_SCENE__?: DebugSceneSnapshot | null;
+    __VIRALPHY_QA__?: {
+      getMetrics: () => WorkbenchMetrics;
+      getStateSummary: () => {
+        datasetName: string;
+        tipCount: number;
+        nodeCount: number;
+        layoutMode: TreeLayoutMode;
+        journalPreset: JournalPresetId;
+        hasMetadata: boolean;
+        hasAlignment: boolean;
+        tempEstR2: number | null;
+        parsimonyMutations: number;
+        selectedNodeId: number | null;
+        highlightedCount: number;
+      };
+      renderExactPageDataUrl: (dpi?: number) => string | null;
+    };
+  }
+}
+
+function recomputeScene(state: {
+  tree: PhyloTree | null;
+  metadata: MetadataTable | null;
+  alignment: AlignmentData | null;
+  features: readonly GenomeFeature[];
+  recombination: readonly RecombinationInterval[];
+  parsimony: ParsimonyResult | null;
+  dateByTipName: Record<string, number>;
+  searchMatches: readonly TreeSearchMatch[];
+  viewState: VphyViewState;
+}): { scene: SceneGraph | null; layoutMs: number } {
+  if (!state.tree) {
+    if (typeof window !== 'undefined') window.__DEBUG_SCENE__ = null;
+    return { scene: null, layoutMs: 0 };
+  }
+  const t0 = performance.now();
+  const vs = state.viewState;
+  const scene = buildSceneGraph({
+    tree: state.tree,
+    metadata: state.metadata,
+    alignment: state.alignment,
+    features: state.features,
+    recombination: state.recombination,
+    parsimony: state.parsimony,
+    layoutMode: vs.layoutMode,
+    journalPreset: vs.journalPreset,
+    widthMm: vs.widthMm,
+    heightMm: vs.heightMm,
+    collapsedNodeIds: new Set(vs.collapsedNodeIds),
+    showTipLabels: vs.showTipLabels,
+    showHpdBars: vs.showHpdBars,
+    showNodeSupports: vs.showNodeSupports,
+    supportThreshold: vs.supportThreshold,
+    showScaleBar: vs.showScaleBar,
+    showLegends: vs.showLegends,
+    tracks: vs.tracks,
+    showSnpTrack: vs.showSnpTrack,
+    snpTrackMode: vs.snpTrackMode,
+    genomeWindow: vs.genomeWindow,
+    showGenomeMap: vs.showGenomeMap,
+    showRecombination: vs.showRecombination,
+    colorBranchesBy: vs.colorBranchesBy,
+    selectedNodeId: vs.selectedNodeId,
+    highlightedTipIds: new Set(vs.highlightedTipIds),
+    searchMatchedTipIds: new Set(state.searchMatches.map((m) => m.nodeIndex)),
+    dateByTipName: state.dateByTipName,
+  });
+  const layoutMs = performance.now() - t0;
+
+  if (typeof window !== 'undefined') {
+    window.__DEBUG_SCENE__ = extractDebugSceneSnapshot(scene);
+  }
+  return { scene, layoutMs };
+}
+
+export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
+  // Attach QA helper hooks once in browser
+  if (typeof window !== 'undefined') {
+    window.__VIRALPHY_QA__ = {
+      getMetrics: () => get().metrics,
+      getStateSummary: () => {
+        const s = get();
+        return {
+          datasetName: s.datasetName,
+          tipCount: s.tree?.tipCount ?? 0,
+          nodeCount: s.tree?.nodeCount ?? 0,
+          layoutMode: s.viewState.layoutMode,
+          journalPreset: s.viewState.journalPreset,
+          hasMetadata: s.metadata !== null,
+          hasAlignment: s.alignment !== null,
+          tempEstR2: s.tempEst ? s.tempEst.rSquared : null,
+          parsimonyMutations: s.parsimony?.totalMutations ?? 0,
+          selectedNodeId: s.viewState.selectedNodeId,
+          highlightedCount: s.viewState.highlightedTipIds.length,
+        };
+      },
+      renderExactPageDataUrl: (dpi = 300) => {
+        const sc = get().scene;
+        if (!sc) return null;
+        const canvas = document.createElement('canvas');
+        renderSceneExactPage(canvas, sc, dpi);
+        return canvas.toDataURL('image/png');
+      },
+    };
+  }
+
+  const showToast = (msg: string) => {
+    set({ toast: msg });
+    setTimeout(() => {
+      if (get().toast === msg) set({ toast: null });
+    }, 3200);
+  };
+
+  const refreshDerivedForTree = async (
+    tree: PhyloTree,
+    metadata: MetadataTable | null,
+    alignment: AlignmentData | null,
+    features: readonly GenomeFeature[],
+    viewState: VphyViewState
+  ) => {
+    const dateByTipName = resolveTipDates(tree, metadata, viewState.dateColumn);
+    const datedCount = Object.keys(dateByTipName).length;
+    const tempEstPromise =
+      datedCount >= 2
+        ? phyloWorker.call({ type: 'computeTempEst', tree, dateByTipName }).then((r) => r.data.tempEst)
+        : Promise.resolve(null);
+    const parsimonyPromise = alignment
+      ? phyloWorker
+          .call({ type: 'reconstructParsimony', tree, alignment, features })
+          .then((r) => r.data.parsimony)
+      : Promise.resolve(null);
+    const searchPromise = viewState.searchQuery.trim()
+      ? phyloWorker
+          .call({ type: 'searchTree', tree, query: viewState.searchQuery, metadata })
+          .then((r) => r.data.matches)
+      : Promise.resolve([]);
+
+    const [tempEst, parsimony, searchMatches] = await Promise.all([
+      tempEstPromise,
+      parsimonyPromise,
+      searchPromise,
+    ]);
+    return { dateByTipName, tempEst, parsimony, searchMatches };
+  };
+
+  return {
+    datasetName: '',
+    activeDemoId: null,
+    busy: false,
+    busyMessage: '',
+    error: null,
+    toast: null,
+
+    tree: null,
+    metadata: null,
+    alignment: null,
+    features: [],
+    recombination: [],
+    tempEst: null,
+    parsimony: null,
+    searchMatches: [],
+    dateByTipName: {},
+    scene: null,
+
+    rawTexts: null,
+    viewState: DEFAULT_VIEW_STATE,
+    clickMode: 'inspect',
+    cameraResetNonce: 0,
+    metrics: { lastWorkerParseMs: 0, lastLayoutMs: 0, lastOpLabel: 'idle' },
+
+    clearError: () => set({ error: null }),
+
+    loadDemo: async (demoId) => {
+      const demo = getBuiltInDemos().find((d) => d.id === demoId);
+      if (!demo) return;
+      set({ busy: true, busyMessage: `Loading ${demo.name}…`, error: null });
+      try {
+        const treeRes = await phyloWorker.call({
+          type: 'parseTree',
+          text: demo.treeText,
+          formatHint: demo.treeFormat,
+        });
+        const tree = treeRes.data.tree;
+        let totalParseMs = treeRes.elapsedMs;
+
+        const metaRes = await phyloWorker.call({
+          type: 'parseMetadata',
+          text: demo.metadataText,
+          tree,
+        });
+        totalParseMs += metaRes.elapsedMs;
+        const metadata = metaRes.data.metadata;
+
+        let alignment: AlignmentData | null = null;
+        let features: readonly GenomeFeature[] = [];
+        let recombination: readonly RecombinationInterval[] = [];
+
+        if (demo.fastaText) {
+          const r = await phyloWorker.call({ type: 'parseFasta', text: demo.fastaText });
+          alignment = r.data.alignment;
+          totalParseMs += r.elapsedMs;
+        }
+        if (demo.gff3Text) {
+          const r = await phyloWorker.call({ type: 'parseGff3', text: demo.gff3Text });
+          features = r.data.features;
+          totalParseMs += r.elapsedMs;
+        }
+        if (demo.recombinationText) {
+          const r = await phyloWorker.call({ type: 'parseRecombination', text: demo.recombinationText });
+          recombination = r.data.recombination;
+          totalParseMs += r.elapsedMs;
+        }
+
+        const presetSpec = JOURNAL_PRESETS[demo.defaultPreset];
+        const tracks = mergeTracksPreservingColors([], metadata, demo.defaultTracks);
+
+        const nextViewState: VphyViewState = {
+          ...DEFAULT_VIEW_STATE,
+          layoutMode: demo.defaultLayout,
+          journalPreset: demo.defaultPreset,
+          widthMm: presetSpec.widthMm,
+          heightMm: presetSpec.heightMm,
+          tracks,
+          colorBranchesBy: demo.defaultColorBranchesBy,
+          showSnpTrack: alignment !== null,
+          showGenomeMap: features.length > 0,
+          showRecombination: recombination.length > 0,
+          showTempEstPanel: demo.openTempEst,
+          showCladeInspector: demo.openCladeInspector,
+        };
+
+        const derived = await refreshDerivedForTree(tree, metadata, alignment, features, nextViewState);
+
+        // Select an informative internal clade in Recombinant demo so mutations are immediately visible
+        let initialSelected: number | null = null;
+        if (derived.parsimony) {
+          let bestNode: number | null = null;
+          let bestCount = 0;
+          for (const [nid, muts] of Object.entries(derived.parsimony.branchMutations)) {
+            const numId = Number(nid);
+            if (!tree.isTip[numId] && muts.length > bestCount) {
+              bestCount = muts.length;
+              bestNode = numId;
+            }
+          }
+          initialSelected = bestNode;
+        }
+
+        const finalViewState: VphyViewState = { ...nextViewState, selectedNodeId: initialSelected };
+        const { scene, layoutMs } = recomputeScene({
+          tree,
+          metadata,
+          alignment,
+          features,
+          recombination,
+          parsimony: derived.parsimony,
+          dateByTipName: derived.dateByTipName,
+          searchMatches: derived.searchMatches,
+          viewState: finalViewState,
+        });
+
+        set((prev) => ({
+          datasetName: demo.name,
+          activeDemoId: demo.id,
+          busy: false,
+          busyMessage: '',
+          tree,
+          metadata,
+          alignment,
+          features,
+          recombination,
+          tempEst: derived.tempEst,
+          parsimony: derived.parsimony,
+          searchMatches: derived.searchMatches,
+          dateByTipName: derived.dateByTipName,
+          scene,
+          rawTexts: {
+            treeText: demo.treeText,
+            treeFormat: demo.treeFormat,
+            metadataText: demo.metadataText,
+            fastaText: demo.fastaText,
+            gff3Text: demo.gff3Text,
+            recombinationText: demo.recombinationText,
+          },
+          viewState: finalViewState,
+          cameraResetNonce: prev.cameraResetNonce + 1,
+          metrics: {
+            lastWorkerParseMs: totalParseMs,
+            lastLayoutMs: layoutMs,
+            lastOpLabel: `Loaded ${demo.shortLabel}`,
+          },
+        }));
+      } catch (err) {
+        set({
+          busy: false,
+          busyMessage: '',
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    },
+
+    ingestFiles: async (files) => {
+      if (files.length === 0) return;
+      set({ busy: true, busyMessage: `Parsing ${files.length} local file(s)…`, error: null });
+      try {
+        const classified = files.map((f) => ({
+          ...f,
+          kind: detectDroppedFileKind(f.name, f.text),
+        }));
+
+        // Check for portable .vphy session bundle first
+        const vphyFile = classified.find((f) => f.kind === 'vphy');
+        if (vphyFile) {
+          const session = parseVphySession(vphyFile.text);
+          const embedded = session.embeddedData;
+          let tree = get().tree;
+          let metadata = get().metadata;
+          let alignment = get().alignment;
+          let features = get().features;
+          let recombination = get().recombination;
+          let totalParseMs = 0;
+
+          if (embedded?.treeText) {
+            const tr = await phyloWorker.call({
+              type: 'parseTree',
+              text: embedded.treeText,
+              formatHint: embedded.treeFormat,
+            });
+            tree = tr.data.tree;
+            metadata = tr.data.autoMetadata;
+            totalParseMs += tr.elapsedMs;
+          }
+          if (embedded?.metadataText) {
+            const mr = await phyloWorker.call({ type: 'parseMetadata', text: embedded.metadataText, tree });
+            metadata = mr.data.metadata;
+            totalParseMs += mr.elapsedMs;
+          }
+          if (embedded?.fastaText) {
+            const fr = await phyloWorker.call({ type: 'parseFasta', text: embedded.fastaText });
+            alignment = fr.data.alignment;
+            totalParseMs += fr.elapsedMs;
+          }
+          if (embedded?.gff3Text) {
+            const gr = await phyloWorker.call({ type: 'parseGff3', text: embedded.gff3Text });
+            features = gr.data.features;
+            totalParseMs += gr.elapsedMs;
+          }
+          if (embedded?.recombinationText) {
+            const rr = await phyloWorker.call({
+              type: 'parseRecombination',
+              text: embedded.recombinationText,
+            });
+            recombination = rr.data.recombination;
+            totalParseMs += rr.elapsedMs;
+          }
+
+          if (!tree) {
+            throw new Error('This .vphy session contains view settings only — please load a tree first.');
+          }
+          const derived = await refreshDerivedForTree(tree, metadata, alignment, features, session.viewState);
+          const { scene, layoutMs } = recomputeScene({
+            tree,
+            metadata,
+            alignment,
+            features,
+            recombination,
+            parsimony: derived.parsimony,
+            dateByTipName: derived.dateByTipName,
+            searchMatches: derived.searchMatches,
+            viewState: session.viewState,
+          });
+          set((prev) => ({
+            datasetName: session.name,
+            activeDemoId: null,
+            busy: false,
+            busyMessage: '',
+            tree,
+            metadata,
+            alignment,
+            features,
+            recombination,
+            tempEst: derived.tempEst,
+            parsimony: derived.parsimony,
+            searchMatches: derived.searchMatches,
+            dateByTipName: derived.dateByTipName,
+            scene,
+            rawTexts: embedded ? { ...embedded } : prev.rawTexts,
+            viewState: session.viewState,
+            cameraResetNonce: embedded ? prev.cameraResetNonce + 1 : prev.cameraResetNonce,
+            metrics: { lastWorkerParseMs: totalParseMs, lastLayoutMs: layoutMs, lastOpLabel: 'Restored .vphy' },
+          }));
+          showToast(`Restored session "${session.name}"`);
+          return;
+        }
+
+        const prevState = get();
+        const treeFile = classified.find((f) => f.kind === 'tree');
+        const metaFile = classified.find((f) => f.kind === 'metadata');
+        const fastaFile = classified.find((f) => f.kind === 'fasta');
+        const gffFile = classified.find((f) => f.kind === 'gff3');
+        const recombFile = classified.find((f) => f.kind === 'recombination');
+
+        const isNewTree = Boolean(treeFile);
+        let tree = prevState.tree;
+        let metadata = isNewTree ? null : prevState.metadata;
+        let alignment = isNewTree ? null : prevState.alignment;
+        let features: readonly GenomeFeature[] = isNewTree ? [] : prevState.features;
+        let recombination: readonly RecombinationInterval[] = isNewTree ? [] : prevState.recombination;
+        let rawTexts: RawDatasetTexts | null = isNewTree
+          ? null
+          : prevState.rawTexts
+            ? { ...prevState.rawTexts }
+            : null;
+        let totalParseMs = 0;
+
+        if (treeFile) {
+          const tr = await phyloWorker.call({ type: 'parseTree', text: treeFile.text });
+          tree = tr.data.tree;
+          metadata = tr.data.autoMetadata;
+          totalParseMs += tr.elapsedMs;
+          rawTexts = {
+            treeText: treeFile.text,
+            treeFormat: tree.sourceFormat,
+          };
+        }
+
+        if (metaFile) {
+          const mr = await phyloWorker.call({ type: 'parseMetadata', text: metaFile.text, tree });
+          metadata = mr.data.metadata;
+          totalParseMs += mr.elapsedMs;
+          if (rawTexts) rawTexts.metadataText = metaFile.text;
+        }
+
+        if (fastaFile) {
+          const fr = await phyloWorker.call({ type: 'parseFasta', text: fastaFile.text });
+          alignment = fr.data.alignment;
+          totalParseMs += fr.elapsedMs;
+          if (rawTexts) rawTexts.fastaText = fastaFile.text;
+        }
+
+        if (gffFile) {
+          const gr = await phyloWorker.call({ type: 'parseGff3', text: gffFile.text });
+          features = gr.data.features;
+          totalParseMs += gr.elapsedMs;
+          if (rawTexts) rawTexts.gff3Text = gffFile.text;
+        }
+
+        if (recombFile) {
+          const rr = await phyloWorker.call({ type: 'parseRecombination', text: recombFile.text });
+          recombination = rr.data.recombination;
+          totalParseMs += rr.elapsedMs;
+          if (rawTexts) rawTexts.recombinationText = recombFile.text;
+        }
+
+        if (!tree) {
+          throw new Error('Please drop or open a phylogenetic tree (.nwk, .nexus, or Auspice .json) first.');
+        }
+
+        // Key invariant: HOT-RELOAD metadata WITHOUT resetting rooting, zoom, collapsed clades, or color maps!
+        let nextViewState: VphyViewState;
+        if (isNewTree) {
+          const hasHpd = tree.annotations.some((a) => Boolean(a?.height95Hpd));
+          const tracks = mergeTracksPreservingColors([], metadata);
+          const layoutMode: TreeLayoutMode = hasHpd ? 'time-scaled' : 'rectangular';
+          const preset: JournalPresetId = alignment ? 'a4-landscape' : 'double-column';
+          const pSpec = JOURNAL_PRESETS[preset];
+          nextViewState = {
+            ...DEFAULT_VIEW_STATE,
+            layoutMode,
+            journalPreset: preset,
+            widthMm: pSpec.widthMm,
+            heightMm: pSpec.heightMm,
+            tracks,
+            showHpdBars: hasHpd,
+            showSnpTrack: alignment !== null,
+            showGenomeMap: features.length > 0,
+            showRecombination: recombination.length > 0,
+            showCladeInspector: alignment !== null,
+          };
+        } else {
+          // Preserve ALL existing view state (rooting, zoom, collapsed clades, existing color maps!)
+          const mergedTracks = mergeTracksPreservingColors(prevState.viewState.tracks, metadata);
+          nextViewState = {
+            ...prevState.viewState,
+            tracks: mergedTracks,
+            showSnpTrack: fastaFile ? true : prevState.viewState.showSnpTrack,
+            showGenomeMap: gffFile ? true : prevState.viewState.showGenomeMap,
+            showRecombination: recombFile ? true : prevState.viewState.showRecombination,
+            showCladeInspector: fastaFile ? true : prevState.viewState.showCladeInspector,
+          };
+        }
+
+        const derived = await refreshDerivedForTree(tree, metadata, alignment, features, nextViewState);
+        const { scene, layoutMs } = recomputeScene({
+          tree,
+          metadata,
+          alignment,
+          features,
+          recombination,
+          parsimony: derived.parsimony,
+          dateByTipName: derived.dateByTipName,
+          searchMatches: derived.searchMatches,
+          viewState: nextViewState,
+        });
+
+        set((prev) => ({
+          datasetName: treeFile ? treeFile.name.replace(/\.[^.]+$/, '') : prev.datasetName,
+          activeDemoId: isNewTree ? null : prev.activeDemoId,
+          busy: false,
+          busyMessage: '',
+          tree,
+          metadata,
+          alignment,
+          features,
+          recombination,
+          tempEst: derived.tempEst,
+          parsimony: derived.parsimony,
+          searchMatches: derived.searchMatches,
+          dateByTipName: derived.dateByTipName,
+          scene,
+          rawTexts,
+          viewState: nextViewState,
+          // NEVER reset camera zoom/pan when hot-reloading metadata/tracks!
+          cameraResetNonce: isNewTree ? prev.cameraResetNonce + 1 : prev.cameraResetNonce,
+          metrics: {
+            lastWorkerParseMs: totalParseMs,
+            lastLayoutMs: layoutMs,
+            lastOpLabel: isNewTree
+              ? `Parsed ${tree.tipCount.toLocaleString()} tips (${totalParseMs.toFixed(0)} ms)`
+              : 'Hot-reloaded auxiliary data',
+          },
+        }));
+
+        if (!isNewTree && metaFile && metadata) {
+          showToast(
+            `Hot-reloaded metadata (${metadata.matchReport.matchedCount}/${metadata.matchReport.totalTreeTips} tips matched — view preserved)`
+          );
+        } else {
+          showToast(`Loaded ${files.map((f) => f.name).join(', ')} (${totalParseMs.toFixed(0)} ms)`);
+        }
+      } catch (err) {
+        set({
+          busy: false,
+          busyMessage: '',
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    },
+
+    updateViewState: (patch) => {
+      const s = get();
+      const nextViewState: VphyViewState = { ...s.viewState, ...patch };
+      const { scene, layoutMs } = recomputeScene({ ...s, viewState: nextViewState });
+      set({
+        viewState: nextViewState,
+        scene,
+        metrics: { ...s.metrics, lastLayoutMs: layoutMs },
+      });
+    },
+
+    setJournalPreset: (preset) => {
+      const spec = JOURNAL_PRESETS[preset];
+      get().updateViewState({
+        journalPreset: preset,
+        widthMm: spec.widthMm,
+        heightMm: spec.heightMm,
+      });
+      set((prev) => ({ cameraResetNonce: prev.cameraResetNonce + 1 }));
+    },
+
+    setLayoutMode: (layoutMode) => {
+      get().updateViewState({ layoutMode });
+    },
+
+    toggleTrackVisibility: (column) => {
+      const s = get();
+      const tracks = s.viewState.tracks.map((t) =>
+        t.column === column ? { ...t, visible: !t.visible } : t
+      );
+      s.updateViewState({ tracks });
+    },
+
+    setTrackPalette: (column, palette) => {
+      const s = get();
+      const tracks = s.viewState.tracks.map((t) =>
+        t.column === column ? { ...t, palette } : t
+      );
+      s.updateViewState({ tracks });
+    },
+
+    setSearchQuery: async (query) => {
+      const s = get();
+      const nextViewState: VphyViewState = { ...s.viewState, searchQuery: query };
+      let searchMatches: readonly TreeSearchMatch[] = [];
+      if (s.tree && query.trim()) {
+        const res = await phyloWorker.call({
+          type: 'searchTree',
+          tree: s.tree,
+          query,
+          metadata: s.metadata,
+        });
+        searchMatches = res.data.matches;
+      }
+      const { scene, layoutMs } = recomputeScene({
+        ...s,
+        searchMatches,
+        viewState: nextViewState,
+      });
+      set({
+        searchMatches,
+        viewState: nextViewState,
+        scene,
+        metrics: { ...s.metrics, lastLayoutMs: layoutMs },
+      });
+    },
+
+    setClickMode: (clickMode) => set({ clickMode }),
+
+    selectNode: (nodeId, openInspector = false) => {
+      const s = get();
+      s.updateViewState({
+        selectedNodeId: nodeId,
+        showCladeInspector: openInspector && nodeId !== null ? true : s.viewState.showCladeInspector,
+      });
+    },
+
+    setHighlightedTips: (tipIds) => {
+      get().updateViewState({ highlightedTipIds: tipIds });
+    },
+
+    toggleCollapseNode: (nodeId) => {
+      const s = get();
+      if (!s.tree || s.tree.isTip[nodeId] || nodeId === s.tree.rootIndex) return;
+      const cur = new Set(s.viewState.collapsedNodeIds);
+      if (cur.has(nodeId)) cur.delete(nodeId);
+      else cur.add(nodeId);
+      s.updateViewState({ collapsedNodeIds: Array.from(cur) });
+    },
+
+    expandAllClades: () => {
+      get().updateViewState({ collapsedNodeIds: [] });
+    },
+
+    runMidpointRoot: async () => {
+      const s = get();
+      if (!s.tree) return;
+      set({ busy: true, busyMessage: 'Midpoint rooting…' });
+      try {
+        const res = await phyloWorker.call({ type: 'midpointRoot', tree: s.tree });
+        const nextViewState: VphyViewState = {
+          ...s.viewState,
+          collapsedNodeIds: [],
+          selectedNodeId: null,
+        };
+        const derived = await refreshDerivedForTree(
+          res.data.tree,
+          s.metadata,
+          s.alignment,
+          s.features,
+          nextViewState
+        );
+        const { scene, layoutMs } = recomputeScene({
+          ...s,
+          tree: res.data.tree,
+          ...derived,
+          viewState: nextViewState,
+        });
+        set({
+          busy: false,
+          busyMessage: '',
+          tree: res.data.tree,
+          ...derived,
+          viewState: nextViewState,
+          scene,
+          metrics: { lastWorkerParseMs: res.elapsedMs, lastLayoutMs: layoutMs, lastOpLabel: 'Midpoint rooted' },
+        });
+        showToast(`Midpoint rooted (${res.elapsedMs.toFixed(1)} ms)`);
+      } catch (err) {
+        set({ busy: false, busyMessage: '', error: (err as Error).message });
+      }
+    },
+
+    runRerootAtBranch: async (childNodeIndex, fraction = 0.5) => {
+      const s = get();
+      if (!s.tree || childNodeIndex === s.tree.rootIndex) return;
+      set({ busy: true, busyMessage: 'Rerooting on selected branch…' });
+      try {
+        const res = await phyloWorker.call({
+          type: 'rerootAtBranch',
+          tree: s.tree,
+          childNodeIndex,
+          fraction,
+        });
+        const nextViewState: VphyViewState = {
+          ...s.viewState,
+          collapsedNodeIds: [],
+          selectedNodeId: null,
+        };
+        const derived = await refreshDerivedForTree(
+          res.data.tree,
+          s.metadata,
+          s.alignment,
+          s.features,
+          nextViewState
+        );
+        const { scene, layoutMs } = recomputeScene({
+          ...s,
+          tree: res.data.tree,
+          ...derived,
+          viewState: nextViewState,
+        });
+        set({
+          busy: false,
+          busyMessage: '',
+          tree: res.data.tree,
+          ...derived,
+          viewState: nextViewState,
+          scene,
+          metrics: { lastWorkerParseMs: res.elapsedMs, lastLayoutMs: layoutMs, lastOpLabel: 'Rerooted branch' },
+        });
+        showToast('Rerooted tree on selected branch');
+      } catch (err) {
+        set({ busy: false, busyMessage: '', error: (err as Error).message });
+      }
+    },
+
+    runLadderize: async (direction) => {
+      const s = get();
+      if (!s.tree) return;
+      set({ busy: true, busyMessage: `Ladderizing ${direction}…` });
+      try {
+        const res = await phyloWorker.call({ type: 'ladderize', tree: s.tree, direction });
+        const nextViewState: VphyViewState = {
+          ...s.viewState,
+          ladderize: direction,
+          collapsedNodeIds: [],
+          selectedNodeId: null,
+        };
+        const derived = await refreshDerivedForTree(
+          res.data.tree,
+          s.metadata,
+          s.alignment,
+          s.features,
+          nextViewState
+        );
+        const { scene, layoutMs } = recomputeScene({
+          ...s,
+          tree: res.data.tree,
+          ...derived,
+          viewState: nextViewState,
+        });
+        set({
+          busy: false,
+          busyMessage: '',
+          tree: res.data.tree,
+          ...derived,
+          viewState: nextViewState,
+          scene,
+          metrics: { lastWorkerParseMs: res.elapsedMs, lastLayoutMs: layoutMs, lastOpLabel: `Ladderized ${direction}` },
+        });
+      } catch (err) {
+        set({ busy: false, busyMessage: '', error: (err as Error).message });
+      }
+    },
+
+    runBestFitRoot: async (objective) => {
+      const s = get();
+      if (!s.tree) return;
+      set({ busy: true, busyMessage: `Optimizing TempEst root (${objective})…` });
+      try {
+        const res = await phyloWorker.call({
+          type: 'optimizeBestFitRoot',
+          tree: s.tree,
+          dateByTipName: s.dateByTipName,
+          objective,
+        });
+        const opt = res.data.optimization;
+        const nextViewState: VphyViewState = {
+          ...s.viewState,
+          collapsedNodeIds: [],
+          selectedNodeId: null,
+        };
+        const derived = await refreshDerivedForTree(
+          opt.tree,
+          s.metadata,
+          s.alignment,
+          s.features,
+          nextViewState
+        );
+        const { scene, layoutMs } = recomputeScene({
+          ...s,
+          tree: opt.tree,
+          ...derived,
+          viewState: nextViewState,
+        });
+        set({
+          busy: false,
+          busyMessage: '',
+          tree: opt.tree,
+          ...derived,
+          viewState: nextViewState,
+          scene,
+          metrics: {
+            lastWorkerParseMs: res.elapsedMs,
+            lastLayoutMs: layoutMs,
+            lastOpLabel: `Best-fit root (${objective})`,
+          },
+        });
+        showToast(
+          `Best-fit root applied: R² = ${opt.regression.rSquared.toFixed(3)}, tMRCA = ${opt.regression.tmrca.toFixed(2)}`
+        );
+      } catch (err) {
+        set({ busy: false, busyMessage: '', error: (err as Error).message });
+      }
+    },
+
+    setDateColumn: async (dateColumn) => {
+      const s = get();
+      if (!s.tree) return;
+      const nextViewState: VphyViewState = { ...s.viewState, dateColumn };
+      const dateByTipName = resolveTipDates(s.tree, s.metadata, dateColumn);
+      const tempEst =
+        Object.keys(dateByTipName).length >= 2
+          ? (await phyloWorker.call({ type: 'computeTempEst', tree: s.tree, dateByTipName })).data.tempEst
+          : null;
+      const { scene, layoutMs } = recomputeScene({
+        ...s,
+        dateByTipName,
+        viewState: nextViewState,
+      });
+      set({
+        dateByTipName,
+        tempEst,
+        viewState: nextViewState,
+        scene,
+        metrics: { ...s.metrics, lastLayoutMs: layoutMs },
+      });
+    },
+
+    zoomGenomeWindow: (genomeWindow) => {
+      get().updateViewState({ genomeWindow });
+    },
+
+    exportPdf: async () => {
+      const s = get();
+      if (!s.scene) return;
+      set({ busy: true, busyMessage: 'Generating editable vector PDF…' });
+      try {
+        const pdfBytes = await exportSceneToPdf(s.scene, {
+          title: s.datasetName || 'viralphy-figure',
+        });
+        const safeName = (s.datasetName || 'viralphy-figure').replace(/[^a-zA-Z0-9_-]+/g, '_');
+        triggerBlobDownload(pdfBytes, `${safeName}_${s.viewState.journalPreset}.pdf`, 'application/pdf');
+        set({ busy: false, busyMessage: '' });
+        showToast(`Exported editable vector PDF (${(pdfBytes.byteLength / 1024).toFixed(1)} KB)`);
+      } catch (err) {
+        set({ busy: false, busyMessage: '', error: (err as Error).message });
+      }
+    },
+
+    exportSvg: () => {
+      const s = get();
+      if (!s.scene) return;
+      const svg = exportSceneToSvg(s.scene);
+      const safeName = (s.datasetName || 'viralphy-figure').replace(/[^a-zA-Z0-9_-]+/g, '_');
+      triggerBlobDownload(svg, `${safeName}_${s.viewState.journalPreset}.svg`, 'image/svg+xml;charset=utf-8');
+      showToast('Exported layered SVG 1.1');
+    },
+
+    exportPng: async (dpi = 300) => {
+      const s = get();
+      if (!s.scene) return;
+      set({ busy: true, busyMessage: `Rendering ${dpi} DPI PNG…` });
+      try {
+        const blob = await exportSceneToPngBlob(s.scene, renderSceneExactPage, dpi);
+        const safeName = (s.datasetName || 'viralphy-figure').replace(/[^a-zA-Z0-9_-]+/g, '_');
+        triggerBlobDownload(blob, `${safeName}_${dpi}dpi.png`, 'image/png');
+        set({ busy: false, busyMessage: '' });
+        showToast(`Exported ${dpi} DPI PNG`);
+      } catch (err) {
+        set({ busy: false, busyMessage: '', error: (err as Error).message });
+      }
+    },
+
+    exportTreeFile: async (format) => {
+      const s = get();
+      if (!s.tree) return;
+      const res = await phyloWorker.call({ type: 'serializeTree', tree: s.tree, format });
+      const safeName = (s.datasetName || 'viralphy-tree').replace(/[^a-zA-Z0-9_-]+/g, '_');
+      const ext = format === 'nexus' ? 'nexus' : 'nwk';
+      triggerBlobDownload(res.data.text, `${safeName}.${ext}`, 'text/plain;charset=utf-8');
+      showToast(`Exported ${format.toUpperCase()} tree`);
+    },
+
+    saveSessionVphy: (embedData = true) => {
+      const s = get();
+      const session = createVphySession(
+        s.datasetName || 'viralphy-session',
+        s.viewState,
+        embedData && s.rawTexts ? s.rawTexts : undefined
+      );
+      const json = serializeVphySession(session);
+      const safeName = (s.datasetName || 'viralphy-session').replace(/[^a-zA-Z0-9_-]+/g, '_');
+      triggerBlobDownload(json, `${safeName}.vphy`, 'application/json;charset=utf-8');
+      showToast('Saved portable .vphy session');
+    },
+  };
+});
+
+export type { SnpTrackMode };

@@ -1,0 +1,310 @@
+import React, { useRef, useState } from 'react';
+import { Activity, Sparkles, X } from 'lucide-react';
+import { useWorkbenchStore } from '../store/workbenchStore.js';
+
+export const TempEstPanel: React.FC = () => {
+  const tempEst = useWorkbenchStore((s) => s.tempEst);
+  const metadata = useWorkbenchStore((s) => s.metadata);
+  const viewState = useWorkbenchStore((s) => s.viewState);
+  const busy = useWorkbenchStore((s) => s.busy);
+  const updateViewState = useWorkbenchStore((s) => s.updateViewState);
+  const setHighlightedTips = useWorkbenchStore((s) => s.setHighlightedTips);
+  const runBestFitRoot = useWorkbenchStore((s) => s.runBestFitRoot);
+  const setDateColumn = useWorkbenchStore((s) => s.setDateColumn);
+
+  const svgRef = useRef<SVGSVGElement>(null);
+  const [brushBox, setBrushBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
+
+  if (!viewState.showTempEstPanel) return null;
+
+  const dateCandidates = metadata?.columns.filter((c) => c.kind === 'date' || c.name.toLowerCase().includes('date')) ?? [];
+  const highlightedSet = new Set(viewState.highlightedTipIds);
+
+  const W = 620;
+  const H = 162;
+  const padL = 52;
+  const padR = 16;
+  const padT = 12;
+  const padB = 26;
+  const innerW = W - padL - padR;
+  const innerH = H - padT - padB;
+
+  let minT = 0;
+  let maxT = 1;
+  let minD = 0;
+  let maxD = 1;
+  if (tempEst && tempEst.points.length >= 2) {
+    minT = Math.min(...tempEst.points.map((p) => p.date));
+    maxT = Math.max(...tempEst.points.map((p) => p.date));
+    minD = Math.min(0, ...tempEst.points.map((p) => p.rootToTipDistance));
+    maxD = Math.max(...tempEst.points.map((p) => p.rootToTipDistance));
+    if (maxT - minT < 1e-6) maxT = minT + 1;
+    if (maxD - minD < 1e-6) maxD = minD + 1;
+    const tPad = (maxT - minT) * 0.06;
+    const dPad = (maxD - minD) * 0.08;
+    minT -= tPad;
+    maxT += tPad;
+    maxD += dPad;
+  }
+
+  const mapX = (t: number) => padL + ((t - minT) / (maxT - minT)) * innerW;
+  const mapY = (d: number) => padT + innerH - ((d - minD) / (maxD - minD)) * innerH;
+
+  const toSvgCoords = (e: React.PointerEvent<SVGSVGElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    return {
+      x: ((e.clientX - rect.left) / rect.width) * W,
+      y: ((e.clientY - rect.top) / rect.height) * H,
+    };
+  };
+
+  const handleBrushStart = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (!tempEst || tempEst.points.length === 0) return;
+    const pt = toSvgCoords(e);
+    setBrushBox({ x0: pt.x, y0: pt.y, x1: pt.x, y1: pt.y });
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handleBrushMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (!brushBox) return;
+    const pt = toSvgCoords(e);
+    setBrushBox((prev) => (prev ? { ...prev, x1: pt.x, y1: pt.y } : null));
+  };
+
+  const handleBrushEnd = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (!brushBox || !tempEst) return;
+    const minX = Math.min(brushBox.x0, brushBox.x1);
+    const maxX = Math.max(brushBox.x0, brushBox.x1);
+    const minY = Math.min(brushBox.y0, brushBox.y1);
+    const maxY = Math.max(brushBox.y0, brushBox.y1);
+    if (maxX - minX > 4 || maxY - minY > 4) {
+      const selected: number[] = [];
+      for (const p of tempEst.points) {
+        const px = mapX(p.date);
+        const py = mapY(p.rootToTipDistance);
+        if (px >= minX && px <= maxX && py >= minY && py <= maxY) {
+          selected.push(p.nodeIndex);
+        }
+      }
+      setHighlightedTips(selected);
+    } else {
+      setHighlightedTips([]);
+    }
+    setBrushBox(null);
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+  };
+
+  const outlierIds = tempEst ? tempEst.points.filter((p) => p.isOutlier).map((p) => p.nodeIndex) : [];
+
+  return (
+    <section className="tempest-panel" data-testid="tempest-panel" aria-label="TempEst Root-to-Tip Clock Regression">
+      <div className="panel-header">
+        <div className="panel-header-title">
+          <Activity size={13} color="#0072B2" />
+          <span>TempEst Root-to-Tip Regression</span>
+          <span style={{ fontWeight: 400, color: 'var(--ink-muted)', fontSize: 11 }}>
+            Drag on scatter plot to brush &amp; highlight tips on tree
+          </span>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          {dateCandidates.length > 0 && (
+            <select
+              className="select-compact"
+              style={{ height: 24, fontSize: 11 }}
+              value={viewState.dateColumn ?? ''}
+              onChange={(e) => void setDateColumn(e.target.value || null)}
+              aria-label="Date column"
+            >
+              <option value="">Auto Date</option>
+              {dateCandidates.map((c) => (
+                <option key={c.name} value={c.name}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          )}
+
+          {outlierIds.length > 0 && (
+            <button
+              className="btn btn-xs"
+              onClick={() => setHighlightedTips(outlierIds)}
+              title="Highlight all statistical clock-rate outliers on the tree"
+            >
+              Select Outliers ({outlierIds.length})
+            </button>
+          )}
+
+          <button
+            id="btn-best-fit-r2"
+            data-testid="btn-best-fit-r2"
+            className="btn btn-xs btn-primary"
+            onClick={() => void runBestFitRoot('max-r2')}
+            disabled={!tempEst || tempEst.validPointCount < 3 || busy}
+          >
+            <Sparkles size={11} /> Best-Fit Root (Max R²)
+          </button>
+
+          <button
+            id="btn-best-fit-rmse"
+            data-testid="btn-best-fit-rmse"
+            className="btn btn-xs"
+            onClick={() => void runBestFitRoot('min-rmse')}
+            disabled={!tempEst || tempEst.validPointCount < 3 || busy}
+          >
+            Min RMSE
+          </button>
+
+          <button
+            className="btn btn-xs"
+            onClick={() => updateViewState({ showTempEstPanel: false })}
+            aria-label="Close TempEst panel"
+          >
+            <X size={12} />
+          </button>
+        </div>
+      </div>
+
+      <div className="tempest-body">
+        {!tempEst || tempEst.validPointCount < 2 ? (
+          <div style={{ padding: 16, color: 'var(--ink-muted)' }}>
+            Fewer than 2 tips have parseable sampling dates (`YYYY-MM-DD`, `YYYY-MM`, `YYYY`, or decimal year) in labels or metadata.
+          </div>
+        ) : (
+          <>
+            <div className="tempest-chart-wrap">
+              <svg
+                ref={svgRef}
+                viewBox={`0 0 ${W} ${H}`}
+                style={{ width: '100%', height: '100%', display: 'block', userSelect: 'none', cursor: 'crosshair' }}
+                onPointerDown={handleBrushStart}
+                onPointerMove={handleBrushMove}
+                onPointerUp={handleBrushEnd}
+              >
+                <rect x={padL} y={padT} width={innerW} height={innerH} fill="#FFFFFF" stroke="#E2E8F0" />
+
+                {/* Axes */}
+                <line x1={padL} y1={padT + innerH} x2={padL + innerW} y2={padT + innerH} stroke="#64748B" strokeWidth={1} />
+                <line x1={padL} y1={padT} x2={padL} y2={padT + innerH} stroke="#64748B" strokeWidth={1} />
+
+                {/* Axis labels */}
+                {[0, 0.25, 0.5, 0.75, 1].map((frac, i) => {
+                  const tv = minT + frac * (maxT - minT);
+                  const x = mapX(tv);
+                  return (
+                    <g key={`xt-${i}`}>
+                      <line x1={x} y1={padT} x2={x} y2={padT + innerH} stroke="#F1F5F9" />
+                      <text x={x} y={H - 8} textAnchor="middle" fontSize={10} fill="#475569">
+                        {tv.toFixed(1)}
+                      </text>
+                    </g>
+                  );
+                })}
+                {[0, 0.5, 1].map((frac, i) => {
+                  const dv = minD + frac * (maxD - minD);
+                  const y = mapY(dv);
+                  return (
+                    <g key={`yt-${i}`}>
+                      <line x1={padL} y1={y} x2={padL + innerW} y2={y} stroke="#F1F5F9" />
+                      <text x={padL - 5} y={y + 3.5} textAnchor="end" fontSize={10} fill="#475569">
+                        {dv >= 1 ? dv.toFixed(2) : dv.toExponential(1)}
+                      </text>
+                    </g>
+                  );
+                })}
+
+                {/* OLS regression line */}
+                {(() => {
+                  const y1 = tempEst.slope * minT + tempEst.intercept;
+                  const y2 = tempEst.slope * maxT + tempEst.intercept;
+                  return (
+                    <line
+                      x1={mapX(minT)}
+                      y1={Math.max(padT, Math.min(padT + innerH, mapY(y1)))}
+                      x2={mapX(maxT)}
+                      y2={Math.max(padT, Math.min(padT + innerH, mapY(y2)))}
+                      stroke="#0072B2"
+                      strokeWidth={1.6}
+                      strokeDasharray="4 2.5"
+                    />
+                  );
+                })()}
+
+                {/* Scatter points */}
+                {tempEst.points.map((p) => {
+                  const isHi = highlightedSet.has(p.nodeIndex);
+                  const fill = isHi ? '#E69F00' : p.isOutlier ? '#D55E00' : '#0072B2';
+                  return (
+                    <circle
+                      key={p.nodeIndex}
+                      cx={mapX(p.date)}
+                      cy={mapY(p.rootToTipDistance)}
+                      r={isHi ? 4.8 : p.isOutlier ? 4.2 : 3.1}
+                      fill={fill}
+                      fillOpacity={isHi ? 0.95 : 0.78}
+                      stroke={isHi ? '#0F172A' : '#FFFFFF'}
+                      strokeWidth={isHi ? 1.2 : 0.6}
+                    >
+                      <title>{`${p.tipName}\nDate: ${p.date.toFixed(3)}\nDistance: ${p.rootToTipDistance.toFixed(5)}\nResidual Z: ${p.residualZ.toFixed(2)}`}</title>
+                    </circle>
+                  );
+                })}
+
+                {/* Active brush rectangle */}
+                {brushBox && (
+                  <rect
+                    x={Math.min(brushBox.x0, brushBox.x1)}
+                    y={Math.min(brushBox.y0, brushBox.y1)}
+                    width={Math.abs(brushBox.x1 - brushBox.x0)}
+                    height={Math.abs(brushBox.y1 - brushBox.y0)}
+                    fill="rgba(0, 114, 178, 0.14)"
+                    stroke="#0072B2"
+                    strokeDasharray="3 2"
+                  />
+                )}
+              </svg>
+            </div>
+
+            <div className="tempest-stats">
+              <div className="stat-grid">
+                <div className="stat-cell">
+                  <div className="stat-label">R² (Clock)</div>
+                  <div className="stat-val" data-testid="tempest-r2">
+                    {tempEst.rSquared.toFixed(4)}
+                  </div>
+                </div>
+                <div className="stat-cell">
+                  <div className="stat-label">Rate (Slope)</div>
+                  <div className="stat-val">
+                    {Math.abs(tempEst.slope) < 0.01 ? tempEst.slope.toExponential(2) : tempEst.slope.toFixed(4)}
+                  </div>
+                </div>
+                <div className="stat-cell">
+                  <div className="stat-label">tMRCA</div>
+                  <div className="stat-val">
+                    {Number.isFinite(tempEst.tmrca) ? tempEst.tmrca.toFixed(2) : 'NA'}
+                  </div>
+                </div>
+                <div className="stat-cell">
+                  <div className="stat-label">RMSE</div>
+                  <div className="stat-val">
+                    {tempEst.rmse < 0.01 ? tempEst.rmse.toExponential(2) : tempEst.rmse.toFixed(4)}
+                  </div>
+                </div>
+              </div>
+              <div style={{ fontSize: 11, color: 'var(--ink-muted)' }}>
+                Dated: <strong className="mono">{tempEst.validPointCount}</strong> · Missing:{' '}
+                <strong className="mono">{tempEst.missingDateTips.length}</strong> · Outliers:{' '}
+                <strong className="mono" style={{ color: outlierIds.length > 0 ? '#D55E00' : undefined }}>
+                  {outlierIds.length}
+                </strong>
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+    </section>
+  );
+};

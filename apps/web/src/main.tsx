@@ -1,4 +1,13 @@
-import type { PhyloTree } from '@viralphy/core';
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import './styles/workbench.css';
+import { App } from './App.js';
 
-export const APP_VERSION = '0.1.0';
-export type InitialTreeCheck = PhyloTree | null;
+const rootEl = document.getElementById('root');
+if (rootEl) {
+  createRoot(rootEl).render(
+    <React.StrictMode>
+      <App />
+    </React.StrictMode>
+  );
+}

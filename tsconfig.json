@@ -1,0 +1,10 @@
+{
+  "files": [],
+  "references": [
+    { "path": "packages/core" },
+    { "path": "packages/scene-graph" },
+    { "path": "packages/renderer-canvas" },
+    { "path": "packages/exporter-vector" },
+    { "path": "apps/web" }
+  ]
+}

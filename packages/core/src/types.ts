@@ -1,0 +1,288 @@
+/**
+ * Frozen phylogenetic and viral genomic data contracts for @viralphy/core.
+ * Pure TypeScript + TypedArrays (zero DOM/UI dependencies; WASM-drop-in ready).
+ */
+
+export type TreeSourceFormat = 'newick' | 'nexus' | 'auspice';
+
+export interface NodeAnnotation {
+  /** Posterior probability (0..1) or normalized support */
+  readonly posterior?: number;
+  /** Bootstrap / SH-aLRT support value (0..100 or 0..1 as parsed) */
+  readonly bootstrap?: number;
+  /** BEAST node height (time before most recent tip) */
+  readonly height?: number;
+  /** BEAST median node height */
+  readonly heightMedian?: number;
+  /** BEAST 95% Highest Posterior Density interval for node height [lower, upper] */
+  readonly height95Hpd?: readonly [number, number];
+  /** BEAST 95% HPD interval for branch length [lower, upper] */
+  readonly length95Hpd?: readonly [number, number];
+  /** Molecular clock rate annotated on branch */
+  readonly rate?: number;
+  /** 95% HPD for clock rate */
+  readonly rate95Hpd?: readonly [number, number];
+  /** Numeric decimal calendar date (e.g. from Auspice JSON) */
+  readonly numDate?: number;
+  /** Arbitrary discrete or continuous traits extracted from [&...] or Auspice node_attrs */
+  readonly traits: Readonly<Record<string, string | number | readonly number[]>>;
+}
+
+export interface TreeDiagnostics {
+  readonly zeroLengthBranchCount: number;
+  readonly negativeBranchCount: number;
+  readonly missingLengthCount: number;
+  readonly polytomyCount: number;
+  readonly maxOutDegree: number;
+  readonly warnings: readonly string[];
+}
+
+export interface PhyloTree {
+  readonly nodeCount: number;
+  readonly tipCount: number;
+  readonly rootIndex: number;
+  /** Parent node index per node (-1 for root) */
+  readonly parent: Int32Array;
+  /** First child node index per node (-1 for tips) */
+  readonly firstChild: Int32Array;
+  /** Next sibling node index per node (-1 if last child) */
+  readonly nextSibling: Int32Array;
+  /** Number of direct children per node */
+  readonly childCount: Int32Array;
+  /** Raw branch length per node (NaN if absent; negative values preserved verbatim) */
+  readonly branchLength: Float64Array;
+  /** 1 if tip (leaf), 0 if internal node */
+  readonly isTip: Uint8Array;
+  /** Ordered list of tip node indices */
+  readonly tipIndices: Int32Array;
+  /** Taxon or internal node labels (empty string if unnamed) */
+  readonly names: readonly string[];
+  /** Optional per-node BEAST/Auspice annotations */
+  readonly annotations: readonly (NodeAnnotation | null)[];
+  readonly sourceFormat: TreeSourceFormat;
+  readonly diagnostics: TreeDiagnostics;
+  /** Optional most-recent sampling date (decimal year) for converting BEAST heights to calendar dates */
+  readonly maxTipDate?: number;
+}
+
+export type MetadataColumnKind = 'categorical' | 'continuous' | 'date' | 'text';
+
+export interface MetadataColumn {
+  readonly name: string;
+  readonly kind: MetadataColumnKind;
+  readonly uniqueValues?: readonly string[];
+  readonly min?: number;
+  readonly max?: number;
+  readonly missingCount: number;
+}
+
+export interface FuzzyTipMismatch {
+  readonly treeTip: string;
+  readonly candidateMetadataId: string;
+  readonly editDistance: number;
+}
+
+export interface MetadataMatchReport {
+  readonly totalTreeTips: number;
+  readonly totalMetadataRows: number;
+  readonly matchedCount: number;
+  readonly unmatchedTreeTips: readonly string[];
+  readonly unmatchedMetadataRows: readonly string[];
+  readonly fuzzySuggestions: readonly FuzzyTipMismatch[];
+}
+
+export interface MetadataTable {
+  readonly idColumn: string;
+  readonly columns: readonly MetadataColumn[];
+  readonly rowsByTipName: Readonly<Record<string, Readonly<Record<string, string | number | null>>>>;
+  readonly rawRowCount: number;
+  readonly matchReport: MetadataMatchReport;
+}
+
+export interface AlignmentData {
+  readonly sequenceCount: number;
+  readonly length: number;
+  readonly names: readonly string[];
+  readonly nameToIndex: Readonly<Record<string, number>>;
+  /** Row-major ASCII uppercase sequence bytes (sequenceCount * length) */
+  readonly sequences: Uint8Array;
+  /** Reference sequence index (default 0) */
+  readonly referenceIndex: number;
+  /** Per-site majority consensus nucleotide (ASCII uppercase, length = alignment length) */
+  readonly consensus: Uint8Array;
+  /** 0-based genome positions with >= 2 unambiguous nucleotide states across sequences */
+  readonly variableSites: Int32Array;
+}
+
+export interface GenomeFeature {
+  readonly id: string;
+  readonly name: string;
+  readonly type: string;
+  readonly seqId: string;
+  /** 1-based inclusive start coordinate */
+  readonly start: number;
+  /** 1-based inclusive end coordinate */
+  readonly end: number;
+  readonly strand: '+' | '-' | '.';
+  readonly phase: 0 | 1 | 2;
+  readonly product?: string;
+  readonly attributes: Readonly<Record<string, string>>;
+}
+
+export interface RecombinationInterval {
+  readonly id: string;
+  /** 1-based inclusive genome start */
+  readonly start: number;
+  /** 1-based inclusive genome end */
+  readonly end: number;
+  readonly majorParent?: string;
+  readonly minorParent?: string;
+  readonly recombinant?: string;
+  readonly affectedTips?: readonly string[];
+  readonly pValue?: number;
+  readonly method?: string;
+  readonly label?: string;
+}
+
+export interface TempEstPoint {
+  readonly nodeIndex: number;
+  readonly tipName: string;
+  /** Decimal calendar year */
+  readonly date: number;
+  /** Path distance from root to tip */
+  readonly rootToTipDistance: number;
+  readonly predictedDistance: number;
+  readonly residual: number;
+  readonly residualZ: number;
+  readonly isOutlier: boolean;
+}
+
+export interface TempEstResult {
+  readonly points: readonly TempEstPoint[];
+  readonly missingDateTips: readonly string[];
+  /** Evolutionary rate (substitutions per site per year) */
+  readonly slope: number;
+  readonly intercept: number;
+  /** Coefficient of determination R^2 */
+  readonly rSquared: number;
+  /** Signed Pearson correlation r */
+  readonly correlationR: number;
+  /** Estimated time to most recent common ancestor (x-intercept = -intercept / slope) */
+  readonly tmrca: number;
+  /** Root mean square residual */
+  readonly rmse: number;
+  readonly meanDate: number;
+  readonly meanDistance: number;
+  readonly validPointCount: number;
+}
+
+export type RootOptimizationObjective = 'max-r2' | 'min-rmse';
+
+export interface RootOptimizationResult {
+  readonly objective: RootOptimizationObjective;
+  readonly bestEdgeChildIndex: number;
+  readonly bestEdgeFraction: number;
+  readonly tree: PhyloTree;
+  readonly regression: TempEstResult;
+  readonly evaluatedBranches: number;
+}
+
+export interface BranchMutation {
+  /** 1-based nucleotide site coordinate */
+  readonly site: number;
+  readonly fromNt: string;
+  readonly toNt: string;
+  /** Canonical HGVS-like notation e.g. C14408T */
+  readonly ntLabel: string;
+  /** Affected gene/ORF name if site falls inside a CDS */
+  readonly gene?: string;
+  /** 1-based codon index inside the CDS */
+  readonly codonPosition?: number;
+  readonly fromAa?: string;
+  readonly toAa?: string;
+  /** Amino acid notation e.g. ORF1b:P314L */
+  readonly aaLabel?: string;
+  readonly isSynonymous?: boolean;
+  /** True if same mutation or site recurs independently elsewhere in the tree */
+  readonly isHomoplasy: boolean;
+  /** Number of independent branches with this exact derived mutation */
+  readonly occurrenceCount: number;
+  /** Site consistency index (minSteps / totalSteps) */
+  readonly consistencyIndex: number;
+}
+
+export interface SiteParsimonyStats {
+  readonly site: number;
+  readonly minSteps: number;
+  readonly totalSteps: number;
+  readonly consistencyIndex: number;
+}
+
+export interface ParsimonyResult {
+  /** Mutations mapped onto each branch keyed by child node index */
+  readonly branchMutations: Readonly<Record<number, readonly BranchMutation[]>>;
+  readonly siteStats: Readonly<Record<number, SiteParsimonyStats>>;
+  readonly totalMutations: number;
+  readonly homoplasicMutationCount: number;
+  readonly mappedTipCount: number;
+  readonly variableSites: Int32Array;
+  readonly rootVariableStates: Uint8Array;
+}
+
+export type TreeLayoutMode = 'rectangular' | 'cladogram' | 'time-scaled' | 'circular';
+export type JournalPresetId = 'single-column' | 'double-column' | 'a4-landscape' | 'custom';
+export type ContinuousPaletteName = 'Blues' | 'YlGnBu' | 'ViridisSoft';
+export type SnpTrackMode = 'nt' | 'aa';
+
+export interface VphyTrackConfig {
+  readonly column: string;
+  readonly visible: boolean;
+  readonly kind: 'categorical' | 'continuous';
+  readonly palette?: ContinuousPaletteName;
+  readonly categoryColors?: Readonly<Record<string, string>>;
+}
+
+export interface VphyViewState {
+  readonly layoutMode: TreeLayoutMode;
+  readonly journalPreset: JournalPresetId;
+  readonly widthMm: number;
+  readonly heightMm: number;
+  readonly ladderize: 'none' | 'up' | 'down';
+  readonly collapsedNodeIds: readonly number[];
+  readonly showTipLabels: boolean;
+  readonly showHpdBars: boolean;
+  readonly showNodeSupports: boolean;
+  readonly showScaleBar: boolean;
+  readonly showLegends: boolean;
+  readonly supportThreshold: number;
+  readonly showSnpTrack: boolean;
+  readonly snpTrackMode: SnpTrackMode;
+  readonly genomeWindow: readonly [number, number] | null;
+  readonly showGenomeMap: boolean;
+  readonly showRecombination: boolean;
+  readonly tracks: readonly VphyTrackConfig[];
+  readonly colorBranchesBy?: string | null;
+  readonly dateColumn?: string | null;
+  readonly searchQuery: string;
+  readonly selectedNodeId: number | null;
+  readonly highlightedTipIds: readonly number[];
+  readonly showTempEstPanel: boolean;
+  readonly showCladeInspector: boolean;
+}
+
+export interface VphyEmbeddedData {
+  readonly treeText: string;
+  readonly treeFormat: TreeSourceFormat;
+  readonly metadataText?: string;
+  readonly fastaText?: string;
+  readonly gff3Text?: string;
+  readonly recombinationText?: string;
+}
+
+export interface VphySession {
+  readonly schemaVersion: '1.0.0';
+  readonly createdAt: string;
+  readonly name: string;
+  readonly viewState: VphyViewState;
+  readonly embeddedData?: VphyEmbeddedData;
+}

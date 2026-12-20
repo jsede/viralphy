@@ -14,7 +14,7 @@ pnpm test
 echo "=== [3/6] Building production bundle (base './', strict connect-src 'none' CSP) ==="
 pnpm build
 
-echo "=== [4/6] Verifying production index.html CSP & relative asset paths ==="
+echo "=== [4/6] Verifying production index.html CSP, _headers & relative asset paths ==="
 grep -q "connect-src 'none'" apps/web/dist/index.html || {
   echo "FAIL: apps/web/dist/index.html missing connect-src 'none' CSP!" >&2
   exit 1
@@ -23,7 +23,11 @@ grep -q 'src="./assets/' apps/web/dist/index.html || {
   echo "FAIL: apps/web/dist/index.html missing relative ./assets/ script path!" >&2
   exit 1
 }
-echo "CSP and relative ./ asset paths verified."
+test -f apps/web/dist/_headers && grep -q "connect-src 'none'" apps/web/dist/_headers || {
+  echo "FAIL: apps/web/dist/_headers missing or lacking connect-src 'none' CSP!" >&2
+  exit 1
+}
+echo "CSP, _headers, and relative ./ asset paths verified."
 
 echo "=== [5/6] Serving production dist/ locally and running Playwright E2E + Zero-Egress + Perf + Geometry Gates ==="
 rm -rf qa/reports/tmp/e2e

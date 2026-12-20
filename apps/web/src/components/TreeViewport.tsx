@@ -61,6 +61,7 @@ export const TreeViewport: React.FC = () => {
   const tree = useWorkbenchStore((s) => s.tree);
   const parsimony = useWorkbenchStore((s) => s.parsimony);
   const clickMode = useWorkbenchStore((s) => s.clickMode);
+  const tipLabelMode = useWorkbenchStore((s) => s.viewState.tipLabelMode ?? 'auto');
   const toast = useWorkbenchStore((s) => s.toast);
   const cameraResetNonce = useWorkbenchStore((s) => s.cameraResetNonce);
   const selectNode = useWorkbenchStore((s) => s.selectNode);
@@ -70,6 +71,8 @@ export const TreeViewport: React.FC = () => {
 
   const sceneRef = useRef(scene);
   sceneRef.current = scene;
+  const tipLabelModeRef = useRef(tipLabelMode);
+  tipLabelModeRef.current = tipLabelMode;
 
   const paintNow = useCallback(() => {
     const canvas = canvasRef.current;
@@ -91,6 +94,7 @@ export const TreeViewport: React.FC = () => {
       dpr,
       showPageFrame: true,
       useBackingCache: isLarge && interactingRef.current,
+      enableZoomRevealLabels: tipLabelModeRef.current === 'auto',
       hoveredNodeIndex: hoveredNodeRef.current,
       brushRectPt: brushRectRef.current,
     });
@@ -436,7 +440,13 @@ export const TreeViewport: React.FC = () => {
             {scene.widthMm.toFixed(0)} × {scene.heightMm.toFixed(0)} mm ({scene.widthPt.toFixed(1)} × {scene.heightPt.toFixed(1)} pt)
           </span>
           <span>
-            {scene.stats.visibleTipLabels}/{scene.stats.renderedTips} labels
+            {scene.resolvedTipLabelMode === 'clade-brackets'
+              ? `${scene.visibleCladeBracketTexts.length} brackets`
+              : scene.resolvedTipLabelMode === 'focal'
+                ? `${scene.stats.visibleTipLabels} focal callouts`
+                : scene.resolvedTipLabelMode === 'off'
+                  ? 'labels off'
+                  : `${scene.stats.visibleTipLabels}/${scene.stats.renderedTips} labels`}
           </span>
           <span>Shift+Drag to brush</span>
         </div>

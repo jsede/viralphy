@@ -38,6 +38,11 @@ export interface CanvasRenderOptions {
    * for sub-2ms 60fps pan/zoom on 5,000+ tip / 30,000+ track-cell figures.
    */
   readonly useBackingCache?: boolean;
+  /**
+   * Interactive viewport only: dynamically fade in local tip labels when zoomed in
+   * far enough that on-screen row spacing >= 7 px (never alters fixed-page exports).
+   */
+  readonly enableZoomRevealLabels?: boolean;
 }
 
 interface BackingCacheEntry {
@@ -423,6 +428,64 @@ export function renderSceneToCanvas(
     }
   } else {
     renderSceneDirectVector(ctx, scene, viewportWidthPx, viewportHeightPx, camera, dpr, showPageFrame);
+  }
+
+  // Interactive Canvas zoom-reveal: fade in local tip labels when zoomed so row spacing >= 7 px
+  if (
+    options.enableZoomRevealLabels &&
+    scene.layoutMode !== 'circular' &&
+    scene.resolvedTipLabelMode !== 'all' &&
+    scene.tipRows.length > 0
+  ) {
+    const rows = scene.tipRows;
+    const rowSpacingPx = rows[0]!.rowHeight * camera.scale;
+    if (rowSpacingPx >= 7) {
+      const fadeAlpha = Math.min(1, 0.28 + ((rowSpacingPx - 7) / 4) * 0.72);
+      const viewMinY = -camera.offsetY / camera.scale - 6;
+      const viewMaxY = (viewportHeightPx - camera.offsetY) / camera.scale + 6;
+      const pageMinX = camera.offsetX;
+      const pageMaxX = camera.offsetX + scene.widthPt * camera.scale;
+      const pageMinY = camera.offsetY;
+      const pageMaxY = camera.offsetY + scene.heightPt * camera.scale;
+
+      // Binary search sorted tipRows for visible vertical frustum (O(log N + K))
+      let lo = 0;
+      let hi = rows.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (rows[mid]!.y < viewMinY) lo = mid + 1;
+        else hi = mid;
+      }
+
+      const fontPx = Math.max(7, Math.min(11, rowSpacingPx * 0.72));
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.beginPath();
+      ctx.rect(pageMinX, pageMinY, pageMaxX - pageMinX, pageMaxY - pageMinY);
+      ctx.clip();
+      ctx.globalAlpha = fadeAlpha;
+      ctx.font = `400 ${fontPx.toFixed(1)}px "Liberation Sans", Arial, sans-serif`;
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+
+      let drawn = 0;
+      for (let i = lo; i < rows.length && drawn < 160; i++) {
+        const row = rows[i]!;
+        if (row.y > viewMaxY) break;
+        if (row.labelVisible) continue;
+        const sx = row.x * camera.scale + camera.offsetX + 5;
+        const sy = row.y * camera.scale + camera.offsetY;
+        if (sx > viewportWidthPx || sx + 260 < 0) continue;
+        const label = row.tipName;
+        const tw = ctx.measureText(label).width;
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.86)';
+        ctx.fillRect(sx - 2, sy - fontPx * 0.62, tw + 4, fontPx * 1.24);
+        ctx.fillStyle = '#1E293B';
+        ctx.fillText(label, sx, sy);
+        drawn++;
+      }
+      ctx.restore();
+    }
   }
 
   // Draw lightweight interactive overlays (hover halo & brush rectangle) on top

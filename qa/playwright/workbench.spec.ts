@@ -50,6 +50,25 @@ function obbsOverlapStrict(
   return true;
 }
 
+function isObbInsideRect(
+  obb: readonly [Point2D, Point2D, Point2D, Point2D],
+  rect: BBox,
+  tolerance = 0
+): boolean {
+  for (let i = 0; i < 4; i++) {
+    const pt = obb[i]!;
+    if (
+      pt[0] < rect.minX - tolerance ||
+      pt[0] > rect.maxX + tolerance ||
+      pt[1] < rect.minY - tolerance ||
+      pt[1] > rect.maxY + tolerance
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function assertGeometryInvariants(
   snap: DebugSceneSnapshot,
   label: string,
@@ -64,6 +83,7 @@ function assertGeometryInvariants(
   legendOverlaps: number;
 } {
   const { content } = snap.regions;
+  const pageRect: BBox = { minX: 0, minY: 0, maxX: snap.widthPt, maxY: snap.heightPt };
   let tipLabelOverlaps = 0;
   let trackHeaderOverlaps = 0;
   let clippedTrackHeaders = 0;
@@ -72,15 +92,11 @@ function assertGeometryInvariants(
   let maxTrackYErrorPt = 0;
   let legendOverlaps = 0;
 
-  // 1. Zero overlapping visible tip labels (exact OBB SAT) & zero clipped labels outside margins
+  // 1. Zero overlapping visible tip/bracket/callout labels (exact OBB SAT)
+  //    & ALL 4 rotated OBB corners strictly inside [0, widthPt] × [0, heightPt] + content margins
   for (let i = 0; i < snap.tipLabelBoxes.length; i++) {
     const a = snap.tipLabelBoxes[i]!;
-    if (
-      a.bbox.minX < content.minX - 0.5 ||
-      a.bbox.maxX > content.maxX + 0.5 ||
-      a.bbox.minY < content.minY - 0.5 ||
-      a.bbox.maxY > content.maxY + 0.5
-    ) {
+    if (!isObbInsideRect(a.obb, pageRect, 0) || !isObbInsideRect(a.obb, content, 0.5)) {
       clippedLabels++;
     }
     for (let j = i + 1; j < snap.tipLabelBoxes.length; j++) {
@@ -91,20 +107,20 @@ function assertGeometryInvariants(
     }
   }
 
-  // 1b. Zero overlapping or clipped track headers, and 100% of enabled track headers present
+  // 1b. Zero overlapping or clipped track headers (4-corner rotated OBB check), and 100% of enabled track headers present
   for (let i = 0; i < snap.trackHeaderBoxes.length; i++) {
     const a = snap.trackHeaderBoxes[i]!;
-    if (
-      a.bbox.minX < content.minX - 0.5 ||
-      a.bbox.maxX > content.maxX + 0.5 ||
-      a.bbox.minY < content.minY - 0.5 ||
-      a.bbox.maxY > content.maxY + 0.5
-    ) {
+    if (!isObbInsideRect(a.obb, pageRect, 0) || !isObbInsideRect(a.obb, content, 0.5)) {
       clippedTrackHeaders++;
     }
     for (let j = i + 1; j < snap.trackHeaderBoxes.length; j++) {
       const b = snap.trackHeaderBoxes[j]!;
       if (obbsOverlapStrict(a.obb, b.obb)) {
+        trackHeaderOverlaps++;
+      }
+    }
+    for (const lbl of snap.tipLabelBoxes) {
+      if (obbsOverlapStrict(a.obb, lbl.obb)) {
         trackHeaderOverlaps++;
       }
     }
@@ -162,8 +178,8 @@ function assertGeometryInvariants(
 
   expect(tipLabelOverlaps, `${label}: overlapping visible tip labels`).toBe(0);
   expect(trackHeaderOverlaps, `${label}: overlapping track headers`).toBe(0);
-  expect(clippedTrackHeaders, `${label}: clipped track headers outside margins`).toBe(0);
-  expect(clippedLabels, `${label}: clipped tip labels outside margins`).toBe(0);
+  expect(clippedTrackHeaders, `${label}: clipped rotated track headers outside [0, widthPt] × [0, heightPt] or margins`).toBe(0);
+  expect(clippedLabels, `${label}: clipped rotated tip/callout/bracket labels outside [0, widthPt] × [0, heightPt] or margins`).toBe(0);
   expect(clippedHpds, `${label}: clipped HPD bars outside margins`).toBe(0);
   expect(maxTrackYErrorPt, `${label}: track row y-alignment error > 0.01 pt`).toBeLessThanOrEqual(0.01);
   expect(legendOverlaps, `${label}: legend overlaps tree/tracks`).toBe(0);
@@ -205,7 +221,14 @@ async function waitForTipCount(page: Page, expectedTips: number): Promise<void> 
 
 async function waitForSceneSpec(
   page: Page,
-  expected: { preset?: string; layout?: string; minVisibleLabels?: number; minHeightMm?: number }
+  expected: {
+    preset?: string;
+    layout?: string;
+    resolvedTipLabelMode?: string;
+    minVisibleLabels?: number;
+    exactVisibleLabels?: number;
+    minHeightMm?: number;
+  }
 ): Promise<void> {
   await page.waitForFunction(
     (exp) => {
@@ -213,7 +236,13 @@ async function waitForSceneSpec(
       if (!sc || document.querySelector('.busy-bar') !== null) return false;
       if (exp.preset && sc.journalPreset !== exp.preset) return false;
       if (exp.layout && sc.layoutMode !== exp.layout) return false;
+      if (exp.resolvedTipLabelMode && sc.resolvedTipLabelMode !== exp.resolvedTipLabelMode) {
+        return false;
+      }
       if (exp.minVisibleLabels !== undefined && sc.visibleTipLabelTexts.length < exp.minVisibleLabels) {
+        return false;
+      }
+      if (exp.exactVisibleLabels !== undefined && sc.visibleTipLabelTexts.length !== exp.exactVisibleLabels) {
         return false;
       }
       if (exp.minHeightMm !== undefined && sc.heightMm < exp.minHeightMm) {
@@ -245,7 +274,11 @@ async function captureAndExportPdf(
   widthMm: number;
   heightMm: number;
   layoutMode: string;
+  resolvedTipLabelMode: string;
+  effectiveBranchStrokePt: number;
+  treeWidthPt: number;
   visibleTipLabels: number;
+  visibleCladeBrackets: number;
   visibleAxisLabels: number;
   visibleTrackHeaders: number;
   visibleLegendTexts: number;
@@ -287,13 +320,14 @@ async function captureAndExportPdf(
     expect(existsSync(svgDest)).toBe(true);
   }
 
-  // Hardened v0.2 pdftotext expectation: tips + axes + ALL enabled track headers + ALL visible legend strings
+  // Hardened v0.2/v0.3 pdftotext expectation: tips/brackets/callouts + axes + ALL enabled track headers + ALL visible legend strings
   const expectedTexts = [
     ...snap.visibleTipLabelTexts,
     ...snap.visibleAxisTexts,
     ...snap.visibleTrackHeaderTexts,
     ...snap.visibleLegendTexts,
   ];
+  const treeWidthPt = Number((snap.regions.tree.maxX - snap.regions.tree.minX).toFixed(2));
   const expectedMeta = {
     slug,
     expectedTexts,
@@ -304,6 +338,9 @@ async function captureAndExportPdf(
     heightMm: snap.heightMm,
     layoutMode: snap.layoutMode,
     journalPreset: snap.journalPreset,
+    resolvedTipLabelMode: snap.resolvedTipLabelMode,
+    effectiveBranchStrokePt: snap.effectiveBranchStrokePt,
+    treeWidthPt,
   };
   writeFileSync(resolve(OUT_DIR, `${slug}.expected.json`), JSON.stringify(expectedMeta, null, 2), 'utf-8');
 
@@ -313,14 +350,18 @@ async function captureAndExportPdf(
     widthMm: snap.widthMm,
     heightMm: snap.heightMm,
     layoutMode: snap.layoutMode,
+    resolvedTipLabelMode: snap.resolvedTipLabelMode,
+    effectiveBranchStrokePt: snap.effectiveBranchStrokePt,
+    treeWidthPt,
     visibleTipLabels: snap.visibleTipLabelTexts.length,
+    visibleCladeBrackets: snap.visibleCladeBracketTexts.length,
     visibleAxisLabels: snap.visibleAxisTexts.length,
     visibleTrackHeaders: snap.visibleTrackHeaderTexts.length,
     visibleLegendTexts: snap.visibleLegendTexts.length,
   };
 }
 
-test.describe('viralphy Milestone 4 & v0.2 Autonomous E2E, Zero-Egress, Perf & Vector QA', () => {
+test.describe('viralphy Milestone 4 & v0.3 Autonomous E2E, Zero-Egress, Perf & Vector QA', () => {
   test('enforces zero network egress, verifies 3 demos + 4 torture fixtures, autofit, perf budget, geometry & real PDF/SVG export', async ({
     page,
   }) => {
@@ -575,12 +616,49 @@ test.describe('viralphy Milestone 4 & v0.2 Autonomous E2E, Zero-Egress, Perf & V
 
     expect(frameStats.medianMs).toBeLessThan(16.7);
 
-    // Export 5,000-tip PDF at 174 mm preset
+    // Export 5,000-tip PDF at 174 mm preset in Auto mode (resolves to Clade Brackets on `lineage` + hairline stroke)
     await page.selectOption('[data-testid="journal-preset-select"]', 'double-column');
-    await waitForSceneSpec(page, { preset: 'double-column' });
+    await waitForSceneSpec(page, { preset: 'double-column', resolvedTipLabelMode: 'clade-brackets' });
+    const outbreakAutoSnap = await getDebugScene(page);
+    expect(outbreakAutoSnap.resolvedTipLabelMode).toBe('clade-brackets');
+    expect(outbreakAutoSnap.effectiveBranchStrokePt).toBeGreaterThanOrEqual(0.14);
+    expect(outbreakAutoSnap.effectiveBranchStrokePt).toBeLessThanOrEqual(0.18);
+    expect(outbreakAutoSnap.regions.tree.maxX - outbreakAutoSnap.regions.tree.minX).toBeGreaterThan(250);
+    for (const lin of ['BA.2.86', 'JN.1.1', 'KP.2.3', 'KP.3.1.1', 'XEC.2']) {
+      expect(
+        outbreakAutoSnap.visibleCladeBracketTexts.some((t) => t.startsWith(`${lin} (n=`)),
+        `outbreak_5000_174mm: missing clade bracket "${lin}"`
+      ).toBe(true);
+    }
     exportRecords.push(
       await captureAndExportPdf(page, 'outbreak_5000_174mm', { requiredTrackHeaders: outbreakHeaders })
     );
+
+    // Switch to Focal Callouts mode with 8 specific tips (including tightly clustered S00001..S00003)
+    const focalRegexStr = 'S0000[1-3]|S0120[01]|S02500|S03800|S04999';
+    await page.selectOption('[data-testid="tip-label-mode-select"]', 'focal');
+    await page.fill('[data-testid="search-tips-input"]', focalRegexStr);
+    await waitForSceneSpec(page, {
+      preset: 'double-column',
+      resolvedTipLabelMode: 'focal',
+      exactVisibleLabels: 8,
+    });
+    const outbreakFocalSnap = await getDebugScene(page);
+    expect(outbreakFocalSnap.resolvedTipLabelMode).toBe('focal');
+    expect(outbreakFocalSnap.visibleTipLabelTexts).toHaveLength(8);
+    for (const lbl of outbreakFocalSnap.visibleTipLabelTexts) {
+      expect(lbl).not.toContain('…');
+      expect(lbl).toMatch(new RegExp(focalRegexStr));
+    }
+    await page.screenshot({ path: resolve(OUT_DIR, 'ui_outbreak_5000_focal.png') });
+    exportRecords.push(
+      await captureAndExportPdf(page, 'outbreak_5000_focal_174mm', { requiredTrackHeaders: outbreakHeaders })
+    );
+
+    // Clear search and restore Auto tip-label mode before loading Fixture 3
+    await page.fill('[data-testid="search-tips-input"]', '');
+    await page.selectOption('[data-testid="tip-label-mode-select"]', 'auto');
+    await waitForIdle(page);
 
     // -----------------------------------------------------------------------
     // 4. Fixture 3: polytomy_edge.nwk (85 mm rectangular & 174 mm circular)

@@ -9,7 +9,7 @@ import {
   Crosshair,
   AlertTriangle,
 } from 'lucide-react';
-import type { ContinuousPaletteName } from '@viralphy/core';
+import type { ContinuousPaletteName, TipLabelMode } from '@viralphy/core';
 import { getBuiltInDemos } from '../demos/datasets.js';
 import { useWorkbenchStore } from '../store/workbenchStore.js';
 
@@ -37,10 +37,22 @@ export const LeftSidebar: React.FC = () => {
   const runMidpointRoot = useWorkbenchStore((s) => s.runMidpointRoot);
   const runLadderize = useWorkbenchStore((s) => s.runLadderize);
   const expandAllClades = useWorkbenchStore((s) => s.expandAllClades);
+  const clearFocalTips = useWorkbenchStore((s) => s.clearFocalTips);
   const zoomGenomeWindow = useWorkbenchStore((s) => s.zoomGenomeWindow);
 
   const categoricalCols = metadata?.columns.filter((c) => c.kind === 'categorical') ?? [];
   const win = viewState.genomeWindow ?? (alignment ? ([1, alignment.length] as const) : null);
+  const activeLabelMode: TipLabelMode = viewState.tipLabelMode ?? (viewState.showTipLabels ? 'auto' : 'off');
+  const resolvedLabelMode = scene?.resolvedTipLabelMode ?? 'all';
+  const showBracketPicker =
+    categoricalCols.length > 0 &&
+    viewState.layoutMode !== 'circular' &&
+    (activeLabelMode === 'clade-brackets' || resolvedLabelMode === 'clade-brackets');
+  const effectiveStroke = scene?.effectiveBranchStrokePt ?? 0.65;
+  const isAutoStroke = viewState.branchStrokePt === null || viewState.branchStrokePt === undefined;
+  const pinnedFocalCount = viewState.focalTipIds?.length ?? 0;
+  const focalFilterCol = viewState.focalCategoryFilter?.column ?? '';
+  const focalFilterColMeta = categoricalCols.find((c) => c.name === focalFilterCol) ?? null;
 
   return (
     <aside className="sidebar" aria-label="Workbench controls">
@@ -215,14 +227,120 @@ export const LeftSidebar: React.FC = () => {
             onChange={(e) => updateViewState({ autoFitHeight: e.target.checked })}
           />
         </label>
-        <label className="checkbox-row">
-          <span>Tip Labels</span>
-          <input
-            type="checkbox"
-            checked={viewState.showTipLabels}
-            onChange={(e) => updateViewState({ showTipLabels: e.target.checked })}
-          />
-        </label>
+
+        <div className="field-row" style={{ marginTop: 4, marginBottom: 4 }}>
+          <span>Tip Label Mode</span>
+          <select
+            id="tip-label-mode-select"
+            data-testid="tip-label-mode-select"
+            className="select-compact"
+            style={{ maxWidth: 132 }}
+            value={activeLabelMode}
+            onChange={(e) => {
+              const mode = e.target.value as TipLabelMode;
+              updateViewState({ tipLabelMode: mode, showTipLabels: mode !== 'off' });
+            }}
+            disabled={!tree}
+          >
+            <option value="auto">
+              Auto
+              {activeLabelMode === 'auto' && scene
+                ? ` (${resolvedLabelMode === 'clade-brackets' ? 'Brackets' : resolvedLabelMode === 'all' ? 'All' : 'Off'})`
+                : ''}
+            </option>
+            <option value="all">All</option>
+            <option value="focal">Focal Callouts</option>
+            <option value="clade-brackets" disabled={categoricalCols.length === 0 || viewState.layoutMode === 'circular'}>
+              Clade Brackets
+            </option>
+            <option value="off">Off</option>
+          </select>
+        </div>
+
+        {showBracketPicker && (
+          <div className="field-row" style={{ marginTop: 2, marginBottom: 4 }}>
+            <span style={{ color: 'var(--ink-muted)' }}>Bracket Column</span>
+            <select
+              id="bracket-column-select"
+              data-testid="bracket-column-select"
+              className="select-compact"
+              style={{ maxWidth: 132, height: 24, fontSize: 11 }}
+              value={viewState.bracketColumn ?? ''}
+              onChange={(e) => updateViewState({ bracketColumn: e.target.value || null })}
+            >
+              <option value="">Auto (1st track)</option>
+              {categoricalCols.map((c) => (
+                <option key={c.name} value={c.name}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {activeLabelMode === 'focal' && (
+          <div className="diag-box" style={{ marginTop: 4, marginBottom: 6, gap: 5 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span>Focal Callouts (Search / Filter / Pin)</span>
+              {(pinnedFocalCount > 0 || viewState.focalCategoryFilter) && (
+                <button className="btn btn-xs" style={{ padding: '1px 5px', fontSize: 10 }} onClick={clearFocalTips}>
+                  Clear
+                </button>
+              )}
+            </div>
+            {categoricalCols.length > 0 && (
+              <div style={{ display: 'flex', gap: 4 }}>
+                <select
+                  data-testid="focal-filter-column"
+                  className="select-compact"
+                  style={{ flex: 1, height: 22, fontSize: 10.5, padding: '0 4px' }}
+                  value={focalFilterCol}
+                  onChange={(e) => {
+                    const colName = e.target.value;
+                    if (!colName) {
+                      updateViewState({ focalCategoryFilter: null });
+                    } else {
+                      const cMeta = categoricalCols.find((c) => c.name === colName);
+                      const firstVal = cMeta?.uniqueValues?.[0] ?? '';
+                      updateViewState({
+                        focalCategoryFilter: firstVal ? { column: colName, value: firstVal } : null,
+                      });
+                    }
+                  }}
+                >
+                  <option value="">Filter column…</option>
+                  {categoricalCols.map((c) => (
+                    <option key={c.name} value={c.name}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+                {focalFilterColMeta && (
+                  <select
+                    data-testid="focal-filter-value"
+                    className="select-compact"
+                    style={{ flex: 1, height: 22, fontSize: 10.5, padding: '0 4px' }}
+                    value={viewState.focalCategoryFilter?.value ?? ''}
+                    onChange={(e) =>
+                      updateViewState({
+                        focalCategoryFilter: e.target.value
+                          ? { column: focalFilterCol, value: e.target.value }
+                          : null,
+                      })
+                    }
+                  >
+                    {(focalFilterColMeta.uniqueValues ?? []).map((val) => (
+                      <option key={val} value={val}>
+                        {val}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
         <label className="checkbox-row">
           <span>Tip Leader Lines</span>
           <input
@@ -230,10 +348,45 @@ export const LeftSidebar: React.FC = () => {
             data-testid="toggle-leader-lines"
             type="checkbox"
             checked={viewState.showTipLeaderLines ?? true}
-            disabled={viewState.layoutMode === 'circular' || !viewState.showTipLabels}
+            disabled={viewState.layoutMode === 'circular' || resolvedLabelMode !== 'all'}
             onChange={(e) => updateViewState({ showTipLeaderLines: e.target.checked })}
           />
         </label>
+
+        <div style={{ marginTop: 4, marginBottom: 4 }}>
+          <div className="field-row" style={{ marginTop: 0 }}>
+            <span>Branch Width</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+              <span className="mono" style={{ fontSize: 10.5, color: 'var(--ink-muted)' }} data-testid="branch-width-readout">
+                {isAutoStroke ? `Auto (${effectiveStroke.toFixed(2)} pt)` : `${effectiveStroke.toFixed(2)} pt`}
+              </span>
+              {!isAutoStroke && (
+                <button
+                  data-testid="branch-width-auto"
+                  className="btn btn-xs"
+                  style={{ padding: '1px 5px', fontSize: 10 }}
+                  onClick={() => updateViewState({ branchStrokePt: null })}
+                >
+                  Auto
+                </button>
+              )}
+            </div>
+          </div>
+          <input
+            id="branch-width-slider"
+            data-testid="branch-width-slider"
+            type="range"
+            min={0.1}
+            max={1.5}
+            step={0.02}
+            value={Number(effectiveStroke.toFixed(2))}
+            onChange={(e) => updateViewState({ branchStrokePt: Number(e.target.value) })}
+            disabled={!tree}
+            style={{ width: '100%', accentColor: 'var(--accent)', cursor: 'pointer', marginTop: 2 }}
+            aria-label="Branch stroke width in points"
+          />
+        </div>
+
         <label className="checkbox-row">
           <span>95% HPD Intervals</span>
           <input

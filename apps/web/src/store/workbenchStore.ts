@@ -98,6 +98,8 @@ export interface WorkbenchState {
   setHighlightedTips: (tipIds: number[]) => void;
   toggleCollapseNode: (nodeId: number) => void;
   expandAllClades: () => void;
+  togglePinFocalTip: (nodeId: number) => void;
+  clearFocalTips: () => void;
   runMidpointRoot: () => Promise<void>;
   runRerootAtBranch: (childNodeIndex: number, fraction?: number) => Promise<void>;
   runLadderize: (direction: 'up' | 'down') => Promise<void>;
@@ -118,7 +120,12 @@ const DEFAULT_VIEW_STATE: VphyViewState = {
   widthMm: 174,
   heightMm: 125,
   autoFitHeight: false,
+  tipLabelMode: 'auto',
+  bracketColumn: null,
+  focalTipIds: [],
+  focalCategoryFilter: null,
   showTipLeaderLines: true,
+  branchStrokePt: null,
   ladderize: 'none',
   collapsedNodeIds: [],
   showTipLabels: true,
@@ -262,7 +269,12 @@ function recomputeScene(state: {
     widthMm: vs.widthMm,
     heightMm: vs.heightMm,
     autoFitHeight: vs.autoFitHeight ?? false,
+    tipLabelMode: vs.tipLabelMode ?? (vs.showTipLabels ? 'auto' : 'off'),
+    bracketColumn: vs.bracketColumn ?? null,
+    focalTipIds: new Set(vs.focalTipIds ?? []),
+    focalCategoryFilter: vs.focalCategoryFilter ?? null,
     showTipLeaderLines: vs.showTipLeaderLines ?? true,
+    branchStrokePt: vs.branchStrokePt ?? null,
     collapsedNodeIds: new Set(vs.collapsedNodeIds),
     showTipLabels: vs.showTipLabels,
     showHpdBars: vs.showHpdBars,
@@ -859,6 +871,19 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
 
     expandAllClades: () => {
       get().updateViewState({ collapsedNodeIds: [] });
+    },
+
+    togglePinFocalTip: (nodeId) => {
+      const s = get();
+      if (!s.tree || !s.tree.isTip[nodeId]) return;
+      const cur = new Set(s.viewState.focalTipIds ?? []);
+      if (cur.has(nodeId)) cur.delete(nodeId);
+      else cur.add(nodeId);
+      s.updateViewState({ focalTipIds: Array.from(cur) });
+    },
+
+    clearFocalTips: () => {
+      get().updateViewState({ focalTipIds: [], focalCategoryFilter: null });
     },
 
     runMidpointRoot: async () => {

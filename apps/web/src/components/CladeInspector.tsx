@@ -1,5 +1,5 @@
 import React from 'react';
-import { Dna, GitBranch, Minimize2, Maximize2, Crosshair, X, Sparkles } from 'lucide-react';
+import { Dna, GitBranch, Minimize2, Maximize2, Crosshair, X, Sparkles, Pin } from 'lucide-react';
 import { getSubtreeTips } from '@viralphy/core';
 import { useWorkbenchStore } from '../store/workbenchStore.js';
 
@@ -11,6 +11,7 @@ export const CladeInspector: React.FC = () => {
   const viewState = useWorkbenchStore((s) => s.viewState);
   const updateViewState = useWorkbenchStore((s) => s.updateViewState);
   const toggleCollapseNode = useWorkbenchStore((s) => s.toggleCollapseNode);
+  const togglePinFocalTip = useWorkbenchStore((s) => s.togglePinFocalTip);
   const runRerootAtBranch = useWorkbenchStore((s) => s.runRerootAtBranch);
   const setHighlightedTips = useWorkbenchStore((s) => s.setHighlightedTips);
   const zoomGenomeWindow = useWorkbenchStore((s) => s.zoomGenomeWindow);
@@ -20,6 +21,7 @@ export const CladeInspector: React.FC = () => {
   const nodeId = viewState.selectedNodeId;
   const isSelected = nodeId !== null && tree !== null && nodeId >= 0 && nodeId < tree.nodeCount;
   const isTip = isSelected && tree!.isTip[nodeId!] === 1;
+  const isPinnedFocal = isTip && (viewState.focalTipIds?.includes(nodeId!) ?? false);
   const isCollapsed = isSelected && viewState.collapsedNodeIds.includes(nodeId!);
   const subTips = isSelected ? getSubtreeTips(tree!, nodeId!) : [];
   const ann = isSelected ? tree!.annotations[nodeId!] : null;
@@ -103,6 +105,16 @@ export const CladeInspector: React.FC = () => {
                   >
                     {isCollapsed ? <Maximize2 size={11} /> : <Minimize2 size={11} />}
                     {isCollapsed ? 'Expand' : 'Collapse'}
+                  </button>
+                )}
+                {isTip && (
+                  <button
+                    data-testid="btn-pin-focal"
+                    className={`btn btn-xs ${isPinnedFocal ? 'btn-toggle active' : ''}`}
+                    onClick={() => togglePinFocalTip(nodeId!)}
+                    title="Pin this tip for Focal Callouts label mode"
+                  >
+                    <Pin size={11} /> {isPinnedFocal ? 'Pinned Focal' : 'Pin Focal'}
                   </button>
                 )}
                 <button

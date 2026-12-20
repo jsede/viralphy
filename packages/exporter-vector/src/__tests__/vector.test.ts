@@ -17,8 +17,13 @@ import {
 import {
   buildCategoryColorMap,
   buildSceneGraph,
+  computeAutoBranchStrokePt,
+  computeCladeBrackets,
+  computeTextObb,
   extractDebugSceneSnapshot,
+  isObbInsideRect,
   obbsOverlap,
+  resolveCalloutPositions,
   SCENE_LAYER_NAMES,
   type BBox,
   type DebugSceneSnapshot,
@@ -46,23 +51,20 @@ function assertGeometryInvariants(
   expectedTrackHeaders: readonly string[] = []
 ): void {
   const { content } = snap.regions;
+  const pageRect: BBox = { minX: 0, minY: 0, maxX: snap.widthPt, maxY: snap.heightPt };
 
-  // 1. Zero overlapping visible tip labels (exact 2D SAT OBB check handles both horizontal & circular rotated text)
+  // 1. Zero overlapping visible tip/bracket/callout labels (exact 2D SAT OBB check)
+  //    and ALL 4 rotated OBB corners strictly inside [0, widthPt] × [0, heightPt] & content margins
   for (let i = 0; i < snap.tipLabelBoxes.length; i++) {
     const a = snap.tipLabelBoxes[i]!;
-    // Zero clipped labels outside canvas margins
-    expect(a.bbox.minX, `${label}: tip label "${a.text}" clipped left`).toBeGreaterThanOrEqual(
-      content.minX - 0.5
-    );
-    expect(a.bbox.maxX, `${label}: tip label "${a.text}" clipped right`).toBeLessThanOrEqual(
-      content.maxX + 0.5
-    );
-    expect(a.bbox.minY, `${label}: tip label "${a.text}" clipped top`).toBeGreaterThanOrEqual(
-      content.minY - 0.5
-    );
-    expect(a.bbox.maxY, `${label}: tip label "${a.text}" clipped bottom`).toBeLessThanOrEqual(
-      content.maxY + 0.5
-    );
+    expect(
+      isObbInsideRect(a.obb, pageRect, 0),
+      `${label}: tip label "${a.text}" has rotated OBB corner outside [0, ${snap.widthPt}] × [0, ${snap.heightPt}]`
+    ).toBe(true);
+    expect(
+      isObbInsideRect(a.obb, content, 0.5),
+      `${label}: tip label "${a.text}" clipped outside content margins`
+    ).toBe(true);
 
     for (let j = i + 1; j < snap.tipLabelBoxes.length; j++) {
       const b = snap.tipLabelBoxes[j]!;
@@ -73,26 +75,29 @@ function assertGeometryInvariants(
     }
   }
 
-  // 1b. Zero overlapping or clipped track headers, and 100% of enabled headers present
+  // 1b. Zero overlapping or clipped track headers (4-corner rotated OBB check), and 100% of enabled headers present
   for (let i = 0; i < snap.trackHeaderBoxes.length; i++) {
     const a = snap.trackHeaderBoxes[i]!;
-    expect(a.bbox.minX, `${label}: track header "${a.text}" clipped left`).toBeGreaterThanOrEqual(
-      content.minX - 0.5
-    );
-    expect(a.bbox.maxX, `${label}: track header "${a.text}" clipped right`).toBeLessThanOrEqual(
-      content.maxX + 0.5
-    );
-    expect(a.bbox.minY, `${label}: track header "${a.text}" clipped top`).toBeGreaterThanOrEqual(
-      content.minY - 0.5
-    );
-    expect(a.bbox.maxY, `${label}: track header "${a.text}" clipped bottom`).toBeLessThanOrEqual(
-      content.maxY + 0.5
-    );
+    expect(
+      isObbInsideRect(a.obb, pageRect, 0),
+      `${label}: rotated track header "${a.text}" has OBB corner outside [0, ${snap.widthPt}] × [0, ${snap.heightPt}]`
+    ).toBe(true);
+    expect(
+      isObbInsideRect(a.obb, content, 0.5),
+      `${label}: rotated track header "${a.text}" clipped outside content margins`
+    ).toBe(true);
+
     for (let j = i + 1; j < snap.trackHeaderBoxes.length; j++) {
       const b = snap.trackHeaderBoxes[j]!;
       expect(
         obbsOverlap(a.obb, b.obb, -1e-3),
         `${label}: overlapping track headers "${a.text}" and "${b.text}"`
+      ).toBe(false);
+    }
+    for (const lbl of snap.tipLabelBoxes) {
+      expect(
+        obbsOverlap(a.obb, lbl.obb, -1e-3),
+        `${label}: track header "${a.text}" overlaps label "${lbl.text}"`
       ).toBe(false);
     }
     if (snap.regions.genomeMap) {
@@ -198,6 +203,9 @@ function runPdfAudit(
 function assertLayeredSvg(svg: string, name: string): void {
   expect(svg.startsWith('<?xml version="1.0"')).toBe(true);
   expect(svg).toContain('<svg ');
+  expect(svg, `${name}: SVG text must emit full Arial/Helvetica fallback font stack`).toContain(
+    'font-family="Liberation Sans, Arial, Helvetica, sans-serif"'
+  );
   for (const layerName of SCENE_LAYER_NAMES) {
     expect(svg, `${name}: missing SVG layer ${layerName}`).toContain(`id="${layerName}"`);
   }
@@ -232,6 +240,131 @@ describe('Gate 2: SceneGraph geometry invariants, rbush spatial index, PDFKit & 
     const alertMap = buildCategoryColorMap(['no', 'yes'], undefined, 0, 'clock_outlier');
     expect(alertMap['no']).toBe('#F1F5F9');
     expect(alertMap['yes']).toBe('#DC2626');
+  });
+
+  it('computes Clade Brackets for pure contiguous clades and admixed major blocks (>= 2% threshold)', () => {
+    // 1. Pure contiguous blocks
+    const pureValues = [
+      ...Array.from({ length: 10 }, () => 'Clade_A'),
+      ...Array.from({ length: 1200 }, () => 'Clade_B'),
+      ...Array.from({ length: 15 }, () => 'Clade_C'),
+    ];
+    const pureBrackets = computeCladeBrackets(pureValues, 0.02);
+    // Clade_A (10/1225 = 0.8%) and Clade_C (15/1225 = 1.2%) are < 2%; test explicit threshold too
+    expect(pureBrackets).toHaveLength(1);
+    expect(pureBrackets[0]?.displayText).toBe('Clade_B (n=1,200)');
+
+    const pureEqual = [
+      ...Array.from({ length: 30 }, () => 'Alpha'),
+      ...Array.from({ length: 40 }, () => 'Beta'),
+      ...Array.from({ length: 30 }, () => 'Gamma'),
+    ];
+    const eqBrackets = computeCladeBrackets(pureEqual, 0.02);
+    expect(eqBrackets.map((b) => b.displayText)).toEqual([
+      'Alpha (n=30)',
+      'Beta (n=40)',
+      'Gamma (n=30)',
+    ]);
+    expect(eqBrackets[0]).toMatchObject({ startRow: 0, endRow: 29, count: 30 });
+    expect(eqBrackets[1]).toMatchObject({ startRow: 30, endRow: 69, count: 40 });
+    expect(eqBrackets[2]).toMatchObject({ startRow: 70, endRow: 99, count: 30 });
+
+    // 2. Admixed real-world clade blocks (~8% scattered noise inside each 200-tip block + 1% stray)
+    const lineages = ['BA.2.86', 'JN.1.1', 'KP.2.3', 'KP.3.1.1', 'XEC.2'];
+    const admixed: Array<string | null> = [];
+    for (let li = 0; li < lineages.length; li++) {
+      for (let k = 0; k < 200; k++) {
+        if (k % 13 === 7) {
+          admixed.push(lineages[(li + 1) % lineages.length]!);
+        } else if (k === 199 && li === 0) {
+          admixed.push('Stray_Minor');
+        } else {
+          admixed.push(lineages[li]!);
+        }
+      }
+    }
+    const admixedBrackets = computeCladeBrackets(admixed, 0.02);
+    expect(admixedBrackets.map((b) => b.label)).toEqual(lineages);
+    for (const brk of admixedBrackets) {
+      expect(brk.count).toBeGreaterThanOrEqual(170);
+      expect(brk.displayText).toBe(`${brk.label} (n=${brk.count})`);
+    }
+  });
+
+  it('repulses tightly clustered Focal Callout anchors deterministically without overlap or margin escape', () => {
+    const anchors = [20.1, 20.15, 20.2, 20.25, 20.3, 150.0, 150.05, 299.8, 299.9];
+    const minSpacing = 7.5;
+    const minY = 20;
+    const maxY = 300;
+    const resolved = resolveCalloutPositions(anchors, minSpacing, minY, maxY);
+
+    expect(resolved).toHaveLength(anchors.length);
+    for (let i = 0; i < resolved.length; i++) {
+      expect(resolved[i]!).toBeGreaterThanOrEqual(minY - 1e-6);
+      expect(resolved[i]!).toBeLessThanOrEqual(maxY + 1e-6);
+      if (i > 0) {
+        expect(resolved[i]! - resolved[i - 1]!).toBeGreaterThanOrEqual(minSpacing - 1e-6);
+      }
+    }
+  });
+
+  it('scales auto branch stroke smoothly for dense trees while preserving <= 200 tip & autoFitHeight defaults', () => {
+    expect(computeAutoBranchStrokePt(0.65, 80, false)).toBe(0.65);
+    expect(computeAutoBranchStrokePt(0.65, 200, false)).toBe(0.65);
+    expect(computeAutoBranchStrokePt(0.65, 5000, true)).toBe(0.65);
+
+    const stroke5k = computeAutoBranchStrokePt(0.65, 5000, false);
+    expect(stroke5k).toBeGreaterThanOrEqual(0.14);
+    expect(stroke5k).toBeLessThanOrEqual(0.18);
+    expect(computeAutoBranchStrokePt(0.65, 1000, false)).toBeGreaterThan(stroke5k);
+    expect(computeAutoBranchStrokePt(0.65, 1000, false)).toBeLessThan(0.65);
+  });
+
+  it('detects rotated 4-corner OBB clipping outside page bounds and reserves safe top margin for long rotated headers', () => {
+    const pageRect: BBox = { minX: 0, minY: 0, maxX: 493, maxY: 354 };
+    // A -58° rotated header placed at y = 3 pt must flag top-corner clipping (y < 0)
+    const clippedObb = computeTextObb({
+      x: 350,
+      y: 3,
+      xStart: 350,
+      measuredWidth: 42,
+      ascent: 5,
+      descent: 1.4,
+      rotationDeg: -58,
+    });
+    expect(isObbInsideRect(clippedObb, pageRect, 0)).toBe(false);
+
+    // An actual scene with long rotated metadata headers must pass 4-corner page clipping across presets & autoFitHeight
+    const tree = parseNewick('(A:0.1,B:0.2,(C:0.15,D:0.12):0.08);');
+    const meta = parseMetadataTable(
+      `taxon\tsampling_location\tcoverage_percent\tvery_long_epidemiological_header_id\nA\tX\t98.2\tHigh\nB\tY\t94.4\tLow\nC\tX\t99.1\tHigh\nD\tZ\t88.5\tMed\n`,
+      tree
+    );
+    for (const cfg of [
+      { preset: 'single-column' as const, autoFitHeight: false },
+      { preset: 'double-column' as const, autoFitHeight: false },
+      { preset: 'double-column' as const, autoFitHeight: true },
+      { preset: 'a4-landscape' as const, autoFitHeight: false },
+    ]) {
+      const scene = buildSceneGraph({
+        tree,
+        metadata: meta,
+        journalPreset: cfg.preset,
+        autoFitHeight: cfg.autoFitHeight,
+        layoutMode: 'rectangular',
+        tracks: [
+          { column: 'sampling_location', visible: true, kind: 'categorical' },
+          { column: 'coverage_percent', visible: true, kind: 'continuous', palette: 'Blues' },
+          { column: 'very_long_epidemiological_header_id', visible: true, kind: 'categorical' },
+        ],
+      });
+      const snap = extractDebugSceneSnapshot(scene);
+      expect(snap.trackHeaderBoxes).toHaveLength(3);
+      assertGeometryInvariants(snap, `long_headers_${cfg.preset}_${cfg.autoFitHeight ? 'autofit' : 'fixed'}`, [
+        'sampling_location',
+        'coverage_percent',
+      ]);
+    }
   });
 
   it('exports beast_mcc_80 (85 mm, 174 mm, and 174 mm autoFitHeight 80/80 tips) passing all audits', async () => {
@@ -312,7 +445,7 @@ describe('Gate 2: SceneGraph geometry invariants, rbush spatial index, PDFKit & 
     }
   });
 
-  it('exports outbreak_5000 (5,000 tips + all 6 uncullable metadata track headers) under 174 mm preset', async () => {
+  it('exports outbreak_5000 in Auto (Clade Brackets), Focal Callouts, and Off modes with density-aware branch stroke', async () => {
     const tree = parseNewick(readFixture('outbreak_5000.nwk'));
     const meta = parseMetadataTable(readFixture('outbreak_5000.tsv'), tree);
     const tracks: VphyTrackConfig[] = [
@@ -324,14 +457,16 @@ describe('Gate 2: SceneGraph geometry invariants, rbush spatial index, PDFKit & 
       { column: 'coverage_pct', visible: true, kind: 'continuous', palette: 'ViridisSoft' },
     ];
     const expectedHeaders = ['lineage', 'region', 'host_setting', 'ct_value', 'divergence', 'coverage_pct'];
+    const expectedLineages = ['BA.2.86', 'JN.1.1', 'KP.2.3', 'KP.3.1.1', 'XEC.2'];
 
+    // 1. Default Auto mode -> resolves to Clade Brackets on `lineage` + hairline ~0.16 pt branches
     const t0 = performance.now();
     const scene = buildSceneGraph({
       tree,
       metadata: meta,
       layoutMode: 'rectangular',
       journalPreset: 'double-column',
-      showTipLabels: true,
+      tipLabelMode: 'auto',
       showLegends: true,
       tracks,
     });
@@ -341,7 +476,30 @@ describe('Gate 2: SceneGraph geometry invariants, rbush spatial index, PDFKit & 
     const snap = extractDebugSceneSnapshot(scene);
     expect(snap.tipRows.length).toBe(5000);
     expect(snap.trackRows.length).toBeGreaterThan(500);
+    expect(snap.resolvedTipLabelMode).toBe('clade-brackets');
+    expect(snap.effectiveBranchStrokePt).toBeGreaterThanOrEqual(0.14);
+    expect(snap.effectiveBranchStrokePt).toBeLessThanOrEqual(0.18);
+    for (const lin of expectedLineages) {
+      expect(
+        snap.visibleCladeBracketTexts.some((t) => t.startsWith(`${lin} (n=`)),
+        `outbreak_5000: missing clade bracket for ${lin}`
+      ).toBe(true);
+    }
     assertGeometryInvariants(snap, 'outbreak_5000', expectedHeaders);
+
+    // Compare against legacy 'all' mode to verify horizontal tree width was genuinely reclaimed
+    const sceneAll = buildSceneGraph({
+      tree,
+      metadata: meta,
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      tipLabelMode: 'all',
+      showLegends: true,
+      tracks,
+    });
+    const treeWidthAuto = snap.regions.tree.maxX - snap.regions.tree.minX;
+    const treeWidthAll = sceneAll.regions.tree.maxX - sceneAll.regions.tree.minX;
+    expect(treeWidthAuto).toBeGreaterThan(treeWidthAll + 40);
 
     const svg = exportSceneToSvg(scene);
     assertLayeredSvg(svg, 'outbreak_5000');
@@ -360,6 +518,67 @@ describe('Gate 2: SceneGraph geometry invariants, rbush spatial index, PDFKit & 
       scene.heightPt,
       expectedHeaders
     );
+
+    // 2. Focal Callouts mode with 8 tips (including 3 consecutively adjacent tips S00001..S00003)
+    const focalRegex = /S0000[1-3]|S0120[01]|S02500|S03800|S04999/;
+    const focalMatched = new Set<number>();
+    for (let i = 0; i < tree.nodeCount; i++) {
+      if (tree.isTip[i] === 1 && focalRegex.test(tree.names[i] ?? '')) {
+        focalMatched.add(i);
+      }
+    }
+    expect(focalMatched.size).toBe(8);
+
+    const focalScene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      tipLabelMode: 'focal',
+      highlightedTipIds: focalMatched,
+      showLegends: true,
+      tracks,
+    });
+    const focalSnap = extractDebugSceneSnapshot(focalScene);
+    expect(focalSnap.resolvedTipLabelMode).toBe('focal');
+    expect(focalSnap.visibleTipLabelTexts).toHaveLength(8);
+    // Every focal tip name must appear 100% verbatim without ellipsis truncation
+    for (const lbl of focalSnap.visibleTipLabelTexts) {
+      expect(lbl).not.toContain('…');
+      expect(lbl).toMatch(focalRegex);
+    }
+    assertGeometryInvariants(focalSnap, 'outbreak_5000_focal', expectedHeaders);
+
+    const focalPdfBytes = await exportSceneToPdf(focalScene, { title: 'outbreak_5000_focal' });
+    runPdfAudit(
+      focalPdfBytes,
+      'outbreak_5000_focal',
+      [
+        ...focalScene.visibleTipLabelTexts,
+        ...focalScene.visibleAxisTexts,
+        ...focalScene.visibleTrackHeaderTexts,
+        ...focalScene.visibleLegendTexts,
+      ],
+      focalScene.widthPt,
+      focalScene.heightPt,
+      expectedHeaders
+    );
+
+    // 3. Off mode gives 100% of raw-label + bracket corridor back to tree & tracks
+    const offScene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      tipLabelMode: 'off',
+      showLegends: true,
+      tracks,
+    });
+    const offSnap = extractDebugSceneSnapshot(offScene);
+    expect(offSnap.resolvedTipLabelMode).toBe('off');
+    expect(offSnap.visibleTipLabelTexts).toHaveLength(0);
+    expect(offSnap.regions.tree.maxX - offSnap.regions.tree.minX).toBeGreaterThan(treeWidthAuto + 40);
+    assertGeometryInvariants(offSnap, 'outbreak_5000_off', expectedHeaders);
   });
 
   it('exports polytomy_edge (rectangular & dense circular) preserving special-char quoted labels', async () => {

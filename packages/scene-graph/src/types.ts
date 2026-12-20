@@ -7,6 +7,7 @@
 import type {
   AlignmentData,
   ContinuousPaletteName,
+  FocalCategoryFilter,
   GenomeFeature,
   JournalPresetId,
   MetadataTable,
@@ -14,6 +15,7 @@ import type {
   PhyloTree,
   RecombinationInterval,
   SnpTrackMode,
+  TipLabelMode,
   TreeLayoutMode,
   VphyTrackConfig,
 } from '@viralphy/core';
@@ -51,6 +53,8 @@ export interface SceneMetadataTag {
     | 'hpd-bar'
     | 'node-support'
     | 'tip-label'
+    | 'clade-bracket'
+    | 'callout-line'
     | 'axis-label'
     | 'axis-line'
     | 'track-cell'
@@ -195,6 +199,16 @@ export interface SceneRegions {
   readonly legend: BBox | null;
 }
 
+export type ResolvedTipLabelMode = Exclude<TipLabelMode, 'auto'>;
+
+export interface CladeBracketSpan {
+  readonly label: string;
+  readonly count: number;
+  readonly startRow: number;
+  readonly endRow: number;
+  readonly displayText: string;
+}
+
 export interface SceneGraph {
   readonly version: '1.0.0';
   readonly widthPt: number;
@@ -209,11 +223,14 @@ export interface SceneGraph {
   };
   readonly layoutMode: TreeLayoutMode;
   readonly journalPreset: JournalPresetId;
+  readonly resolvedTipLabelMode: ResolvedTipLabelMode;
+  readonly effectiveBranchStrokePt: number;
   readonly layers: readonly SceneLayer[];
   readonly tipRows: readonly TipRowCoordinate[];
   readonly trackRows: readonly TrackRowGeometry[];
   readonly regions: SceneRegions;
   readonly visibleTipLabelTexts: readonly string[];
+  readonly visibleCladeBracketTexts: readonly string[];
   readonly visibleAxisTexts: readonly string[];
   readonly visibleTrackHeaderTexts: readonly string[];
   readonly visibleLegendTexts: readonly string[];
@@ -251,7 +268,12 @@ export interface LayoutInput {
   readonly autoFitHeight?: boolean;
   readonly collapsedNodeIds?: ReadonlySet<number>;
   readonly showTipLabels?: boolean;
+  readonly tipLabelMode?: TipLabelMode;
+  readonly bracketColumn?: string | null;
+  readonly focalTipIds?: ReadonlySet<number>;
+  readonly focalCategoryFilter?: FocalCategoryFilter | null;
   readonly showTipLeaderLines?: boolean;
+  readonly branchStrokePt?: number | null;
   readonly showHpdBars?: boolean;
   readonly showNodeSupports?: boolean;
   readonly supportThreshold?: number;
@@ -290,6 +312,8 @@ export interface DebugSceneSnapshot {
   readonly heightMm: number;
   readonly journalPreset: JournalPresetId;
   readonly layoutMode: TreeLayoutMode;
+  readonly resolvedTipLabelMode: ResolvedTipLabelMode;
+  readonly effectiveBranchStrokePt: number;
   readonly regions: SceneRegions;
   readonly tipLabelBoxes: readonly DebugTextBox[];
   readonly trackHeaderBoxes: readonly DebugTextBox[];
@@ -299,6 +323,7 @@ export interface DebugSceneSnapshot {
   readonly tipRows: readonly TipRowCoordinate[];
   readonly trackRows: readonly TrackRowGeometry[];
   readonly visibleTipLabelTexts: readonly string[];
+  readonly visibleCladeBracketTexts: readonly string[];
   readonly visibleAxisTexts: readonly string[];
   readonly visibleTrackHeaderTexts: readonly string[];
   readonly visibleLegendTexts: readonly string[];

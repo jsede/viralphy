@@ -242,6 +242,13 @@ export interface VphyTrackConfig {
   readonly categoryColors?: Readonly<Record<string, string>>;
 }
 
+export type TipLabelMode = 'auto' | 'all' | 'focal' | 'clade-brackets' | 'off';
+
+export interface FocalCategoryFilter {
+  readonly column: string;
+  readonly value: string;
+}
+
 export interface VphyViewState {
   readonly layoutMode: TreeLayoutMode;
   readonly journalPreset: JournalPresetId;
@@ -251,7 +258,12 @@ export interface VphyViewState {
   readonly ladderize: 'none' | 'up' | 'down';
   readonly collapsedNodeIds: readonly number[];
   readonly showTipLabels: boolean;
+  readonly tipLabelMode?: TipLabelMode;
+  readonly bracketColumn?: string | null;
+  readonly focalTipIds?: readonly number[];
+  readonly focalCategoryFilter?: FocalCategoryFilter | null;
   readonly showTipLeaderLines?: boolean;
+  readonly branchStrokePt?: number | null;
   readonly showHpdBars: boolean;
   readonly showNodeSupports: boolean;
   readonly showScaleBar: boolean;

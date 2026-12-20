@@ -94,6 +94,7 @@ def main() -> None:
         "recomb_viral_30kb_a4.pdf",
         "recomb_viral_30kb_a4.svg",
         "outbreak_5000_174mm.pdf",
+        "outbreak_5000_focal_174mm.pdf",
     ]
 
     for pdf_path in pdfs:
@@ -129,6 +130,9 @@ def main() -> None:
                 "heightMm": expected_meta.get("heightMm"),
                 "layoutMode": expected_meta.get("layoutMode"),
                 "journalPreset": expected_meta.get("journalPreset"),
+                "resolvedTipLabelMode": expected_meta.get("resolvedTipLabelMode"),
+                "effectiveBranchStrokePt": expected_meta.get("effectiveBranchStrokePt"),
+                "treeWidthPt": expected_meta.get("treeWidthPt"),
                 "pdfBytes": pdf_path.stat().st_size,
                 "fonts": audit["fonts"],
                 "imageXObjectCount": audit["imageXObjectCount"],

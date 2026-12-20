@@ -1,0 +1,456 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ZoomIn, ZoomOut, Maximize } from 'lucide-react';
+import type { BBox } from '@viralphy/scene-graph';
+import {
+  computeFitCamera,
+  renderSceneToCanvas,
+  SceneSpatialIndex,
+  screenToScenePt,
+  type SpatialHitItem,
+  type ViewportCamera,
+} from '@viralphy/renderer-canvas';
+import { useWorkbenchStore } from '../store/workbenchStore.js';
+
+interface TooltipState {
+  x: number;
+  y: number;
+  lines: string[];
+}
+
+export const TreeViewport: React.FC = () => {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const spatialRef = useRef<SceneSpatialIndex>(new SceneSpatialIndex());
+  const cameraRef = useRef<ViewportCamera>({ scale: 1, offsetX: 20, offsetY: 20 });
+  const sizeRef = useRef<{ w: number; h: number }>({ w: 800, h: 600 });
+  const dragStateRef = useRef<{
+    mode: 'none' | 'pan' | 'brush';
+    startX: number;
+    startY: number;
+    origOffsetX: number;
+    origOffsetY: number;
+    moved: boolean;
+    brushStartPt: { xPt: number; yPt: number } | null;
+  }>({
+    mode: 'none',
+    startX: 0,
+    startY: 0,
+    origOffsetX: 0,
+    origOffsetY: 0,
+    moved: false,
+    brushStartPt: null,
+  });
+  const brushRectRef = useRef<BBox | null>(null);
+  const hoveredNodeRef = useRef<number | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const interactingRef = useRef(false);
+  const manualCameraRef = useRef(false);
+  const settleTimerRef = useRef<number | null>(null);
+
+  const zoomLabelRef = useRef<HTMLSpanElement>(null);
+  const [dragging, setDragging] = useState(false);
+  const [tooltip, setTooltip] = useState<TooltipState | null>(null);
+
+  const updateZoomBadge = useCallback((scale: number) => {
+    if (zoomLabelRef.current) {
+      zoomLabelRef.current.textContent = `${Math.round((scale / (96 / 72)) * 100)}%`;
+    }
+  }, []);
+
+  const scene = useWorkbenchStore((s) => s.scene);
+  const tree = useWorkbenchStore((s) => s.tree);
+  const parsimony = useWorkbenchStore((s) => s.parsimony);
+  const clickMode = useWorkbenchStore((s) => s.clickMode);
+  const tipLabelMode = useWorkbenchStore((s) => s.viewState.tipLabelMode ?? 'auto');
+  const toast = useWorkbenchStore((s) => s.toast);
+  const cameraResetNonce = useWorkbenchStore((s) => s.cameraResetNonce);
+  const selectNode = useWorkbenchStore((s) => s.selectNode);
+  const runRerootAtBranch = useWorkbenchStore((s) => s.runRerootAtBranch);
+  const toggleCollapseNode = useWorkbenchStore((s) => s.toggleCollapseNode);
+  const setHighlightedTips = useWorkbenchStore((s) => s.setHighlightedTips);
+
+  const sceneRef = useRef(scene);
+  sceneRef.current = scene;
+  const tipLabelModeRef = useRef(tipLabelMode);
+  tipLabelModeRef.current = tipLabelMode;
+
+  const paintNow = useCallback(() => {
+    const canvas = canvasRef.current;
+    const sc = sceneRef.current;
+    if (!canvas || !sc) return;
+    const { w, h } = sizeRef.current;
+    const isLarge = sc.stats.primitiveCount > 2000;
+    const dpr = interactingRef.current && isLarge ? 1 : Math.min(2, window.devicePixelRatio || 1);
+    const targetW = Math.max(1, Math.round(w * dpr));
+    const targetH = Math.max(1, Math.round(h * dpr));
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
+    const ctx = canvas.getContext('2d', { alpha: false });
+    if (!ctx) return;
+
+    renderSceneToCanvas(ctx, sc, w, h, cameraRef.current, {
+      dpr,
+      showPageFrame: true,
+      useBackingCache: isLarge && interactingRef.current,
+      enableZoomRevealLabels: tipLabelModeRef.current === 'auto',
+      hoveredNodeIndex: hoveredNodeRef.current,
+      brushRectPt: brushRectRef.current,
+    });
+  }, []);
+
+  const schedulePaint = useCallback(() => {
+    if (rafRef.current !== null) return;
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = null;
+      paintNow();
+    });
+  }, [paintNow]);
+
+  const markInteracting = useCallback(() => {
+    interactingRef.current = true;
+    manualCameraRef.current = true;
+    if (settleTimerRef.current !== null) {
+      window.clearTimeout(settleTimerRef.current);
+    }
+    settleTimerRef.current = window.setTimeout(() => {
+      settleTimerRef.current = null;
+      interactingRef.current = false;
+      schedulePaint();
+    }, 160);
+  }, [schedulePaint]);
+
+  const fitToViewport = useCallback(() => {
+    const sc = sceneRef.current;
+    if (!sc) return;
+    manualCameraRef.current = false;
+    const { w, h } = sizeRef.current;
+    const cam = computeFitCamera(sc, w, h, 24);
+    cameraRef.current = cam;
+    updateZoomBadge(cam.scale);
+    schedulePaint();
+  }, [schedulePaint, updateZoomBadge]);
+
+  // Rebuild rbush spatial index and repaint whenever SceneGraph changes
+  useEffect(() => {
+    if (!scene) return;
+    spatialRef.current.rebuild(scene);
+    schedulePaint();
+  }, [scene, schedulePaint]);
+
+  // Refit camera ONLY when a new tree/preset triggers cameraResetNonce (preserves zoom on metadata hot-reload!)
+  useEffect(() => {
+    if (!scene) return;
+    fitToViewport();
+  }, [cameraResetNonce, fitToViewport, scene !== null]);
+
+  // ResizeObserver for crisp responsive viewport (auto-fits when bottom/side panels toggle unless user zoomed manually)
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const updateSize = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        sizeRef.current = { w: rect.width, h: rect.height };
+        if (sceneRef.current && !manualCameraRef.current) {
+          fitToViewport();
+        } else {
+          schedulePaint();
+        }
+      }
+    };
+    updateSize();
+    const ro = new ResizeObserver(updateSize);
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      if (settleTimerRef.current !== null) window.clearTimeout(settleTimerRef.current);
+    };
+  }, [fitToViewport, schedulePaint]);
+
+  // Native non-passive wheel listener for smooth cursor-anchored zoom
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      markInteracting();
+      const rect = canvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      const cam = cameraRef.current;
+      const factor = e.deltaY < 0 ? 1.14 : 1 / 1.14;
+      const nextScale = Math.max(0.25, Math.min(28, cam.scale * factor));
+      const ratio = nextScale / cam.scale;
+      cameraRef.current = {
+        scale: nextScale,
+        offsetX: mx - (mx - cam.offsetX) * ratio,
+        offsetY: my - (my - cam.offsetY) * ratio,
+      };
+      updateZoomBadge(nextScale);
+      schedulePaint();
+    };
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    return () => canvas.removeEventListener('wheel', onWheel);
+  }, [markInteracting, schedulePaint, updateZoomBadge]);
+
+  const zoomBy = (factor: number) => {
+    markInteracting();
+    const { w, h } = sizeRef.current;
+    const cx = w / 2;
+    const cy = h / 2;
+    const cam = cameraRef.current;
+    const nextScale = Math.max(0.25, Math.min(28, cam.scale * factor));
+    const ratio = nextScale / cam.scale;
+    cameraRef.current = {
+      scale: nextScale,
+      offsetX: cx - (cx - cam.offsetX) * ratio,
+      offsetY: cy - (cy - cam.offsetY) * ratio,
+    };
+    updateZoomBadge(nextScale);
+    schedulePaint();
+  };
+
+  const describeHit = (hit: SpatialHitItem): string[] => {
+    const meta = hit.node.meta;
+    if (!meta) return [];
+    const lines: string[] = [];
+    if (meta.role === 'genome-orf') {
+      lines.push(`ORF: ${String(meta.value ?? meta.featureId ?? '')}`);
+      return lines;
+    }
+    if (meta.role === 'recomb-bar') {
+      lines.push(`Recombination: ${String(meta.value ?? meta.featureId ?? '')}`);
+      return lines;
+    }
+    if (meta.tipName) {
+      lines.push(meta.tipName);
+    } else if (meta.nodeIndex !== undefined && tree) {
+      lines.push(tree.isTip[meta.nodeIndex] ? tree.names[meta.nodeIndex] || `Tip #${meta.nodeIndex}` : `Internal Node #${meta.nodeIndex}`);
+    }
+    if (meta.column) {
+      lines.push(`${meta.column}: ${meta.value ?? 'NA'}`);
+    }
+    if (meta.nodeIndex !== undefined && tree) {
+      const ann = tree.annotations[meta.nodeIndex];
+      if (ann?.posterior !== undefined) lines.push(`Posterior: ${ann.posterior.toFixed(3)}`);
+      else if (ann?.bootstrap !== undefined) lines.push(`Bootstrap: ${ann.bootstrap}`);
+      if (ann?.height95Hpd) {
+        lines.push(`95% HPD height: [${ann.height95Hpd[0].toFixed(3)}, ${ann.height95Hpd[1].toFixed(3)}]`);
+      }
+      const muts = parsimony?.branchMutations[meta.nodeIndex];
+      if (muts && muts.length > 0) {
+        lines.push(`Branch mutations: ${muts.length} (click to inspect)`);
+      }
+    }
+    return lines;
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.button !== 0) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const pt = screenToScenePt(x, y, cameraRef.current);
+
+    if (e.shiftKey) {
+      dragStateRef.current = {
+        mode: 'brush',
+        startX: x,
+        startY: y,
+        origOffsetX: cameraRef.current.offsetX,
+        origOffsetY: cameraRef.current.offsetY,
+        moved: false,
+        brushStartPt: pt,
+      };
+    } else {
+      dragStateRef.current = {
+        mode: 'pan',
+        startX: x,
+        startY: y,
+        origOffsetX: cameraRef.current.offsetX,
+        origOffsetY: cameraRef.current.offsetY,
+        moved: false,
+        brushStartPt: null,
+      };
+    }
+    setDragging(true);
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const ds = dragStateRef.current;
+
+    if (ds.mode === 'pan') {
+      markInteracting();
+      const dx = x - ds.startX;
+      const dy = y - ds.startY;
+      if (Math.abs(dx) > 2 || Math.abs(dy) > 2) ds.moved = true;
+      cameraRef.current = {
+        ...cameraRef.current,
+        offsetX: ds.origOffsetX + dx,
+        offsetY: ds.origOffsetY + dy,
+      };
+      setTooltip(null);
+      schedulePaint();
+      return;
+    }
+
+    if (ds.mode === 'brush' && ds.brushStartPt) {
+      ds.moved = true;
+      const curPt = screenToScenePt(x, y, cameraRef.current);
+      brushRectRef.current = {
+        minX: Math.min(ds.brushStartPt.xPt, curPt.xPt),
+        minY: Math.min(ds.brushStartPt.yPt, curPt.yPt),
+        maxX: Math.max(ds.brushStartPt.xPt, curPt.xPt),
+        maxY: Math.max(ds.brushStartPt.yPt, curPt.yPt),
+      };
+      schedulePaint();
+      return;
+    }
+
+    // Idle hover hit-test via rbush
+    const { xPt, yPt } = screenToScenePt(x, y, cameraRef.current);
+    const tol = Math.max(1.5, 4 / cameraRef.current.scale);
+    const hit = spatialRef.current.hitTestPoint(xPt, yPt, tol);
+    const nextHover = hit?.node.meta?.nodeIndex ?? null;
+    if (nextHover !== hoveredNodeRef.current) {
+      hoveredNodeRef.current = nextHover;
+      schedulePaint();
+    }
+    if (hit) {
+      const lines = describeHit(hit);
+      if (lines.length > 0) {
+        setTooltip({ x: Math.min(rect.width - 220, x + 12), y: Math.max(8, y - 10), lines });
+        return;
+      }
+    }
+    setTooltip(null);
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const ds = dragStateRef.current;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+
+    if (ds.mode === 'brush' && brushRectRef.current) {
+      const hits = spatialRef.current.searchBox(brushRectRef.current);
+      const tipIds = new Set<number>();
+      for (const h of hits) {
+        const nid = h.node.meta?.nodeIndex;
+        if (nid !== undefined && tree?.isTip[nid]) tipIds.add(nid);
+      }
+      setHighlightedTips(Array.from(tipIds));
+      brushRectRef.current = null;
+      schedulePaint();
+    } else if (ds.mode === 'pan' && !ds.moved) {
+      // Crisp click interaction
+      const { xPt, yPt } = screenToScenePt(x, y, cameraRef.current);
+      const tol = Math.max(2, 5 / cameraRef.current.scale);
+      const hit = spatialRef.current.hitTestPoint(xPt, yPt, tol);
+      const nid = hit?.node.meta?.nodeIndex;
+      if (nid !== undefined) {
+        if (clickMode === 'reroot' && tree && nid !== tree.rootIndex) {
+          void runRerootAtBranch(nid, 0.5);
+        } else {
+          selectNode(nid, true);
+        }
+      } else {
+        selectNode(null, false);
+      }
+    }
+
+    dragStateRef.current.mode = 'none';
+    setDragging(false);
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+  };
+
+  const handleDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const { xPt, yPt } = screenToScenePt(e.clientX - rect.left, e.clientY - rect.top, cameraRef.current);
+    const hit = spatialRef.current.hitTestPoint(xPt, yPt, Math.max(2.5, 6 / cameraRef.current.scale));
+    const nid = hit?.node.meta?.nodeIndex;
+    if (nid !== undefined && tree && !tree.isTip[nid]) {
+      toggleCollapseNode(nid);
+    }
+  };
+
+  return (
+    <div ref={containerRef} className="viewport-container">
+      <canvas
+        ref={canvasRef}
+        id="tree-canvas"
+        data-testid="tree-canvas"
+        className={`viewport-canvas ${dragging ? 'dragging' : ''} ${clickMode === 'reroot' ? 'reroot-mode' : ''}`}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerLeave={() => {
+          setTooltip(null);
+          if (hoveredNodeRef.current !== null) {
+            hoveredNodeRef.current = null;
+            schedulePaint();
+          }
+        }}
+        onDoubleClick={handleDoubleClick}
+      />
+
+      {toast && (
+        <div className="toast-banner" role="status" data-testid="toast-banner">
+          {toast}
+        </div>
+      )}
+
+      {tooltip && (
+        <div className="hover-tooltip" style={{ left: tooltip.x, top: tooltip.y }}>
+          {tooltip.lines.map((line, i) => (
+            <div key={i} style={{ fontWeight: i === 0 ? 700 : 400 }}>
+              {line}
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="viewport-controls">
+        <button className="btn btn-xs" onClick={() => zoomBy(1 / 1.25)} aria-label="Zoom out">
+          <ZoomOut size={12} />
+        </button>
+        <span ref={zoomLabelRef} className="mono" style={{ minWidth: 38, textAlign: 'center' }}>
+          100%
+        </span>
+        <button className="btn btn-xs" onClick={() => zoomBy(1.25)} aria-label="Zoom in">
+          <ZoomIn size={12} />
+        </button>
+        <button className="btn btn-xs" onClick={fitToViewport} title="Fit page to viewport">
+          <Maximize size={11} /> Fit
+        </button>
+      </div>
+
+      {scene && (
+        <div className="viewport-meta-pill">
+          <span>
+            {scene.widthMm.toFixed(0)} × {scene.heightMm.toFixed(0)} mm ({scene.widthPt.toFixed(1)} × {scene.heightPt.toFixed(1)} pt)
+          </span>
+          <span>
+            {scene.resolvedTipLabelMode === 'clade-brackets'
+              ? `${scene.visibleCladeBracketTexts.length} brackets`
+              : scene.resolvedTipLabelMode === 'focal'
+                ? `${scene.stats.visibleTipLabels} focal callouts`
+                : scene.resolvedTipLabelMode === 'off'
+                  ? 'labels off'
+                  : `${scene.stats.visibleTipLabels}/${scene.stats.renderedTips} labels`}
+          </span>
+          <span>Shift+Drag to brush</span>
+        </div>
+      )}
+    </div>
+  );
+};

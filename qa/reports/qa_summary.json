@@ -1,0 +1,642 @@
+{
+  "allPassed": true,
+  "ssimThreshold": 0.95,
+  "e2e": {
+    "zeroNetworkEgress": true,
+    "externalRequestCount": 0,
+    "consoleErrorCount": 0,
+    "pageErrorCount": 0,
+    "benchmark5000Tips": {
+      "workerParseMs": 119.6,
+      "layoutMs": 37.4,
+      "panZoomMedianFrameMs": 16.7,
+      "panZoomP95FrameMs": 21.3
+    },
+    "exports": [
+      {
+        "slug": "beast_mcc_80_174mm",
+        "geometry": {
+          "tipLabelOverlaps": 0,
+          "trackHeaderOverlaps": 0,
+          "clippedTrackHeaders": 0,
+          "clippedHpds": 0,
+          "clippedLabels": 0,
+          "maxTrackYErrorPt": 0,
+          "legendOverlaps": 0
+        },
+        "widthMm": 174,
+        "heightMm": 125,
+        "layoutMode": "time-scaled",
+        "resolvedTipLabelMode": "all",
+        "effectiveBranchStrokePt": 0.65,
+        "treeWidthPt": 261.77,
+        "visibleTipLabels": 27,
+        "visibleCladeBrackets": 0,
+        "visibleAxisLabels": 5,
+        "visibleTrackHeaders": 4,
+        "visibleLegendTexts": 23
+      },
+      {
+        "slug": "beast_mcc_80_174mm_autofit",
+        "geometry": {
+          "tipLabelOverlaps": 0,
+          "trackHeaderOverlaps": 0,
+          "clippedTrackHeaders": 0,
+          "clippedHpds": 0,
+          "clippedLabels": 0,
+          "maxTrackYErrorPt": 0,
+          "legendOverlaps": 0
+        },
+        "widthMm": 174,
+        "heightMm": 294.87,
+        "layoutMode": "time-scaled",
+        "resolvedTipLabelMode": "all",
+        "effectiveBranchStrokePt": 0.65,
+        "treeWidthPt": 261.77,
+        "visibleTipLabels": 80,
+        "visibleCladeBrackets": 0,
+        "visibleAxisLabels": 5,
+        "visibleTrackHeaders": 4,
+        "visibleLegendTexts": 23
+      },
+      {
+        "slug": "beast_mcc_80_85mm",
+        "geometry": {
+          "tipLabelOverlaps": 0,
+          "trackHeaderOverlaps": 0,
+          "clippedTrackHeaders": 0,
+          "clippedHpds": 0,
+          "clippedLabels": 0,
+          "maxTrackYErrorPt": 0,
+          "legendOverlaps": 0
+        },
+        "widthMm": 85,
+        "heightMm": 110,
+        "layoutMode": "time-scaled",
+        "resolvedTipLabelMode": "all",
+        "effectiveBranchStrokePt": 0.6,
+        "treeWidthPt": 118.79,
+        "visibleTipLabels": 27,
+        "visibleCladeBrackets": 0,
+        "visibleAxisLabels": 3,
+        "visibleTrackHeaders": 4,
+        "visibleLegendTexts": 23
+      },
+      {
+        "slug": "outbreak_5000_174mm",
+        "geometry": {
+          "tipLabelOverlaps": 0,
+          "trackHeaderOverlaps": 0,
+          "clippedTrackHeaders": 0,
+          "clippedHpds": 0,
+          "clippedLabels": 0,
+          "maxTrackYErrorPt": 5.684341886080802e-14,
+          "legendOverlaps": 0
+        },
+        "widthMm": 174,
+        "heightMm": 125,
+        "layoutMode": "rectangular",
+        "resolvedTipLabelMode": "clade-brackets",
+        "effectiveBranchStrokePt": 0.16,
+        "treeWidthPt": 333.71,
+        "visibleTipLabels": 5,
+        "visibleCladeBrackets": 5,
+        "visibleAxisLabels": 1,
+        "visibleTrackHeaders": 6,
+        "visibleLegendTexts": 28
+      },
+      {
+        "slug": "outbreak_5000_focal_174mm",
+        "geometry": {
+          "tipLabelOverlaps": 0,
+          "trackHeaderOverlaps": 0,
+          "clippedTrackHeaders": 0,
+          "clippedHpds": 0,
+          "clippedLabels": 0,
+          "maxTrackYErrorPt": 5.684341886080802e-14,
+          "legendOverlaps": 0
+        },
+        "widthMm": 174,
+        "heightMm": 125,
+        "layoutMode": "rectangular",
+        "resolvedTipLabelMode": "focal",
+        "effectiveBranchStrokePt": 0.16,
+        "treeWidthPt": 182.53,
+        "visibleTipLabels": 8,
+        "visibleCladeBrackets": 0,
+        "visibleAxisLabels": 1,
+        "visibleTrackHeaders": 6,
+        "visibleLegendTexts": 28
+      },
+      {
+        "slug": "polytomy_edge_85mm",
+        "geometry": {
+          "tipLabelOverlaps": 0,
+          "trackHeaderOverlaps": 0,
+          "clippedTrackHeaders": 0,
+          "clippedHpds": 0,
+          "clippedLabels": 0,
+          "maxTrackYErrorPt": 0,
+          "legendOverlaps": 0
+        },
+        "widthMm": 85,
+        "heightMm": 110,
+        "layoutMode": "rectangular",
+        "resolvedTipLabelMode": "all",
+        "effectiveBranchStrokePt": 0.6,
+        "treeWidthPt": 134.12,
+        "visibleTipLabels": 17,
+        "visibleCladeBrackets": 0,
+        "visibleAxisLabels": 1,
+        "visibleTrackHeaders": 0,
+        "visibleLegendTexts": 3
+      },
+      {
+        "slug": "polytomy_edge_circular_174mm",
+        "geometry": {
+          "tipLabelOverlaps": 0,
+          "trackHeaderOverlaps": 0,
+          "clippedTrackHeaders": 0,
+          "clippedHpds": 0,
+          "clippedLabels": 0,
+          "maxTrackYErrorPt": 0,
+          "legendOverlaps": 0
+        },
+        "widthMm": 174,
+        "heightMm": 125,
+        "layoutMode": "circular",
+        "resolvedTipLabelMode": "all",
+        "effectiveBranchStrokePt": 0.65,
+        "treeWidthPt": 309.1,
+        "visibleTipLabels": 17,
+        "visibleCladeBrackets": 0,
+        "visibleAxisLabels": 1,
+        "visibleTrackHeaders": 0,
+        "visibleLegendTexts": 0
+      },
+      {
+        "slug": "recomb_viral_30kb_a4",
+        "geometry": {
+          "tipLabelOverlaps": 0,
+          "trackHeaderOverlaps": 0,
+          "clippedTrackHeaders": 0,
+          "clippedHpds": 0,
+          "clippedLabels": 0,
+          "maxTrackYErrorPt": 0,
+          "legendOverlaps": 0
+        },
+        "widthMm": 297,
+        "heightMm": 210,
+        "layoutMode": "rectangular",
+        "resolvedTipLabelMode": "all",
+        "effectiveBranchStrokePt": 0.75,
+        "treeWidthPt": 436.88,
+        "visibleTipLabels": 40,
+        "visibleCladeBrackets": 0,
+        "visibleAxisLabels": 7,
+        "visibleTrackHeaders": 4,
+        "visibleLegendTexts": 28
+      },
+      {
+        "slug": "recomb_viral_30kb_174mm",
+        "geometry": {
+          "tipLabelOverlaps": 0,
+          "trackHeaderOverlaps": 0,
+          "clippedTrackHeaders": 0,
+          "clippedHpds": 0,
+          "clippedLabels": 0,
+          "maxTrackYErrorPt": 0,
+          "legendOverlaps": 0
+        },
+        "widthMm": 174,
+        "heightMm": 125,
+        "layoutMode": "rectangular",
+        "resolvedTipLabelMode": "all",
+        "effectiveBranchStrokePt": 0.65,
+        "treeWidthPt": 196.12,
+        "visibleTipLabels": 40,
+        "visibleCladeBrackets": 0,
+        "visibleAxisLabels": 4,
+        "visibleTrackHeaders": 4,
+        "visibleLegendTexts": 28
+      }
+    ]
+  },
+  "pdfAudits": [
+    {
+      "slug": "beast_mcc_80_174mm",
+      "passed": true,
+      "widthMm": 174,
+      "heightMm": 125,
+      "layoutMode": "time-scaled",
+      "journalPreset": "double-column",
+      "resolvedTipLabelMode": "all",
+      "effectiveBranchStrokePt": 0.65,
+      "treeWidthPt": 261.77,
+      "pdfBytes": 47008,
+      "fonts": [
+        {
+          "name": "BZZZZZ+LiberationSans",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        },
+        {
+          "name": "CZZZZZ+LiberationSans-Bold",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        }
+      ],
+      "imageXObjectCount": 0,
+      "expectedTextCount": 59,
+      "missingTextCount": 0,
+      "requiredTrackHeaderCount": 4,
+      "missingTrackHeaders": [],
+      "ssim": 0.96112,
+      "ssimPassed": true,
+      "meanAbsDiffRgb": 2.638,
+      "resolutionPx": [
+        2056,
+        1477
+      ],
+      "renderedPng": "qa/reports/render_300dpi_beast_mcc_80_174mm.png",
+      "errors": []
+    },
+    {
+      "slug": "beast_mcc_80_174mm_autofit",
+      "passed": true,
+      "widthMm": 174,
+      "heightMm": 294.87,
+      "layoutMode": "time-scaled",
+      "journalPreset": "double-column",
+      "resolvedTipLabelMode": "all",
+      "effectiveBranchStrokePt": 0.65,
+      "treeWidthPt": 261.77,
+      "pdfBytes": 47908,
+      "fonts": [
+        {
+          "name": "BZZZZZ+LiberationSans",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        },
+        {
+          "name": "CZZZZZ+LiberationSans-Bold",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        }
+      ],
+      "imageXObjectCount": 0,
+      "expectedTextCount": 112,
+      "missingTextCount": 0,
+      "requiredTrackHeaderCount": 4,
+      "missingTrackHeaders": [],
+      "ssim": 0.9653,
+      "ssimPassed": true,
+      "meanAbsDiffRgb": 2.664,
+      "resolutionPx": [
+        2056,
+        3483
+      ],
+      "renderedPng": "qa/reports/render_300dpi_beast_mcc_80_174mm_autofit.png",
+      "errors": []
+    },
+    {
+      "slug": "beast_mcc_80_85mm",
+      "passed": true,
+      "widthMm": 85,
+      "heightMm": 110,
+      "layoutMode": "time-scaled",
+      "journalPreset": "single-column",
+      "resolvedTipLabelMode": "all",
+      "effectiveBranchStrokePt": 0.6,
+      "treeWidthPt": 118.79,
+      "pdfBytes": 45607,
+      "fonts": [
+        {
+          "name": "BZZZZZ+LiberationSans",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        },
+        {
+          "name": "CZZZZZ+LiberationSans-Bold",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        }
+      ],
+      "imageXObjectCount": 0,
+      "expectedTextCount": 57,
+      "missingTextCount": 0,
+      "requiredTrackHeaderCount": 4,
+      "missingTrackHeaders": [],
+      "ssim": 0.95484,
+      "ssimPassed": true,
+      "meanAbsDiffRgb": 2.784,
+      "resolutionPx": [
+        1004,
+        1300
+      ],
+      "renderedPng": "qa/reports/render_300dpi_beast_mcc_80_85mm.png",
+      "errors": []
+    },
+    {
+      "slug": "outbreak_5000_174mm",
+      "passed": true,
+      "widthMm": 174,
+      "heightMm": 125,
+      "layoutMode": "rectangular",
+      "journalPreset": "double-column",
+      "resolvedTipLabelMode": "clade-brackets",
+      "effectiveBranchStrokePt": 0.16,
+      "treeWidthPt": 333.71,
+      "pdfBytes": 234413,
+      "fonts": [
+        {
+          "name": "BZZZZZ+LiberationSans",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        },
+        {
+          "name": "CZZZZZ+LiberationSans-Bold",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        }
+      ],
+      "imageXObjectCount": 0,
+      "expectedTextCount": 40,
+      "missingTextCount": 0,
+      "requiredTrackHeaderCount": 6,
+      "missingTrackHeaders": [],
+      "ssim": 0.95887,
+      "ssimPassed": true,
+      "meanAbsDiffRgb": 2.65,
+      "resolutionPx": [
+        2056,
+        1477
+      ],
+      "renderedPng": "qa/reports/render_300dpi_outbreak_5000_174mm.png",
+      "errors": []
+    },
+    {
+      "slug": "outbreak_5000_focal_174mm",
+      "passed": true,
+      "widthMm": 174,
+      "heightMm": 125,
+      "layoutMode": "rectangular",
+      "journalPreset": "double-column",
+      "resolvedTipLabelMode": "focal",
+      "effectiveBranchStrokePt": 0.16,
+      "treeWidthPt": 182.53,
+      "pdfBytes": 233930,
+      "fonts": [
+        {
+          "name": "BZZZZZ+LiberationSans",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        },
+        {
+          "name": "CZZZZZ+LiberationSans-Bold",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        }
+      ],
+      "imageXObjectCount": 0,
+      "expectedTextCount": 43,
+      "missingTextCount": 0,
+      "requiredTrackHeaderCount": 6,
+      "missingTrackHeaders": [],
+      "ssim": 0.96033,
+      "ssimPassed": true,
+      "meanAbsDiffRgb": 2.569,
+      "resolutionPx": [
+        2056,
+        1477
+      ],
+      "renderedPng": "qa/reports/render_300dpi_outbreak_5000_focal_174mm.png",
+      "errors": []
+    },
+    {
+      "slug": "polytomy_edge_85mm",
+      "passed": true,
+      "widthMm": 85,
+      "heightMm": 110,
+      "layoutMode": "rectangular",
+      "journalPreset": "single-column",
+      "resolvedTipLabelMode": "all",
+      "effectiveBranchStrokePt": 0.6,
+      "treeWidthPt": 134.12,
+      "pdfBytes": 24349,
+      "fonts": [
+        {
+          "name": "BZZZZZ+LiberationSans",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        },
+        {
+          "name": "CZZZZZ+LiberationSans-Bold",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        }
+      ],
+      "imageXObjectCount": 0,
+      "expectedTextCount": 21,
+      "missingTextCount": 0,
+      "requiredTrackHeaderCount": 0,
+      "missingTrackHeaders": [],
+      "ssim": 0.97974,
+      "ssimPassed": true,
+      "meanAbsDiffRgb": 1.444,
+      "resolutionPx": [
+        1004,
+        1300
+      ],
+      "renderedPng": "qa/reports/render_300dpi_polytomy_edge_85mm.png",
+      "errors": []
+    },
+    {
+      "slug": "polytomy_edge_circular_174mm",
+      "passed": true,
+      "widthMm": 174,
+      "heightMm": 125,
+      "layoutMode": "circular",
+      "journalPreset": "double-column",
+      "resolvedTipLabelMode": "all",
+      "effectiveBranchStrokePt": 0.65,
+      "treeWidthPt": 309.1,
+      "pdfBytes": 17299,
+      "fonts": [
+        {
+          "name": "BZZZZZ+LiberationSans",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        }
+      ],
+      "imageXObjectCount": 0,
+      "expectedTextCount": 18,
+      "missingTextCount": 0,
+      "requiredTrackHeaderCount": 0,
+      "missingTrackHeaders": [],
+      "ssim": 0.99485,
+      "ssimPassed": true,
+      "meanAbsDiffRgb": 0.417,
+      "resolutionPx": [
+        2056,
+        1477
+      ],
+      "renderedPng": "qa/reports/render_300dpi_polytomy_edge_circular_174mm.png",
+      "errors": []
+    },
+    {
+      "slug": "recomb_viral_30kb_174mm",
+      "passed": true,
+      "widthMm": 174,
+      "heightMm": 125,
+      "layoutMode": "rectangular",
+      "journalPreset": "double-column",
+      "resolvedTipLabelMode": "all",
+      "effectiveBranchStrokePt": 0.65,
+      "treeWidthPt": 196.12,
+      "pdfBytes": 42169,
+      "fonts": [
+        {
+          "name": "BZZZZZ+LiberationSans",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        },
+        {
+          "name": "CZZZZZ+LiberationSans-Bold",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        }
+      ],
+      "imageXObjectCount": 0,
+      "expectedTextCount": 76,
+      "missingTextCount": 0,
+      "requiredTrackHeaderCount": 4,
+      "missingTrackHeaders": [],
+      "ssim": 0.95901,
+      "ssimPassed": true,
+      "meanAbsDiffRgb": 2.976,
+      "resolutionPx": [
+        2056,
+        1477
+      ],
+      "renderedPng": "qa/reports/render_300dpi_recomb_viral_30kb_174mm.png",
+      "errors": []
+    },
+    {
+      "slug": "recomb_viral_30kb_a4",
+      "passed": true,
+      "widthMm": 297,
+      "heightMm": 210,
+      "layoutMode": "rectangular",
+      "journalPreset": "a4-landscape",
+      "resolvedTipLabelMode": "all",
+      "effectiveBranchStrokePt": 0.75,
+      "treeWidthPt": 436.88,
+      "pdfBytes": 41680,
+      "fonts": [
+        {
+          "name": "BZZZZZ+LiberationSans",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        },
+        {
+          "name": "CZZZZZ+LiberationSans-Bold",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        }
+      ],
+      "imageXObjectCount": 0,
+      "expectedTextCount": 79,
+      "missingTextCount": 0,
+      "requiredTrackHeaderCount": 4,
+      "missingTrackHeaders": [],
+      "ssim": 0.98019,
+      "ssimPassed": true,
+      "meanAbsDiffRgb": 1.686,
+      "resolutionPx": [
+        3508,
+        2481
+      ],
+      "renderedPng": "qa/reports/render_300dpi_recomb_viral_30kb_a4.png",
+      "errors": []
+    }
+  ],
+  "vectorProofs": [
+    {
+      "file": "qa/reports/proofs/beast_mcc_80_174mm_autofit.pdf",
+      "bytes": 47908
+    },
+    {
+      "file": "qa/reports/proofs/beast_mcc_80_174mm_autofit.svg",
+      "bytes": 107258
+    },
+    {
+      "file": "qa/reports/proofs/recomb_viral_30kb_a4.pdf",
+      "bytes": 41680
+    },
+    {
+      "file": "qa/reports/proofs/recomb_viral_30kb_a4.svg",
+      "bytes": 151904
+    },
+    {
+      "file": "qa/reports/proofs/outbreak_5000_174mm.pdf",
+      "bytes": 234413
+    },
+    {
+      "file": "qa/reports/proofs/outbreak_5000_focal_174mm.pdf",
+      "bytes": 233930
+    }
+  ],
+  "missingProofs": []
+}

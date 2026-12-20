@@ -1,0 +1,330 @@
+/**
+ * Frozen Scene Graph IR contracts for @viralphy/scene-graph.
+ * Every coordinate is expressed in exact print points (pt: 1 pt = 1/72 in; 1 mm = 72/25.4 pt).
+ * Shared verbatim by @viralphy/renderer-canvas and @viralphy/exporter-vector (PDFKit + SVG 1.1).
+ */
+
+import type {
+  AlignmentData,
+  ContinuousPaletteName,
+  FocalCategoryFilter,
+  GenomeFeature,
+  JournalPresetId,
+  MetadataTable,
+  ParsimonyResult,
+  PhyloTree,
+  RecombinationInterval,
+  SnpTrackMode,
+  TipLabelMode,
+  TreeLayoutMode,
+  VphyTrackConfig,
+} from '@viralphy/core';
+
+export const MM_TO_PT = 72 / 25.4;
+export const PT_TO_MM = 25.4 / 72;
+
+export const SCENE_LAYER_NAMES = [
+  'background',
+  'grid-and-axes',
+  'hpd-bars',
+  'branches',
+  'node-supports',
+  'tip-labels',
+  'metadata-tracks',
+  'snp-highlighter',
+  'genome-map',
+  'legends',
+] as const;
+
+export type SceneLayerName = (typeof SCENE_LAYER_NAMES)[number];
+
+export interface BBox {
+  readonly minX: number;
+  readonly minY: number;
+  readonly maxX: number;
+  readonly maxY: number;
+}
+
+export interface SceneMetadataTag {
+  readonly role?:
+    | 'background'
+    | 'branch'
+    | 'collapsed-clade'
+    | 'hpd-bar'
+    | 'node-support'
+    | 'tip-label'
+    | 'clade-bracket'
+    | 'callout-line'
+    | 'axis-label'
+    | 'axis-line'
+    | 'track-cell'
+    | 'track-header'
+    | 'snp-cell'
+    | 'genome-orf'
+    | 'recomb-bar'
+    | 'legend-box'
+    | 'legend-item'
+    | 'scale-bar';
+  readonly nodeIndex?: number;
+  readonly tipName?: string;
+  readonly column?: string;
+  readonly value?: string | number | null;
+  readonly genomeSite?: number;
+  readonly featureId?: string;
+  readonly interactive?: boolean;
+}
+
+export interface SceneNodeBase {
+  readonly id: string;
+  readonly bbox: BBox;
+  readonly opacity?: number;
+  readonly meta?: SceneMetadataTag;
+}
+
+export interface SceneLine extends SceneNodeBase {
+  readonly kind: 'line';
+  readonly x1: number;
+  readonly y1: number;
+  readonly x2: number;
+  readonly y2: number;
+  readonly stroke: string;
+  readonly strokeWidth: number;
+  readonly lineCap?: 'butt' | 'round' | 'square';
+  readonly dash?: readonly number[];
+}
+
+export interface ScenePath extends SceneNodeBase {
+  readonly kind: 'path';
+  /** SVG path data using absolute M, L, A, Q, C, Z commands in print pt */
+  readonly d: string;
+  readonly fill?: string;
+  readonly stroke?: string;
+  readonly strokeWidth?: number;
+  readonly lineCap?: 'butt' | 'round' | 'square';
+  readonly lineJoin?: 'miter' | 'round' | 'bevel';
+  readonly dash?: readonly number[];
+}
+
+export interface SceneRect extends SceneNodeBase {
+  readonly kind: 'rect';
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly rx?: number;
+  readonly fill?: string;
+  readonly stroke?: string;
+  readonly strokeWidth?: number;
+}
+
+export interface SceneCircle extends SceneNodeBase {
+  readonly kind: 'circle';
+  readonly cx: number;
+  readonly cy: number;
+  readonly r: number;
+  readonly fill?: string;
+  readonly stroke?: string;
+  readonly strokeWidth?: number;
+}
+
+export type FontWeight = 'normal' | 'bold';
+export type TextAnchor = 'start' | 'middle' | 'end';
+
+export interface SceneText extends SceneNodeBase {
+  readonly kind: 'text';
+  readonly text: string;
+  /** Horizontal anchor x in print pt */
+  readonly x: number;
+  /** Exact typographic alphabetic baseline y in print pt */
+  readonly y: number;
+  /** Left edge of the rendered text run (precomputed from fontkit advanceWidth & textAnchor) */
+  readonly xStart: number;
+  /** Measured width in print pt from fontkit */
+  readonly measuredWidth: number;
+  /** Font ascender in print pt above baseline */
+  readonly ascent: number;
+  /** Font descender magnitude in print pt below baseline */
+  readonly descent: number;
+  readonly fontSize: number;
+  readonly fontFamily: 'Liberation Sans';
+  readonly fontWeight: FontWeight;
+  readonly fill: string;
+  readonly textAnchor: TextAnchor;
+  /** Optional rotation in degrees around (x, y) */
+  readonly rotationDeg?: number;
+}
+
+export interface SceneGroup extends SceneNodeBase {
+  readonly kind: 'group';
+  readonly clipRect?: BBox;
+  readonly children: readonly SceneNode[];
+}
+
+export type SceneNode = SceneLine | ScenePath | SceneRect | SceneCircle | SceneText | SceneGroup;
+
+export interface SceneLayer {
+  readonly name: SceneLayerName;
+  readonly nodes: readonly SceneNode[];
+}
+
+export interface TipRowCoordinate {
+  readonly nodeIndex: number;
+  readonly tipName: string;
+  readonly x: number;
+  readonly y: number;
+  readonly angleRad?: number;
+  readonly rowHeight: number;
+  readonly labelVisible: boolean;
+}
+
+export interface TrackRowGeometry {
+  readonly column: string;
+  readonly nodeIndex: number;
+  readonly tipName: string;
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly centerY: number;
+}
+
+export interface SceneRegions {
+  readonly page: BBox;
+  readonly content: BBox;
+  readonly tree: BBox;
+  readonly tipLabels: BBox;
+  readonly metadataTracks: BBox | null;
+  readonly snpHighlighter: BBox | null;
+  readonly genomeMap: BBox | null;
+  readonly legend: BBox | null;
+}
+
+export type ResolvedTipLabelMode = Exclude<TipLabelMode, 'auto'>;
+
+export interface CladeBracketSpan {
+  readonly label: string;
+  readonly count: number;
+  readonly startRow: number;
+  readonly endRow: number;
+  readonly displayText: string;
+}
+
+export interface SceneGraph {
+  readonly version: '1.0.0';
+  readonly widthPt: number;
+  readonly heightPt: number;
+  readonly widthMm: number;
+  readonly heightMm: number;
+  readonly marginsPt: {
+    readonly top: number;
+    readonly right: number;
+    readonly bottom: number;
+    readonly left: number;
+  };
+  readonly layoutMode: TreeLayoutMode;
+  readonly journalPreset: JournalPresetId;
+  readonly resolvedTipLabelMode: ResolvedTipLabelMode;
+  readonly effectiveBranchStrokePt: number;
+  readonly layers: readonly SceneLayer[];
+  readonly tipRows: readonly TipRowCoordinate[];
+  readonly trackRows: readonly TrackRowGeometry[];
+  readonly regions: SceneRegions;
+  readonly visibleTipLabelTexts: readonly string[];
+  readonly visibleCladeBracketTexts: readonly string[];
+  readonly visibleAxisTexts: readonly string[];
+  readonly visibleTrackHeaderTexts: readonly string[];
+  readonly visibleLegendTexts: readonly string[];
+  readonly stats: {
+    readonly totalNodes: number;
+    readonly renderedTips: number;
+    readonly visibleTipLabels: number;
+    readonly collapsedClades: number;
+    readonly primitiveCount: number;
+  };
+}
+
+export interface JournalPresetSpec {
+  readonly id: JournalPresetId;
+  readonly label: string;
+  readonly widthMm: number;
+  readonly heightMm: number;
+  readonly baseFontSizePt: number;
+  readonly titleFontSizePt: number;
+  readonly axisFontSizePt: number;
+  readonly branchStrokePt: number;
+}
+
+export interface LayoutInput {
+  readonly tree: PhyloTree;
+  readonly metadata?: MetadataTable | null;
+  readonly alignment?: AlignmentData | null;
+  readonly features?: readonly GenomeFeature[];
+  readonly recombination?: readonly RecombinationInterval[];
+  readonly parsimony?: ParsimonyResult | null;
+  readonly layoutMode: TreeLayoutMode;
+  readonly journalPreset: JournalPresetId;
+  readonly widthMm?: number;
+  readonly heightMm?: number;
+  readonly autoFitHeight?: boolean;
+  readonly collapsedNodeIds?: ReadonlySet<number>;
+  readonly showTipLabels?: boolean;
+  readonly tipLabelMode?: TipLabelMode;
+  readonly bracketColumn?: string | null;
+  readonly focalTipIds?: ReadonlySet<number>;
+  readonly focalCategoryFilter?: FocalCategoryFilter | null;
+  readonly showTipLeaderLines?: boolean;
+  readonly branchStrokePt?: number | null;
+  readonly showHpdBars?: boolean;
+  readonly showNodeSupports?: boolean;
+  readonly supportThreshold?: number;
+  readonly showScaleBar?: boolean;
+  readonly showLegends?: boolean;
+  readonly tracks?: readonly VphyTrackConfig[];
+  readonly defaultContinuousPalette?: ContinuousPaletteName;
+  readonly showSnpTrack?: boolean;
+  readonly snpTrackMode?: SnpTrackMode;
+  readonly genomeWindow?: readonly [number, number] | null;
+  readonly showGenomeMap?: boolean;
+  readonly showRecombination?: boolean;
+  readonly colorBranchesBy?: string | null;
+  readonly selectedNodeId?: number | null;
+  readonly highlightedTipIds?: ReadonlySet<number>;
+  readonly searchMatchedTipIds?: ReadonlySet<number>;
+  readonly dateByTipName?: Readonly<Record<string, number>>;
+}
+
+export type Point2D = readonly [number, number];
+
+export interface DebugTextBox {
+  readonly id: string;
+  readonly text: string;
+  readonly nodeIndex?: number;
+  readonly column?: string;
+  readonly bbox: BBox;
+  readonly rotationDeg?: number;
+  readonly obb: readonly [Point2D, Point2D, Point2D, Point2D];
+}
+
+export interface DebugSceneSnapshot {
+  readonly widthPt: number;
+  readonly heightPt: number;
+  readonly widthMm: number;
+  readonly heightMm: number;
+  readonly journalPreset: JournalPresetId;
+  readonly layoutMode: TreeLayoutMode;
+  readonly resolvedTipLabelMode: ResolvedTipLabelMode;
+  readonly effectiveBranchStrokePt: number;
+  readonly regions: SceneRegions;
+  readonly tipLabelBoxes: readonly DebugTextBox[];
+  readonly trackHeaderBoxes: readonly DebugTextBox[];
+  readonly hpdBoxes: readonly { readonly id: string; readonly nodeIndex?: number; readonly bbox: BBox }[];
+  readonly legendBoxes: readonly { readonly id: string; readonly bbox: BBox }[];
+  readonly treeAndTrackBoxes: readonly { readonly id: string; readonly layer: SceneLayerName; readonly bbox: BBox }[];
+  readonly tipRows: readonly TipRowCoordinate[];
+  readonly trackRows: readonly TrackRowGeometry[];
+  readonly visibleTipLabelTexts: readonly string[];
+  readonly visibleCladeBracketTexts: readonly string[];
+  readonly visibleAxisTexts: readonly string[];
+  readonly visibleTrackHeaderTexts: readonly string[];
+  readonly visibleLegendTexts: readonly string[];
+}

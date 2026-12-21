@@ -107,6 +107,7 @@ export interface MetadataMatchReport {
   readonly matchedCount: number;
   readonly unmatchedTreeTips: readonly string[];
   readonly unmatchedMetadataRows: readonly string[];
+  readonly duplicateMetadataIds: readonly string[];
   readonly fuzzySuggestions: readonly FuzzyTipMismatch[];
 }
 
@@ -269,11 +270,18 @@ export type TipNodeShapeKind =
   | 'inverted-triangle'
   | 'pentagon';
 export type SupportLabelDisplay = 'off' | 'thresholded';
+export type SupportDisplayMode = 'node-dots' | 'branch-weight' | 'numerals-only' | 'off';
+export type BranchMutationCalloutMode = 'off' | 'major-clades' | 'pinned';
+export type BranchMutationFilterMode = 'nonsyn-aa' | 'all-nt';
+export type GenomeTrackMode = 'snp-matrix' | 'lollipop-strip' | 'off';
+export type LollipopPosition = 'top' | 'bottom';
 export type SpotlightMode = 'off' | 'metadata' | 'selection';
 export type EditorialPresetId =
   | 'editorial-minimal'
   | 'spotlight-focus'
   | 'surveillance-matrix'
+  | 'lineage-mutations'
+  | 'classic-monograph'
   | 'custom';
 
 export interface SpotlightFilter {
@@ -316,8 +324,17 @@ export interface VphyViewState {
   readonly tipNodeColorBy?: string | null;
   readonly tipNodeShapeBy?: string | null;
   readonly spotlight?: SpotlightFilter | null;
+  readonly supportDisplayMode?: SupportDisplayMode;
   readonly supportLabelDisplay?: SupportLabelDisplay;
   readonly showCladeWashes?: boolean;
+  readonly branchMutationMode?: BranchMutationCalloutMode;
+  readonly branchMutationFilter?: BranchMutationFilterMode;
+  readonly branchMutationSynapomorphiesOnly?: boolean;
+  readonly branchMutationMaxPerBranch?: number;
+  readonly pinnedMutationNodeIds?: readonly number[];
+  readonly genomeTrackMode?: GenomeTrackMode;
+  readonly lollipopPosition?: LollipopPosition;
+  readonly customCladeLabels?: Readonly<Record<number, string>>;
   readonly ladderize: 'none' | 'up' | 'down';
   readonly collapsedNodeIds: readonly number[];
   readonly showTipLabels: boolean;

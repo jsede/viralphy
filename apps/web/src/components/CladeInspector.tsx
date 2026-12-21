@@ -1,7 +1,8 @@
 import React from 'react';
-import { Dna, GitBranch, Minimize2, Maximize2, Crosshair, X, Sparkles, Pin } from 'lucide-react';
+import { Dna, GitBranch, Minimize2, Maximize2, Crosshair, X, Sparkles, Pin, Tag } from 'lucide-react';
 import {
   classifyBranchMutation,
+  formatCladeEpidemiologicalSubtext,
   getSubtreeTips,
   isNumericSupportLikeLabel,
   resolveNodeSupport,
@@ -18,6 +19,8 @@ export const CladeInspector: React.FC = () => {
   const updateViewState = useWorkbenchStore((s) => s.updateViewState);
   const toggleCollapseNode = useWorkbenchStore((s) => s.toggleCollapseNode);
   const togglePinFocalTip = useWorkbenchStore((s) => s.togglePinFocalTip);
+  const togglePinMutationBranch = useWorkbenchStore((s) => s.togglePinMutationBranch);
+  const setCustomCladeLabel = useWorkbenchStore((s) => s.setCustomCladeLabel);
   const runRerootAtBranch = useWorkbenchStore((s) => s.runRerootAtBranch);
   const setHighlightedTips = useWorkbenchStore((s) => s.setHighlightedTips);
   const zoomGenomeWindow = useWorkbenchStore((s) => s.zoomGenomeWindow);
@@ -27,9 +30,17 @@ export const CladeInspector: React.FC = () => {
   const nodeId = viewState.selectedNodeId;
   const isSelected = nodeId !== null && tree !== null && nodeId >= 0 && nodeId < tree.nodeCount;
   const isTip = isSelected && tree!.isTip[nodeId!] === 1;
+  const isInternalNonRoot = isSelected && !isTip && nodeId !== tree!.rootIndex;
   const isPinnedFocal = isTip && (viewState.focalTipIds?.includes(nodeId!) ?? false);
+  const isPinnedMutation =
+    isInternalNonRoot && (viewState.pinnedMutationNodeIds?.includes(nodeId!) ?? false);
   const isCollapsed = isSelected && viewState.collapsedNodeIds.includes(nodeId!);
   const subTips = isSelected ? getSubtreeTips(tree!, nodeId!) : [];
+  const subTipNames = isSelected ? subTips.map((id) => tree!.names[id] ?? `tip_${id}`) : [];
+  const epiSubtext = isInternalNonRoot
+    ? formatCladeEpidemiologicalSubtext(subTipNames, metadata)
+    : '';
+  const customCladeLabel = isInternalNonRoot ? (viewState.customCladeLabels?.[nodeId!] ?? '') : '';
   const ann = isSelected ? tree!.annotations[nodeId!] : null;
   const bl = isSelected ? (tree!.branchLength[nodeId!] ?? Number.NaN) : Number.NaN;
   const muts = isSelected && parsimony ? (parsimony.branchMutations[nodeId!] ?? []) : [];
@@ -39,9 +50,10 @@ export const CladeInspector: React.FC = () => {
 
   const rawInternalName = !isTip && isSelected ? (tree!.names[nodeId!] ?? '').trim() : '';
   const internalTitle =
-    rawInternalName && !isNumericSupportLikeLabel(rawInternalName)
+    customCladeLabel ||
+    (rawInternalName && !isNumericSupportLikeLabel(rawInternalName)
       ? rawInternalName
-      : `Internal Clade #${nodeId}`;
+      : `Internal Clade #${nodeId}`);
 
   const resolvedSupport =
     isSelected && !isTip && tree
@@ -70,8 +82,7 @@ export const CladeInspector: React.FC = () => {
             <div style={{ fontWeight: 600, color: 'var(--ink-primary)' }}>Select any branch or tip</div>
             <div>
               Click an internal branch or tip on the phylogeny to inspect branch support/HPD intervals,
-              collapse or reroot on that clade, and reveal Fitch parsimony defining nucleotide &amp;
-              amino-acid substitutions.
+              assign a custom clade callout label, pin defining mutations onto the figure, or collapse/reroot.
             </div>
             {parsimony && (
               <div style={{ marginTop: 4 }} className="mono">
@@ -124,7 +135,7 @@ export const CladeInspector: React.FC = () => {
                     <Crosshair size={11} /> Reroot Here
                   </button>
                 )}
-                {!isTip && nodeId !== tree!.rootIndex && (
+                {isInternalNonRoot && (
                   <button
                     data-testid="btn-collapse-clade"
                     className="btn btn-xs"
@@ -132,6 +143,16 @@ export const CladeInspector: React.FC = () => {
                   >
                     {isCollapsed ? <Maximize2 size={11} /> : <Minimize2 size={11} />}
                     {isCollapsed ? 'Expand' : 'Collapse'}
+                  </button>
+                )}
+                {isInternalNonRoot && alignment && (
+                  <button
+                    data-testid="btn-pin-branch-mutations"
+                    className={`btn btn-xs ${isPinnedMutation ? 'btn-toggle active' : ''}`}
+                    onClick={() => togglePinMutationBranch(nodeId!)}
+                    title="Pin this branch's reconstructed mutations directly onto the exported figure & lollipop strip"
+                  >
+                    <Pin size={11} /> {isPinnedMutation ? 'Pinned on Figure' : 'Pin Mutations'}
                   </button>
                 )}
                 {isTip && (
@@ -152,6 +173,40 @@ export const CladeInspector: React.FC = () => {
                 </button>
               </div>
             </div>
+
+            {isInternalNonRoot && (
+              <div className="diag-box" data-testid="custom-clade-callout-box">
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                  <span style={{ fontWeight: 600, color: 'var(--ink-primary)', fontSize: 11 }}>
+                    <Tag size={11} style={{ verticalAlign: '-1.5px', marginRight: 4 }} />
+                    Clade Callout Label
+                  </span>
+                  {customCladeLabel && (
+                    <button
+                      type="button"
+                      className="btn btn-xs"
+                      data-testid="btn-clear-clade-label"
+                      style={{ padding: '1px 5px', fontSize: 10 }}
+                      onClick={() => setCustomCladeLabel(nodeId!, '')}
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+                <input
+                  type="text"
+                  data-testid="input-custom-clade-label"
+                  className="input-text"
+                  style={{ height: 25, fontSize: 11.5 }}
+                  placeholder="e.g. 2024–25 Re-emergence Wave"
+                  value={customCladeLabel}
+                  onChange={(e) => setCustomCladeLabel(nodeId!, e.target.value)}
+                />
+                <div className="mono" style={{ fontSize: 10, color: 'var(--ink-muted)' }} data-testid="clade-subtext-preview">
+                  Subtext: {epiSubtext}
+                </div>
+              </div>
+            )}
 
             {tipMetaRow && (
               <div>
@@ -193,7 +248,11 @@ export const CladeInspector: React.FC = () => {
                         onClick={() => {
                           const lo = Math.max(1, m.site - 30);
                           const hi = Math.min(alignment.length, m.site + 30);
-                          updateViewState({ showSnpTrack: true, genomeWindow: [lo, hi] });
+                          updateViewState({
+                            genomeTrackMode: 'snp-matrix',
+                            showSnpTrack: true,
+                            genomeWindow: [lo, hi],
+                          });
                           zoomGenomeWindow([lo, hi]);
                         }}
                         title="Click to zoom SNP/Codon track directly to this site"

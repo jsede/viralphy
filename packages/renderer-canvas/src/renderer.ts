@@ -367,7 +367,45 @@ function renderSceneDirectVector(
         flushLines();
         ctx.globalAlpha = p.opacity ?? 1;
         lastFillAlpha = ctx.globalAlpha;
-        if (p.cubicCurve) {
+        if (p.annularSector) {
+          const { cx, cy, innerR, outerR, startAngle, endAngle } = p.annularSector;
+          ctx.beginPath();
+          ctx.arc(cx, cy, outerR, startAngle, endAngle, false);
+          ctx.arc(cx, cy, innerR, endAngle, startAngle, true);
+          ctx.closePath();
+          if (p.fill) {
+            ctx.fillStyle = p.fill;
+            lastFillStyle = p.fill;
+            ctx.fill();
+          }
+          if (p.stroke) {
+            ctx.strokeStyle = p.stroke;
+            ctx.lineWidth = p.strokeWidth ?? 0.6;
+            ctx.lineCap = p.lineCap ?? 'butt';
+            ctx.lineJoin = p.lineJoin ?? 'miter';
+            ctx.setLineDash(p.dash ? [...p.dash] : []);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
+        } else if (p.circularArc) {
+          const { cx, cy, r, startAngle, endAngle } = p.circularArc;
+          ctx.beginPath();
+          ctx.arc(cx, cy, r, startAngle, endAngle, endAngle < startAngle);
+          if (p.fill) {
+            ctx.fillStyle = p.fill;
+            lastFillStyle = p.fill;
+            ctx.fill();
+          }
+          if (p.stroke) {
+            ctx.strokeStyle = p.stroke;
+            ctx.lineWidth = p.strokeWidth ?? 0.6;
+            ctx.lineCap = p.lineCap ?? 'butt';
+            ctx.lineJoin = p.lineJoin ?? 'miter';
+            ctx.setLineDash(p.dash ? [...p.dash] : []);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
+        } else if (p.cubicCurve) {
           const [x0, y0, c1x, c1y, c2x, c2y, x1, y1] = p.cubicCurve;
           ctx.beginPath();
           ctx.moveTo(x0, y0);

@@ -9,6 +9,9 @@ import {
   ShieldCheck,
   AlertTriangle,
   Save,
+  Copy,
+  Check,
+  Lock,
 } from 'lucide-react';
 import type { JournalPresetId, TreeLayoutMode } from '@viralphy/core';
 import { useWorkbenchStore } from '../store/workbenchStore.js';
@@ -30,18 +33,24 @@ const PRESET_OPTIONS: Array<{ id: JournalPresetId; label: string }> = [
 export const TopBar: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const exportWrapRef = useRef<HTMLDivElement>(null);
+  const privacyWrapRef = useRef<HTMLDivElement>(null);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [captionCopied, setCaptionCopied] = useState(false);
 
   const tree = useWorkbenchStore((s) => s.tree);
   const scene = useWorkbenchStore((s) => s.scene);
   const busy = useWorkbenchStore((s) => s.busy);
   const viewState = useWorkbenchStore((s) => s.viewState);
   const searchMatches = useWorkbenchStore((s) => s.searchMatches);
+  const embedDataInVphy = useWorkbenchStore((s) => s.embedDataInVphy);
   const ingestFiles = useWorkbenchStore((s) => s.ingestFiles);
   const setLayoutMode = useWorkbenchStore((s) => s.setLayoutMode);
   const setJournalPreset = useWorkbenchStore((s) => s.setJournalPreset);
   const updateViewState = useWorkbenchStore((s) => s.updateViewState);
   const toggleTrackLegend = useWorkbenchStore((s) => s.toggleTrackLegend);
+  const setEmbedDataInVphy = useWorkbenchStore((s) => s.setEmbedDataInVphy);
+  const copyFigureCaption = useWorkbenchStore((s) => s.copyFigureCaption);
   const exportPdf = useWorkbenchStore((s) => s.exportPdf);
   const exportSvg = useWorkbenchStore((s) => s.exportSvg);
   const exportPng = useWorkbenchStore((s) => s.exportPng);
@@ -49,16 +58,20 @@ export const TopBar: React.FC = () => {
   const saveSessionVphy = useWorkbenchStore((s) => s.saveSessionVphy);
 
   useEffect(() => {
-    if (!exportMenuOpen) return;
+    if (!exportMenuOpen && !privacyOpen) return;
     const onDocPointerDown = (e: MouseEvent) => {
-      if (exportWrapRef.current && !exportWrapRef.current.contains(e.target as Node)) {
+      if (exportMenuOpen && exportWrapRef.current && !exportWrapRef.current.contains(e.target as Node)) {
         setExportMenuOpen(false);
+      }
+      if (privacyOpen && privacyWrapRef.current && !privacyWrapRef.current.contains(e.target as Node)) {
+        setPrivacyOpen(false);
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
         setExportMenuOpen(false);
+        setPrivacyOpen(false);
       }
     };
     document.addEventListener('mousedown', onDocPointerDown);
@@ -67,7 +80,7 @@ export const TopBar: React.FC = () => {
       document.removeEventListener('mousedown', onDocPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [exportMenuOpen]);
+  }, [exportMenuOpen, privacyOpen]);
 
   const effectiveBranchUnit =
     scene?.effectiveBranchUnit ?? viewState.branchUnit ?? tree?.branchUnit ?? 'unknown';
@@ -96,6 +109,12 @@ export const TopBar: React.FC = () => {
     e.target.value = '';
   };
 
+  const handleCopyCaption = async () => {
+    await copyFigureCaption();
+    setCaptionCopied(true);
+    window.setTimeout(() => setCaptionCopied(false), 1800);
+  };
+
   return (
     <header className="topbar">
       <div className="topbar-left">
@@ -104,10 +123,65 @@ export const TopBar: React.FC = () => {
             <GitBranch size={14} />
           </div>
           <h1 className="brand-title">viralphy</h1>
-          <span className="privacy-badge" title="Strict CSP connect-src 'none' — zero data leaves your browser">
-            <ShieldCheck size={11} style={{ verticalAlign: '-1.5px', marginRight: 3 }} />
-            100% Local
-          </span>
+          <div ref={privacyWrapRef} className="privacy-wrap">
+            <button
+              type="button"
+              id="btn-privacy-badge"
+              data-testid="btn-privacy-badge"
+              className={`privacy-badge privacy-badge-btn ${privacyOpen ? 'active' : ''}`}
+              aria-expanded={privacyOpen}
+              aria-haspopup="dialog"
+              onClick={() => setPrivacyOpen((o) => !o)}
+              title="Click for local-execution privacy & .vphy provenance details"
+            >
+              <ShieldCheck size={11} style={{ verticalAlign: '-1.5px', marginRight: 3 }} />
+              100% Local
+            </button>
+
+            {privacyOpen && (
+              <div
+                className="privacy-popover"
+                role="dialog"
+                aria-label="Privacy and local provenance"
+                data-testid="privacy-popover"
+              >
+                <div className="privacy-popover-title">
+                  <Lock size={12} color="var(--ok)" />
+                  <span>Zero-Upload Local Execution</span>
+                </div>
+                <ul className="privacy-list">
+                  <li>
+                    <strong>Strict CSP (<code className="mono">connect-src &apos;none&apos;</code>):</strong> zero
+                    server uploads, zero external CDNs/fonts, and zero analytics or telemetry.
+                  </li>
+                  <li>
+                    <strong>Zero browser persistence:</strong> all trees, alignments, and metadata stay strictly in
+                    ephemeral tab memory and vanish when this tab closes.
+                  </li>
+                  <li>
+                    <strong>Portable <code className="mono">.vphy</code> sessions:</strong> store figure styling,
+                    palettes, clade labels, and mutation pins—and optionally embed your raw local files below.
+                  </li>
+                </ul>
+                <label className="export-toggle-row" style={{ marginTop: 6 }}>
+                  <input
+                    type="checkbox"
+                    data-testid="toggle-vphy-embed-data"
+                    checked={embedDataInVphy}
+                    onChange={(e) => setEmbedDataInVphy(e.target.checked)}
+                  />
+                  <span>
+                    Embed local data in saved <code className="mono">.vphy</code> files
+                    <span style={{ display: 'block', fontSize: 10, color: 'var(--ink-muted)' }}>
+                      {embedDataInVphy
+                        ? 'Self-contained bundle (styling + tree/metadata/FASTA)'
+                        : 'Styling-only recipe (zero sequence or sample data embedded)'}
+                    </span>
+                  </span>
+                </label>
+              </div>
+            )}
+          </div>
         </div>
 
         <input
@@ -198,9 +272,13 @@ export const TopBar: React.FC = () => {
           id="btn-save-vphy"
           data-testid="btn-save-vphy"
           className="btn"
-          onClick={() => saveSessionVphy(true)}
+          onClick={() => saveSessionVphy()}
           disabled={!tree || busy}
-          title="Save portable local .vphy session (preserves tree, data, palette, layout, and editorial styling)"
+          title={
+            embedDataInVphy
+              ? 'Save portable local .vphy session (styling + embedded local data)'
+              : 'Save lightweight .vphy session (styling only — change in 100% Local badge)'
+          }
         >
           <Save size={13} />
           Save .vphy
@@ -252,14 +330,14 @@ export const TopBar: React.FC = () => {
                   </div>
                   <div className="export-summary-row">
                     <span>Labels</span>
-                    <strong className="mono">
+                    <strong className="mono" data-testid="export-label-summary">
                       {scene.resolvedTipLabelMode === 'clade-brackets' && scene.bracketSummary
                         ? `${scene.bracketSummary.bracketCount} brackets (${scene.bracketSummary.coveredTips}/${scene.bracketSummary.totalTips})`
                         : scene.resolvedTipLabelMode === 'focal'
                           ? `${scene.stats.visibleTipLabels}/${scene.stats.totalFocalCandidates} focal callouts`
                           : scene.resolvedTipLabelMode === 'off'
                             ? 'Hidden'
-                            : `${scene.stats.visibleTipLabels}/${scene.stats.renderedTips} visible`}
+                            : `${scene.stats.visibleTipLabels}/${scene.stats.renderedTips} labels shown`}
                     </strong>
                   </div>
                   <div className="export-summary-row">
@@ -331,6 +409,19 @@ export const TopBar: React.FC = () => {
                   )}
                 </div>
               )}
+
+              <button
+                type="button"
+                data-testid="btn-copy-caption"
+                onClick={() => void handleCopyCaption()}
+                title="Copy plain-English 2–3 sentence figure legend & methods snippet reflecting the exact active figure state"
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                  {captionCopied ? <Check size={12} color="var(--ok)" /> : <Copy size={12} color="var(--accent)" />}
+                  <span>{captionCopied ? 'Copied Caption' : 'Copy Caption'}</span>
+                </span>
+                <span className="ext-tag">methods</span>
+              </button>
 
               <button
                 data-testid="btn-export-svg"

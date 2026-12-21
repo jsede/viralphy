@@ -233,12 +233,20 @@ export function parseNewick(input: string, options: ParseNewickOptions = {}): Ph
   return buildPhyloTree(records, rootId, options.sourceFormat ?? 'newick');
 }
 
-function escapeNewickLabel(label: string): string {
+export function escapeNewickLabel(label: string): string {
   if (!label) return '';
   if (/[\s(),:;\[\]'"]/.test(label)) {
     return `'${label.replace(/'/g, "''")}'`;
   }
   return label;
+}
+
+export function formatBranchLengthValue(bl: number, precision = 8): string {
+  if (bl === 0) return '0';
+  if (Math.abs(bl) > 0 && Math.abs(bl) < 1e-4) {
+    return Number(bl.toPrecision(Math.min(8, precision))).toString();
+  }
+  return Number(bl.toFixed(precision)).toString();
 }
 
 export interface SerializeNewickOptions {
@@ -275,7 +283,7 @@ export function formatBeastAnnotation(tree: PhyloTree, nodeIdx: number): string 
  */
 export function serializeNewick(tree: PhyloTree, options: SerializeNewickOptions = {}): string {
   const includeAnnotations = options.includeAnnotations ?? false;
-  const precision = options.precision ?? 6;
+  const precision = options.precision ?? 8;
 
   // Iterative DFS using explicit open/close events
   const out: string[] = [];
@@ -309,7 +317,7 @@ export function serializeNewick(tree: PhyloTree, options: SerializeNewickOptions
         }
         const bl = tree.branchLength[u]!;
         if (u !== tree.rootIndex && Number.isFinite(bl)) {
-          out.push(`:${Number(bl.toFixed(precision))}`);
+          out.push(`:${formatBranchLengthValue(bl, precision)}`);
         }
       }
     } else {
@@ -322,7 +330,7 @@ export function serializeNewick(tree: PhyloTree, options: SerializeNewickOptions
       }
       const bl = tree.branchLength[u]!;
       if (u !== tree.rootIndex && Number.isFinite(bl)) {
-        out.push(`:${Number(bl.toFixed(precision))}`);
+        out.push(`:${formatBranchLengthValue(bl, precision)}`);
       }
     }
   }

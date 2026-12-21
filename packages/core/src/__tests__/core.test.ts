@@ -37,6 +37,9 @@ import {
   classifyBranchMutation,
   shouldAutoEnableMetadataColumn,
   formatCollapsedCladeLabel,
+  formatCladeEpidemiologicalSubtext,
+  generateFigureCaption,
+  translateCodon,
   validateSearchRegex,
   reconstructBranchTraitStates,
   type PhyloTree,
@@ -879,5 +882,414 @@ describe('v0.5 Editorial Storytelling, Regex Validation & Session Persistence', 
     expect(restored.viewState.supportLabelDisplay).toBe('off');
     expect(restored.viewState.showCladeWashes).toBe(true);
     expect(restored.viewState.expandLegendRows).toBe(true);
+  });
+});
+
+describe('v0.6 Deep Scientific Validation, Dirty Import Resilience & Cross-Format Round-Trip', () => {
+  const VALIDATOR_SCRIPT = resolve(REPO_ROOT, 'qa/pdf-audit/validate_science.py');
+
+  function runPythonOlsOracle(
+    points: ReadonlyArray<{ tipName: string; date: number; dist: number }>,
+    outlierZThreshold = 2.2
+  ): {
+    validPointCount: number;
+    slope: number;
+    intercept: number;
+    correlationR: number;
+    rSquared: number;
+    tmrca: number | null;
+    rmse: number;
+    outliers: string[];
+  } {
+    const out = execFileSync('python3', [VALIDATOR_SCRIPT], {
+      input: JSON.stringify({ points, outlierZThreshold }),
+      encoding: 'utf-8',
+    });
+    return JSON.parse(out);
+  }
+
+  it('matches independent Python/NumPy closed-form OLS within 1e-9 on BEAST, ML outbreak, and synthetic clock+outlier trees', () => {
+    // 1. beast_mcc_80.nexus
+    const beastTree = parseNexus(readFixture('beast_mcc_80.nexus'));
+    const beastDates = resolveTipDates(beastTree);
+    const beastReg = computeTempEst(beastTree, beastDates);
+    const beastRef = runPythonOlsOracle(
+      beastReg.points.map((p) => ({ tipName: p.tipName, date: p.date, dist: p.rootToTipDistance }))
+    );
+
+    expect(beastReg.validPointCount).toBe(beastRef.validPointCount);
+    expect(Math.abs(beastReg.slope - beastRef.slope)).toBeLessThan(1e-9);
+    expect(Math.abs(beastReg.intercept - beastRef.intercept)).toBeLessThan(1e-9);
+    expect(Math.abs(beastReg.correlationR - beastRef.correlationR)).toBeLessThan(1e-9);
+    expect(Math.abs(beastReg.rSquared - beastRef.rSquared)).toBeLessThan(1e-9);
+    expect(Math.abs(beastReg.tmrca - beastRef.tmrca!)).toBeLessThan(1e-9);
+    expect(Math.abs(beastReg.rmse - beastRef.rmse)).toBeLessThan(1e-9);
+    expect(beastReg.points.filter((p) => p.isOutlier).map((p) => p.tipName).sort()).toEqual(beastRef.outliers);
+
+    // 2. ml_outbreak_205_11orf
+    const mlDir = resolve(REPO_ROOT, 'qa/fixtures/ml_outbreak_205_11orf');
+    const mlTree = parseNewick(readFileSync(resolve(mlDir, 'tree.nwk'), 'utf-8'));
+    const mlMeta = parseMetadataTable(readFileSync(resolve(mlDir, 'metadata.tsv'), 'utf-8'), mlTree);
+    const mlDates = resolveTipDates(mlTree, mlMeta);
+    const mlReg = computeTempEst(mlTree, mlDates);
+    const mlRef = runPythonOlsOracle(
+      mlReg.points.map((p) => ({ tipName: p.tipName, date: p.date, dist: p.rootToTipDistance }))
+    );
+
+    expect(mlReg.validPointCount).toBe(mlRef.validPointCount);
+    expect(Math.abs(mlReg.slope - mlRef.slope)).toBeLessThan(1e-9);
+    expect(Math.abs(mlReg.intercept - mlRef.intercept)).toBeLessThan(1e-9);
+    expect(Math.abs(mlReg.rSquared - mlRef.rSquared)).toBeLessThan(1e-9);
+    expect(Math.abs(mlReg.tmrca - mlRef.tmrca!)).toBeLessThan(1e-9);
+    expect(Math.abs(mlReg.rmse - mlRef.rmse)).toBeLessThan(1e-9);
+    expect(mlReg.points.filter((p) => p.isOutlier).map((p) => p.tipName).sort()).toEqual(mlRef.outliers);
+
+    // 3. Synthetic exact molecular clock (rate = 0.001 subs/site/year, tMRCA = 2020.0) + 1 extreme outlier
+    const synTree = parseNewick(
+      '((T1:0.001,T2:0.002):0.0,(T3:0.003,T4:0.004,T5:0.005,T6:0.006,OUT:0.025):0.0);'
+    );
+    const synDates: Record<string, number> = {
+      T1: 2021.0,
+      T2: 2022.0,
+      T3: 2023.0,
+      T4: 2024.0,
+      T5: 2025.0,
+      T6: 2026.0,
+      OUT: 2023.0,
+    };
+    const synReg = computeTempEst(synTree, synDates);
+    const synRef = runPythonOlsOracle(
+      synReg.points.map((p) => ({ tipName: p.tipName, date: p.date, dist: p.rootToTipDistance }))
+    );
+
+    expect(Math.abs(synReg.slope - synRef.slope)).toBeLessThan(1e-9);
+    expect(Math.abs(synReg.intercept - synRef.intercept)).toBeLessThan(1e-9);
+    expect(Math.abs(synReg.rSquared - synRef.rSquared)).toBeLessThan(1e-9);
+    expect(Math.abs(synReg.tmrca - synRef.tmrca!)).toBeLessThan(1e-9);
+    expect(Math.abs(synReg.rmse - synRef.rmse)).toBeLessThan(1e-9);
+    expect(synReg.points.filter((p) => p.isOutlier).map((p) => p.tipName)).toEqual(['OUT']);
+    expect(synRef.outliers).toEqual(['OUT']);
+  });
+
+  it('verifies hand-computed Fitch ASR, CI, Synapomorphy/Autapomorphy/Homoplasy, +/- strand GFF3 phase offsets, and internal stop codons', () => {
+    const tree = parseNewick(
+      '((((A:0.01,B:0.01)Clade1:0.02,C:0.01)Clade12:0.02,((D:0.01,E:0.01)Clade2:0.02,F:0.01)Clade22:0.02)Ingroup:0.02,(G:0.01,H:0.01,I:0.01)Outgroup:0.02)Root;'
+    );
+    // 30-bp reference ancestral sequence:
+    //  1..12 (+ phase 0, GenePlus):   ATG GCT AAG CCT
+    // 13..20 (+ phase 1, GenePhase1): A | GAT CAG | C
+    // 21..23 (+ phase 0, GeneStop):   TAA
+    // 24..30 (- phase 1, GeneRev):    TTT ATG | G   (revcomp of 29..27 = CAT -> H; pos 28 T->C gives revcomp CGT -> R)
+    const ref = 'ATGGCTAAGCCTAGATCAGCTAATTTATGG';
+    expect(ref.length).toBe(30);
+
+    const mutate = (seq: string, edits: Array<[number, string]>): string => {
+      const arr = seq.split('');
+      for (const [pos1, base] of edits) arr[pos1 - 1] = base;
+      return arr.join('');
+    };
+
+    // Clade1 (A, B): site 5 C->T (GenePlus:A2V synap), site 7 A->G (GenePlus:K3E homoplasy),
+    //                site 17 C->T (GenePhase1:Q2* internal stop), site 28 T->C (GeneRev:H1R reverse strand phase 1)
+    const seqClade1 = mutate(ref, [
+      [5, 'T'],
+      [7, 'G'],
+      [17, 'T'],
+      [28, 'C'],
+    ]);
+    // Tip C: site 6 T->C (GenePlus:A2A synonymous autapomorphy), site 10 gap '-' (must not hallucinate mutation)
+    const seqC = mutate(ref, [
+      [6, 'C'],
+      [10, '-'],
+    ]);
+    // Clade2 (D, E): site 7 A->G (homoplasy matching Clade1!), site 14 G->A (GenePhase1:D1N phase 1 synap),
+    //                site 23 A->G (GeneStop:*1* synonymous stop)
+    const seqClade2 = mutate(ref, [
+      [7, 'G'],
+      [14, 'A'],
+      [23, 'G'],
+    ]);
+    // Tip F: identical to ref except 'N' at site 11 (must not hallucinate mutation)
+    const seqF = mutate(ref, [[11, 'N']]);
+
+    const fasta = [
+      '>A', seqClade1,
+      '>B', seqClade1,
+      '>C', seqC,
+      '>D', seqClade2,
+      '>E', seqClade2,
+      '>F', seqF,
+      '>G', ref,
+      '>H', ref,
+      '>I', ref,
+    ].join('\n');
+
+    const gff3 = [
+      '##gff-version 3',
+      'chr1\tsyn\tCDS\t1\t12\t.\t+\t0\tID=gp;gene=GenePlus',
+      'chr1\tsyn\tCDS\t13\t20\t.\t+\t1\tID=gp1;gene=GenePhase1',
+      'chr1\tsyn\tCDS\t21\t23\t.\t+\t0\tID=gst;gene=GeneStop',
+      'chr1\tsyn\tCDS\t24\t30\t.\t-\t1\tID=grev;gene=GeneRev',
+    ].join('\n');
+
+    const aln = parseFasta(fasta);
+    const feats = parseGff3(gff3);
+    const res = reconstructParsimonyMutations(tree, aln, feats);
+
+    const clade1Id = tree.names.indexOf('Clade1');
+    const clade2Id = tree.names.indexOf('Clade2');
+    const tipCId = tree.names.indexOf('C');
+    const tipFId = tree.names.indexOf('F');
+
+    const c1Muts = res.branchMutations[clade1Id] ?? [];
+    const c2Muts = res.branchMutations[clade2Id] ?? [];
+    const cMuts = res.branchMutations[tipCId] ?? [];
+    const fMuts = res.branchMutations[tipFId] ?? [];
+
+    // Zero hallucinated mutations on gap/N sites
+    expect(fMuts).toHaveLength(0);
+    expect(cMuts.find((m) => m.site === 10)).toBeUndefined();
+
+    // 1. Synapomorphy (+ strand phase 0 non-synonymous)
+    const mA2V = c1Muts.find((m) => m.site === 5)!;
+    expect(mA2V).toBeDefined();
+    expect(mA2V.ntLabel).toBe('C5T');
+    expect(mA2V.aaLabel).toBe('GenePlus:A2V');
+    expect(mA2V.isSynonymous).toBe(false);
+    expect(mA2V.consistencyIndex).toBeCloseTo(1.0, 9);
+    expect(mA2V.classification).toBe('synapomorphy');
+
+    // 2. Autapomorphy (+ strand phase 0 synonymous on terminal tip C)
+    const mA2A = cMuts.find((m) => m.site === 6)!;
+    expect(mA2A).toBeDefined();
+    expect(mA2A.ntLabel).toBe('T6C');
+    expect(mA2A.aaLabel).toBe('GenePlus:A2A');
+    expect(mA2A.isSynonymous).toBe(true);
+    expect(mA2A.consistencyIndex).toBeCloseTo(1.0, 9);
+    expect(mA2A.classification).toBe('autapomorphy');
+
+    // 3. Homoplasy (recurrent A7G independently on Clade1 and Clade2 -> CI = 1/2 = 0.5)
+    const mHomo1 = c1Muts.find((m) => m.site === 7)!;
+    const mHomo2 = c2Muts.find((m) => m.site === 7)!;
+    expect(mHomo1.ntLabel).toBe('A7G');
+    expect(mHomo1.aaLabel).toBe('GenePlus:K3E');
+    expect(mHomo1.consistencyIndex).toBeCloseTo(0.5, 9);
+    expect(mHomo1.occurrenceCount).toBe(2);
+    expect(mHomo1.isHomoplasy).toBe(true);
+    expect(mHomo1.classification).toBe('homoplasy');
+    expect(mHomo2.classification).toBe('homoplasy');
+    expect(res.siteStats[7]).toMatchObject({ minSteps: 1, totalSteps: 2, consistencyIndex: 0.5 });
+
+    // 4. + strand phase=1 offset (GenePhase1:D1N) and internal stop codon (GenePhase1:Q2*)
+    const mD1N = c2Muts.find((m) => m.site === 14)!;
+    expect(mD1N.aaLabel).toBe('GenePhase1:D1N');
+    expect(mD1N.codonPosition).toBe(1);
+    expect(mD1N.isSynonymous).toBe(false);
+
+    const mStop = c1Muts.find((m) => m.site === 17)!;
+    expect(mStop.aaLabel).toBe('GenePhase1:Q2*');
+    expect(mStop.fromAa).toBe('Q');
+    expect(mStop.toAa).toBe('*');
+    expect(mStop.isSynonymous).toBe(false);
+    expect(translateCodon('TAG')).toBe('*');
+
+    // 5. Synonymous stop codon (TAA -> TAG: *1*)
+    const mSynStop = c2Muts.find((m) => m.site === 23)!;
+    expect(mSynStop.aaLabel).toBe('GeneStop:*1*');
+    expect(mSynStop.isSynonymous).toBe(true);
+
+    // 6. Reverse strand ('-') with phase=1 offset (GeneRev:H1R)
+    const mRev = c1Muts.find((m) => m.site === 28)!;
+    expect(mRev.ntLabel).toBe('T28C');
+    expect(mRev.aaLabel).toBe('GeneRev:H1R');
+    expect(mRev.codonPosition).toBe(1);
+    expect(mRev.fromAa).toBe('H');
+    expect(mRev.toAa).toBe('R');
+    expect(mRev.isSynonymous).toBe(false);
+  });
+
+  it('reports duplicate metadata IDs, unmatched tips, trailing whitespace, and mixed/missing dates accurately', () => {
+    const tree = parseNewick('(Tip_A:0.01,Tip_B:0.02,Tip_C:0.03,Tip_D:0.04,Tip_E:0.05);');
+    const dirtyTsv = [
+      'taxon \t state \t collection_date \t ct_val ',
+      'Tip_A \t NSW \t 2024-03-15 \t 19.5 ',
+      'Tip_A\tQLD\t2024-03-20\t21.0', // duplicate ID! last row kept, reported in duplicateMetadataIds
+      'Tip_B\tVIC\t2024-07\tNA', // YYYY-MM date + NA numeric
+      'Tip_C\tNT\t2024\t24.1', // YYYY date
+      'Tip_D\tWA\tUNDATED\t26.0', // missing date
+      'Tip_F\tSA\tnot-a-date\t18.0', // unmatched metadata row (1 edit from Tip_E!)
+    ].join('\n');
+
+    const meta = parseMetadataTable(dirtyTsv, tree);
+    expect(meta.matchReport.duplicateMetadataIds).toEqual(['Tip_A']);
+    expect(meta.matchReport.matchedCount).toBe(4);
+    expect(meta.matchReport.unmatchedTreeTips).toEqual(['Tip_E']);
+    expect(meta.matchReport.unmatchedMetadataRows).toEqual(['Tip_F']);
+    expect(meta.matchReport.fuzzySuggestions[0]).toMatchObject({
+      treeTip: 'Tip_E',
+      candidateMetadataId: 'Tip_F',
+      editDistance: 1,
+    });
+    // Last row kept & whitespace trimmed
+    expect(meta.rowsByTipName['Tip_A']?.['state']).toBe('QLD');
+    expect(meta.rowsByTipName['Tip_A']?.['ct_val']).toBe(21.0);
+
+    const dates = resolveTipDates(tree, meta);
+    expect(dates['Tip_A']).toBeCloseTo(parseDecimalDate('2024-03-20')!, 6);
+    expect(dates['Tip_B']).toBeCloseTo(parseDecimalDate('2024-07')!, 6);
+    expect(dates['Tip_C']).toBeCloseTo(2024.5, 6);
+    expect(dates['Tip_D']).toBeUndefined();
+    expect(dates['Tip_E']).toBeUndefined();
+  });
+
+  it('preserves node supports, rerooting, and exact branch lengths across Newick & NEXUS export round-trips', () => {
+    const mlDir = resolve(REPO_ROOT, 'qa/fixtures/ml_outbreak_205_11orf');
+    const orig = parseNewick(readFileSync(resolve(mlDir, 'tree.nwk'), 'utf-8'));
+    const mid = midpointRoot(orig);
+
+    const nwkText = serializeNewick(mid);
+    const nexText = serializeNexus(mid);
+
+    const fromNwk = parseNewick(nwkText);
+    const fromNex = parseNexus(nexText);
+
+    expect(fromNwk.tipCount).toBe(mid.tipCount);
+    expect(fromNex.tipCount).toBe(mid.tipCount);
+
+    // Compare root-to-tip distances & internal support labels across both formats
+    const origDists = getRootToTipDistances(mid);
+    const nwkDists = getRootToTipDistances(fromNwk);
+    const nexDists = getRootToTipDistances(fromNex);
+
+    const distMap = (t: PhyloTree, d: Float64Array) =>
+      new Map(Array.from(t.tipIndices).map((u) => [t.names[u]!, d[u]!]));
+    const origMap = distMap(mid, origDists);
+    const nwkMap = distMap(fromNwk, nwkDists);
+    const nexMap = distMap(fromNex, nexDists);
+
+    for (const [tip, d] of origMap.entries()) {
+      expect(Math.abs((nwkMap.get(tip) ?? -1) - d)).toBeLessThan(1e-6);
+      expect(Math.abs((nexMap.get(tip) ?? -1) - d)).toBeLessThan(1e-6);
+    }
+
+    // Internal numeric support labels preserved identically in both Newick and NEXUS
+    const collectSupports = (t: PhyloTree) => {
+      const vals: string[] = [];
+      for (let u = 0; u < t.nodeCount; u++) {
+        if (!t.isTip[u] && u !== t.rootIndex && t.names[u]) vals.push(t.names[u]!);
+      }
+      return vals.sort();
+    };
+    const origSups = collectSupports(mid);
+    expect(origSups.length).toBeGreaterThan(50);
+    expect(collectSupports(fromNwk)).toEqual(origSups);
+    expect(collectSupports(fromNex)).toEqual(origSups);
+  });
+
+  it('generates accurate epidemiological clade subtexts, methods captions, and preserves v0.6 .vphy state', () => {
+    const tree = parseNewick('(T1:0.01,T2:0.01,T3:0.01,T4:0.01,T5:0.01);');
+    const meta = parseMetadataTable(
+      'taxon\tstate\nT1\tNSW\nT2\tNSW\nT3\tQLD\nT4\tNT\nT5\tVIC\n',
+      tree
+    );
+    const sub = formatCladeEpidemiologicalSubtext(['T1', 'T2', 'T3', 'T4', 'T5'], meta);
+    expect(sub).toBe('n = 5 · NSW / NT / QLD / +1');
+    expect(formatCladeEpidemiologicalSubtext(['T1', 'T2'], null)).toBe('n = 2');
+
+    const caption = generateFigureCaption({
+      tipCount: 205,
+      collapsedCladeCount: 1,
+      layoutMode: 'rectangular',
+      branchGeometry: 'orthogonal',
+      widthMm: 174,
+      heightMm: 125,
+      branchUnit: 'substitutions',
+      supportDisplayMode: 'branch-weight',
+      supportType: 'sh-alrt',
+      supportScale: '0-1',
+      supportThreshold: 0.7,
+      hasHpdBars: false,
+      palette: 'nature-editorial',
+      colorBranchesBy: 'clade',
+      branchColorMode: 'fitch-ancestral',
+      tipNodeColorBy: 'clade',
+      visibleTrackColumns: ['state', 'host'],
+      bracketSummary: {
+        rule: 'monophyletic',
+        column: 'clade',
+        bracketCount: 4,
+        coveredTips: 192,
+        totalTips: 205,
+        minSize: 5,
+      },
+      spotlight: { mode: 'metadata', column: 'clade', values: ['G6'] },
+      spotlightCount: 24,
+      branchMutationMode: 'major-clades',
+      branchMutationFilter: 'nonsyn-aa',
+      branchMutationSynapomorphiesOnly: true,
+      branchMutationMaxPerBranch: 3,
+      displayedMutationPillCount: 12,
+      genomeTrackMode: 'lollipop-strip',
+      genomeLengthBp: 10965,
+      hasGff3Features: true,
+    });
+    expect(caption).toContain('205 tips');
+    expect(caption).toContain('substitutions per site');
+    expect(caption).toContain('SH-aLRT');
+    expect(caption).toContain('0.95 pt');
+    expect(caption).toContain('monophyletic clades');
+    expect(caption).toContain('192/205 tips');
+    expect(caption).toContain('G6');
+    expect(caption).toContain('Fitch parsimony');
+    expect(caption).toContain('CI = 1.0');
+    expect(caption).toContain('lollipop strip');
+    expect(caption).toContain('Nature Editorial');
+
+    // v0.6 .vphy round-trip
+    const session = createVphySession('v0.6 Figure Studio', {
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      widthMm: 174,
+      heightMm: 125,
+      editorialPreset: 'lineage-mutations',
+      supportDisplayMode: 'branch-weight',
+      branchMutationMode: 'pinned',
+      branchMutationFilter: 'nonsyn-aa',
+      branchMutationSynapomorphiesOnly: true,
+      branchMutationMaxPerBranch: 4,
+      pinnedMutationNodeIds: [5, 19],
+      genomeTrackMode: 'lollipop-strip',
+      lollipopPosition: 'bottom',
+      customCladeLabels: { 19: '2024–25 Re-emergence Wave' },
+      ladderize: 'down',
+      collapsedNodeIds: [],
+      showTipLabels: true,
+      showHpdBars: false,
+      showNodeSupports: true,
+      showScaleBar: true,
+      showLegends: true,
+      supportThreshold: 0.7,
+      showSnpTrack: false,
+      snpTrackMode: 'nt',
+      genomeWindow: null,
+      showGenomeMap: false,
+      showRecombination: false,
+      tracks: [],
+      colorBranchesBy: 'clade',
+      dateColumn: null,
+      searchQuery: '',
+      selectedNodeId: null,
+      highlightedTipIds: [],
+      showTempEstPanel: false,
+      showCladeInspector: false,
+    });
+    const restored = parseVphySession(serializeVphySession(session));
+    expect(restored.viewState.supportDisplayMode).toBe('branch-weight');
+    expect(restored.viewState.branchMutationMode).toBe('pinned');
+    expect(restored.viewState.branchMutationMaxPerBranch).toBe(4);
+    expect(restored.viewState.pinnedMutationNodeIds).toEqual([5, 19]);
+    expect(restored.viewState.genomeTrackMode).toBe('lollipop-strip');
+    expect(restored.viewState.lollipopPosition).toBe('bottom');
+    expect(restored.viewState.customCladeLabels).toEqual({ 19: '2024–25 Re-emergence Wave' });
   });
 });

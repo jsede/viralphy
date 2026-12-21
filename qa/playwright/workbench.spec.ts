@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { BBox, DebugSceneSnapshot, Point2D } from '@viralphy/scene-graph';
 
@@ -81,6 +81,10 @@ function assertGeometryInvariants(
   clippedLabels: number;
   maxTrackYErrorPt: number;
   legendOverlaps: number;
+  mutationPillOverlaps: number;
+  clippedMutationPills: number;
+  lollipopOverlaps: number;
+  clippedLollipops: number;
 } {
   const { content } = snap.regions;
   const pageRect: BBox = { minX: 0, minY: 0, maxX: snap.widthPt, maxY: snap.heightPt };
@@ -91,6 +95,10 @@ function assertGeometryInvariants(
   let clippedHpds = 0;
   let maxTrackYErrorPt = 0;
   let legendOverlaps = 0;
+  let mutationPillOverlaps = 0;
+  let clippedMutationPills = 0;
+  let lollipopOverlaps = 0;
+  let clippedLollipops = 0;
 
   // 1. Zero overlapping visible tip/bracket/callout labels (exact OBB SAT)
   //    & ALL 4 rotated OBB corners strictly inside [0, widthPt] × [0, heightPt] + content margins
@@ -201,6 +209,48 @@ function assertGeometryInvariants(
     }
   }
 
+  // 6. Inline branch mutation pills: zero pairwise overlaps, zero tip/legend collisions, inside page margins
+  for (let i = 0; i < snap.mutationPillBoxes.length; i++) {
+    const a = snap.mutationPillBoxes[i]!;
+    if (!isObbInsideRect(a.obb, pageRect, 0) || !isObbInsideRect(a.obb, content, 0.5)) {
+      clippedMutationPills++;
+    }
+    for (let j = i + 1; j < snap.mutationPillBoxes.length; j++) {
+      if (obbsOverlapStrict(a.obb, snap.mutationPillBoxes[j]!.obb)) {
+        mutationPillOverlaps++;
+      }
+    }
+    for (const lbl of snap.tipLabelBoxes) {
+      if (obbsOverlapStrict(a.obb, lbl.obb)) {
+        mutationPillOverlaps++;
+      }
+    }
+    if (snap.regions.legend && boxesOverlapStrict(a.bbox, snap.regions.legend)) {
+      mutationPillOverlaps++;
+    }
+  }
+
+  // 7. Genome lollipop strip labels: zero pairwise overlaps, zero header/legend collisions, inside page margins
+  for (let i = 0; i < snap.lollipopLabelBoxes.length; i++) {
+    const a = snap.lollipopLabelBoxes[i]!;
+    if (!isObbInsideRect(a.obb, pageRect, 0) || !isObbInsideRect(a.obb, content, 0.5)) {
+      clippedLollipops++;
+    }
+    for (let j = i + 1; j < snap.lollipopLabelBoxes.length; j++) {
+      if (obbsOverlapStrict(a.obb, snap.lollipopLabelBoxes[j]!.obb)) {
+        lollipopOverlaps++;
+      }
+    }
+    for (const hdr of snap.trackHeaderBoxes) {
+      if (obbsOverlapStrict(a.obb, hdr.obb)) {
+        lollipopOverlaps++;
+      }
+    }
+    if (snap.regions.legend && boxesOverlapStrict(a.bbox, snap.regions.legend)) {
+      lollipopOverlaps++;
+    }
+  }
+
   expect(tipLabelOverlaps, `${label}: overlapping visible tip labels`).toBe(0);
   expect(trackHeaderOverlaps, `${label}: overlapping track headers`).toBe(0);
   expect(clippedTrackHeaders, `${label}: clipped rotated track headers outside [0, widthPt] × [0, heightPt] or margins`).toBe(0);
@@ -209,6 +259,10 @@ function assertGeometryInvariants(
   expect(maxTrackYErrorPt, `${label}: track row y-alignment error > 0.01 pt`).toBeLessThanOrEqual(0.01);
   expect(legendOverlaps, `${label}: legend overlaps tree/tracks`).toBe(0);
   expect(bracketOverlaps, `${label}: clade bracket lane overlaps tree/tracks/legend`).toBe(0);
+  expect(mutationPillOverlaps, `${label}: overlapping branch mutation pills`).toBe(0);
+  expect(clippedMutationPills, `${label}: clipped branch mutation pills`).toBe(0);
+  expect(lollipopOverlaps, `${label}: overlapping genome lollipop labels`).toBe(0);
+  expect(clippedLollipops, `${label}: clipped genome lollipop labels`).toBe(0);
 
   return {
     tipLabelOverlaps,
@@ -218,6 +272,10 @@ function assertGeometryInvariants(
     clippedLabels,
     maxTrackYErrorPt,
     legendOverlaps,
+    mutationPillOverlaps,
+    clippedMutationPills,
+    lollipopOverlaps,
+    clippedLollipops,
   };
 }
 
@@ -357,12 +415,14 @@ async function captureAndExportPdf(
     expect(existsSync(svgDest)).toBe(true);
   }
 
-  // Hardened pdftotext expectation: tips/brackets/callouts + axes + ALL enabled track headers + ALL visible legend strings
+  // Hardened pdftotext expectation: tips/brackets/callouts + axes + ALL enabled track headers + ALL visible legend strings + mutation pills + lollipop labels
   const expectedTexts = [
     ...snap.visibleTipLabelTexts,
     ...snap.visibleAxisTexts,
     ...snap.visibleTrackHeaderTexts,
     ...snap.visibleLegendTexts,
+    ...snap.visibleMutationPillTexts,
+    ...snap.visibleLollipopTexts,
   ];
   const treeWidthPt = Number((snap.regions.tree.maxX - snap.regions.tree.minX).toFixed(2));
   const expectedMeta = {
@@ -398,9 +458,10 @@ async function captureAndExportPdf(
   };
 }
 
-test.describe('viralphy Milestone 4 & v0.4 Autonomous E2E, Zero-Egress, Perf & Vector QA', () => {
-  test('enforces zero network egress, verifies 3 demos + 5 torture/regression fixtures, autofit, perf budget, geometry & real PDF/SVG export', async ({
+test.describe('viralphy Milestone 4 & v0.6 Figure Studio Autonomous E2E, Zero-Egress, Perf & Vector QA', () => {
+  test('enforces zero network egress, verifies 3 demos + 5 torture/regression fixtures, v0.6 studio modes, fresh-context .vphy parity, autofit, perf budget, geometry & real PDF/SVG export', async ({
     page,
+    browser,
   }) => {
     mkdirSync(OUT_DIR, { recursive: true });
 
@@ -1193,6 +1254,389 @@ test.describe('viralphy Milestone 4 & v0.4 Autonomous E2E, Zero-Egress, Perf & V
     expect(matrixSnap.branchGeometry).toBe('orthogonal');
     expect(matrixSnap.tipAlignment).toBe('aligned');
     expect(matrixSnap.regions.snpHighlighter).not.toBeNull();
+
+    // -----------------------------------------------------------------------
+    // 6k. v0.6 Lineage Mutations Preset (Inline Branch Mutation Pills + Top & Bottom Genome Lollipop Strip)
+    // -----------------------------------------------------------------------
+    await page.click('[data-testid="preset-lineage-mutations"]');
+    await waitForIdle(page);
+    const linMutSnap = await getDebugScene(page);
+    expect(linMutSnap.branchMutationMode).toBe('major-clades');
+    expect(linMutSnap.genomeTrackMode).toBe('lollipop-strip');
+    expect(linMutSnap.regions.metadataTracks).toBeNull();
+    expect(linMutSnap.regions.snpHighlighter).toBeNull();
+    expect(linMutSnap.regions.genomeMap).not.toBeNull();
+    expect(linMutSnap.mutationPillBoxes.length).toBeGreaterThan(0);
+    expect(linMutSnap.lollipopLabelBoxes.length).toBeGreaterThan(0);
+    await page.screenshot({ path: resolve(OUT_DIR, 'ui_ml_205_lineage_mutations.png') });
+    exportRecords.push(
+      await captureAndExportPdf(page, 'ml_outbreak_205_lineage_mutations_174mm', {
+        exportSvg: true,
+        requiredTrackHeaders: [],
+      })
+    );
+
+    // Verify Bottom Lollipop Anchor placement & zero overlaps, then return to Top
+    await page.click('[data-testid="lollipop-pos-bottom"]');
+    await waitForIdle(page);
+    const linMutBottomSnap = await getDebugScene(page);
+    expect(linMutBottomSnap.lollipopLabelBoxes.length).toBeGreaterThan(0);
+    assertGeometryInvariants(linMutBottomSnap, 'ml_outbreak_205_lineage_mutations_bottom', []);
+    await page.click('[data-testid="lollipop-pos-top"]');
+    await waitForIdle(page);
+
+    // -----------------------------------------------------------------------
+    // 6l. v0.6 Pin Branch Mutations + Editable Custom Clade Label + Classic Monograph (Support-by-Weight)
+    //     + Save v0.6 .vphy session & 300 DPI canvas capture for fresh-context round-trip SSIM >= 0.99
+    // -----------------------------------------------------------------------
+    const pinnedBranchNodeId = await page.evaluate(async () => {
+      const qa = (window as unknown as {
+        __VIRALPHY_QA__: { selectNode: (nid: number | null, open?: boolean) => void };
+      }).__VIRALPHY_QA__;
+      const sc = (window as unknown as { __DEBUG_SCENE__: DebugSceneSnapshot }).__DEBUG_SCENE__;
+      const tipSet = new Set(sc.tipRows.map((r) => r.nodeIndex));
+      let fallback = -1;
+      for (let nid = 1; nid < 120; nid++) {
+        if (tipSet.has(nid)) continue;
+        qa.selectNode(nid, true);
+        await new Promise((r) => setTimeout(r, 15));
+        const subtext = document.querySelector('[data-testid="clade-subtext-preview"]')?.textContent ?? '';
+        const m = subtext.match(/n = (\d+)/);
+        const sz = m ? Number(m[1]) : 0;
+        if (sz >= 15 && sz <= 80) {
+          if (fallback < 0) fallback = nid;
+          const synaps = document.querySelectorAll('[data-testid="mut-badge-synapomorphy"]').length;
+          if (synaps > 0) return nid;
+        }
+      }
+      return fallback;
+    });
+    expect(pinnedBranchNodeId).toBeGreaterThan(0);
+    await waitForIdle(page);
+
+    await page.click('[data-testid="btn-pin-branch-mutations"]');
+    await expect(page.locator('[data-testid="btn-pin-branch-mutations"]')).toContainText('Pinned on Figure');
+    await page.fill('[data-testid="input-custom-clade-label"]', '2024–25 Re-emergence Wave');
+    const subtextPreview = (await page.locator('[data-testid="clade-subtext-preview"]').textContent()) ?? '';
+    expect(subtextPreview).toMatch(/Subtext:\s*n = \d+\s*·/);
+
+    // Close inspector before rendering Classic Monograph proof
+    await page.evaluate(() => {
+      (window as unknown as { __VIRALPHY_QA__: { selectNode: (nid: number | null, open?: boolean) => void } })
+        .__VIRALPHY_QA__.selectNode(null, false);
+    });
+    await page.click('[data-testid="preset-classic-monograph"]');
+    await waitForIdle(page);
+    const monoSnap = await getDebugScene(page);
+    expect(monoSnap.supportDisplayMode).toBe('branch-weight');
+    expect(monoSnap.palette).toBe('monochrome-accent');
+    expect(monoSnap.branchGeometry).toBe('orthogonal');
+    expect(monoSnap.tipAlignment).toBe('at-tips');
+    expect(monoSnap.visibleLegendTexts).toContain('≥0.95');
+    expect(monoSnap.visibleLegendTexts).toContain('<0.70');
+    expect(
+      monoSnap.visibleCladeBracketTexts.some(
+        (t) => t.startsWith('2024–25 Re-emergence Wave') && /n = \d+/.test(t)
+      ),
+      `Expected custom clade bracket with subtext, got: ${JSON.stringify(monoSnap.visibleCladeBracketTexts)}`
+    ).toBe(true);
+    await page.screenshot({ path: resolve(OUT_DIR, 'ui_ml_205_classic_monograph.png') });
+    exportRecords.push(
+      await captureAndExportPdf(page, 'ml_outbreak_205_classic_monograph_174mm', {
+        exportSvg: true,
+        requiredTrackHeaders: [],
+      })
+    );
+
+    // Enable Pinned Branches mutations alongside Classic Monograph + Custom Clade Label & save .vphy for fresh-context SSIM >= 0.99 check
+    await page.selectOption('[data-testid="branch-mutation-mode-select"]', 'pinned');
+    await waitForIdle(page);
+    const beforeVphyUrl = await page.evaluate(() =>
+      (
+        window as unknown as {
+          __VIRALPHY_QA__: { renderExactPageDataUrl: (dpi?: number) => string | null };
+        }
+      ).__VIRALPHY_QA__.renderExactPageDataUrl(300)
+    );
+    expect(beforeVphyUrl).toBeTruthy();
+    writeFileSync(
+      resolve(OUT_DIR, 'vphy_roundtrip_before.png'),
+      Buffer.from(beforeVphyUrl!.replace(/^data:image\/png;base64,/, ''), 'base64')
+    );
+
+    const [v06VphyDownload] = await Promise.all([
+      page.waitForEvent('download', { timeout: 20_000 }),
+      page.click('[data-testid="btn-save-vphy"]'),
+    ]);
+    const v06VphyPath = resolve(OUT_DIR, 'ml_v06_studio_roundtrip.vphy');
+    await v06VphyDownload.saveAs(v06VphyPath);
+    expect(existsSync(v06VphyPath)).toBe(true);
+
+    // -----------------------------------------------------------------------
+    // 6m. v0.6 Circular Layout with Concentric Vector Metadata Rings + Bottom Legend + SNP Pause & Auto-Restore
+    // -----------------------------------------------------------------------
+    await page.click('[data-testid="preset-surveillance-matrix"]');
+    await waitForIdle(page);
+    expect((await getDebugScene(page)).regions.snpHighlighter).not.toBeNull();
+
+    await page.click('[data-testid="layout-circular"]');
+    await waitForSceneSpec(page, { layout: 'circular' });
+    const circRingsSnap = await getDebugScene(page);
+    expect(circRingsSnap.circularRingCount).toBeGreaterThanOrEqual(3);
+    expect(circRingsSnap.ringSectorCount).toBeGreaterThan(100);
+    expect(circRingsSnap.regions.legend).not.toBeNull();
+    expect(circRingsSnap.visibleLegendTexts.length).toBeGreaterThan(0);
+
+    await expect(page.locator('[data-testid="circular-snp-paused-notice"]')).toBeVisible();
+    await expect(page.locator('[data-testid="circular-snp-paused-notice"]')).toContainText(
+      'Linear SNP matrix paused in Circular view — restored when returning to Rectangular'
+    );
+    await expect(page.locator('[data-testid="viewport-label-readout"]')).toContainText('labels shown');
+
+    await page.screenshot({ path: resolve(OUT_DIR, 'ui_ml_205_circular_rings.png') });
+    exportRecords.push(
+      await captureAndExportPdf(page, 'ml_outbreak_205_circular_rings_174mm', {
+        exportSvg: true,
+        requiredTrackHeaders: mlDefaultHeaders,
+      })
+    );
+
+    // Returning to Rectangular automatically restores SNP matrix without user re-toggling
+    await page.click('[data-testid="layout-rectangular"]');
+    await waitForSceneSpec(page, { layout: 'rectangular' });
+    expect((await getDebugScene(page)).regions.snpHighlighter).not.toBeNull();
+    await expect(page.locator('[data-testid="circular-snp-paused-notice"]')).toHaveCount(0);
+
+    // -----------------------------------------------------------------------
+    // 6n. v0.6 Audit Ergonomics (Ladderize ↓/↑, Inspect | Reroot, Undo Reroot, Tip Leader Hint,
+    //     Copy Caption, Export Newick/NEXUS, & 100% Local Privacy Provenance Popover)
+    // -----------------------------------------------------------------------
+    await expect(page.locator('[data-testid="btn-ladderize-down"]')).toContainText('Ladderize ↓');
+    await expect(page.locator('[data-testid="btn-ladderize-up"]')).toContainText('Ladderize ↑');
+    await expect(page.locator('[data-testid="click-mode-inspect"]')).toContainText('Inspect');
+    await expect(page.locator('[data-testid="click-mode-reroot"]')).toContainText('Reroot');
+    await expect(page.locator('[data-testid="btn-undo-reroot"]')).toBeDisabled();
+
+    await page.click('[data-testid="btn-midpoint-root"]');
+    await waitForIdle(page);
+    await expect(page.locator('[data-testid="btn-undo-reroot"]')).toBeEnabled();
+    const afterMidRootDepth = await page.evaluate(() =>
+      (window as unknown as { __VIRALPHY_QA__: { getStateSummary: () => { rootHistoryDepth: number } } })
+        .__VIRALPHY_QA__.getStateSummary().rootHistoryDepth
+    );
+    expect(afterMidRootDepth).toBe(1);
+
+    await page.click('[data-testid="btn-undo-reroot"]');
+    await waitForIdle(page);
+    await expect(page.locator('[data-testid="btn-undo-reroot"]')).toBeDisabled();
+    const afterUndoDepth = await page.evaluate(() =>
+      (window as unknown as { __VIRALPHY_QA__: { getStateSummary: () => { rootHistoryDepth: number } } })
+        .__VIRALPHY_QA__.getStateSummary().rootHistoryDepth
+    );
+    expect(afterUndoDepth).toBe(0);
+
+    // Tip Leader Lines muted hint in Focal Callouts mode
+    await page.selectOption('[data-testid="tip-label-mode-select"]', 'focal');
+    await waitForIdle(page);
+    await expect(page.locator('[data-testid="leader-lines-hint"]')).toHaveText('Always on for Focal Callouts');
+    await page.selectOption('[data-testid="tip-label-mode-select"]', 'auto');
+    await waitForIdle(page);
+
+    // Copy Caption + Export Newick & BEAST NEXUS downloads
+    await page.click('[data-testid="btn-export-more"]');
+    await page.click('[data-testid="btn-copy-caption"]');
+    const generatedCaption = await page.evaluate(() =>
+      (window as unknown as { __VIRALPHY_QA__: { getGeneratedCaption: () => string } })
+        .__VIRALPHY_QA__.getGeneratedCaption()
+    );
+    expect(generatedCaption).toContain('205 tips');
+    expect(generatedCaption).toContain('substitutions per site');
+    expect(generatedCaption).toContain('Nature Editorial');
+
+    const [nwkDownload] = await Promise.all([
+      page.waitForEvent('download', { timeout: 20_000 }),
+      page.click('[data-testid="btn-export-newick"]'),
+    ]);
+    const nwkOutPath = resolve(OUT_DIR, 'ml_outbreak_205_export.nwk');
+    await nwkDownload.saveAs(nwkOutPath);
+    const nwkText = readFileSync(nwkOutPath, 'utf-8').trim();
+    expect(nwkText.endsWith(';')).toBe(true);
+    expect(nwkText).toContain('SYN_OUT_001');
+
+    await page.click('[data-testid="btn-export-more"]');
+    const [nexDownload] = await Promise.all([
+      page.waitForEvent('download', { timeout: 20_000 }),
+      page.click('[data-testid="btn-export-nexus"]'),
+    ]);
+    const nexOutPath = resolve(OUT_DIR, 'ml_outbreak_205_export.nexus');
+    await nexDownload.saveAs(nexOutPath);
+    const nexText = readFileSync(nexOutPath, 'utf-8');
+    expect(nexText.startsWith('#NEXUS')).toBe(true);
+    expect(nexText).toContain('SYN_OUT_001');
+
+    // Clickable 100% Local Privacy & Provenance Popover
+    await page.click('[data-testid="btn-privacy-badge"]');
+    const privacyPopover = page.locator('[data-testid="privacy-popover"]');
+    await expect(privacyPopover).toBeVisible();
+    await expect(privacyPopover).toContainText("connect-src 'none'");
+    await expect(privacyPopover).toContainText('Zero browser persistence');
+    await expect(privacyPopover).toContainText('.vphy');
+    const embedToggle = page.locator('[data-testid="toggle-vphy-embed-data"]');
+    await expect(embedToggle).toBeChecked();
+    await embedToggle.uncheck();
+    await expect(embedToggle).not.toBeChecked();
+    await embedToggle.check();
+    await expect(embedToggle).toBeChecked();
+    await page.keyboard.press('Escape');
+    await expect(privacyPopover).toHaveCount(0);
+
+    // -----------------------------------------------------------------------
+    // 6o. Dirty Metadata Import Diagnostics & Multi-Load Zero-Bleed Resilience
+    // -----------------------------------------------------------------------
+    const origMetaLines = readFileSync(resolve(ML_DIR, 'metadata.tsv'), 'utf-8').trimEnd().split('\n');
+    const dirtyLines = [origMetaLines[0]!];
+    for (let i = 1; i < origMetaLines.length; i++) {
+      const line = origMetaLines[i]!;
+      if (i === 1) {
+        // Trailing spaces + duplicate tip row
+        dirtyLines.push(`${line}   `);
+        dirtyLines.push(line);
+      } else if (i === 2) {
+        // Rename tip ID slightly so 1 tree tip becomes unmatched with edit distance 1 suggestion
+        dirtyLines.push(line.replace(/^([^\t]+)/, '$1x'));
+      } else {
+        dirtyLines.push(line);
+      }
+    }
+    const dirtyMetaPath = resolve(OUT_DIR, 'dirty_ml_metadata.tsv');
+    writeFileSync(dirtyMetaPath, dirtyLines.join('\n') + '\n', 'utf-8');
+    await page.setInputFiles('[data-testid="file-input"]', dirtyMetaPath);
+    await waitForIdle(page);
+
+    await expect(page.locator('[data-testid="diag-duplicate-metadata"]')).toBeVisible();
+    await expect(page.locator('[data-testid="diag-unmatched-tips"]')).toBeVisible();
+    const dirtyDiag = await page.evaluate(() =>
+      (
+        window as unknown as {
+          __VIRALPHY_QA__: {
+            getStateSummary: () => { duplicateMetadataCount: number; unmatchedTipCount: number };
+          };
+        }
+      ).__VIRALPHY_QA__.getStateSummary()
+    );
+    expect(dirtyDiag.duplicateMetadataCount).toBe(1);
+    expect(dirtyDiag.unmatchedTipCount).toBe(1);
+
+    // Load a completely different dataset (beast_mcc_80) over styled ml_outbreak_205 -> verify ZERO state bleed!
+    await page.setInputFiles('[data-testid="file-input"]', [
+      resolve(FIXTURES_DIR, 'beast_mcc_80.nexus'),
+      resolve(FIXTURES_DIR, 'beast_mcc_80.tsv'),
+    ]);
+    await waitForTipCount(page, 80);
+    const postReloadSummary = await page.evaluate(() =>
+      (
+        window as unknown as {
+          __VIRALPHY_QA__: {
+            getStateSummary: () => {
+              pinnedMutationNodeIds: number[];
+              customCladeLabels: Record<number, string>;
+              collapsedNodeIds: number[];
+              spotlightActive: boolean;
+              hasAlignment: boolean;
+              rootHistoryDepth: number;
+              duplicateMetadataCount: number;
+            };
+          };
+        }
+      ).__VIRALPHY_QA__.getStateSummary()
+    );
+    expect(postReloadSummary.pinnedMutationNodeIds).toEqual([]);
+    expect(postReloadSummary.customCladeLabels).toEqual({});
+    expect(postReloadSummary.collapsedNodeIds).toEqual([]);
+    expect(postReloadSummary.spotlightActive).toBe(false);
+    expect(postReloadSummary.hasAlignment).toBe(false);
+    expect(postReloadSummary.rootHistoryDepth).toBe(0);
+    expect(postReloadSummary.duplicateMetadataCount).toBe(0);
+
+    // -----------------------------------------------------------------------
+    // 6p. True Fresh-Browser-Context .vphy Round-Trip Parity (SSIM >= 0.99 verified in compare_ssim.py)
+    // -----------------------------------------------------------------------
+    const freshCtx = await browser.newContext({
+      viewport: { width: 1440, height: 960 },
+      deviceScaleFactor: 2,
+      acceptDownloads: true,
+    });
+    const freshPage = await freshCtx.newPage();
+    freshPage.on('request', (req) => {
+      const url = req.url();
+      const allowed =
+        url.startsWith('http://127.0.0.1:4173') ||
+        url.startsWith('http://localhost:4173') ||
+        url.startsWith('data:') ||
+        url.startsWith('blob:');
+      if (!allowed) externalRequests.push(`[freshCtx] ${req.method()} ${url}`);
+    });
+    freshPage.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(`[freshCtx] ${msg.text()}`);
+    });
+    freshPage.on('pageerror', (err) => {
+      pageErrors.push(`[freshCtx] ${err.message}`);
+    });
+
+    await freshPage.goto('/', { waitUntil: 'networkidle' });
+    await freshPage.waitForSelector('.workbench-root[data-fonts-ready="true"]', { timeout: 20_000 });
+    await waitForIdle(freshPage);
+    await freshPage.setInputFiles('[data-testid="file-input"]', v06VphyPath);
+    await freshPage.waitForFunction(
+      () => {
+        const qa = (
+          window as unknown as {
+            __VIRALPHY_QA__?: {
+              getStateSummary: () => { tipCount: number; supportDisplayMode: string };
+            };
+          }
+        ).__VIRALPHY_QA__;
+        return (
+          document.querySelector('.busy-bar') === null &&
+          qa?.getStateSummary().tipCount === 205 &&
+          qa?.getStateSummary().supportDisplayMode === 'branch-weight'
+        );
+      },
+      { timeout: 30_000 }
+    );
+    await waitForIdle(freshPage);
+
+    const freshState = await freshPage.evaluate(() => {
+      const qa = (
+        window as unknown as {
+          __VIRALPHY_QA__: {
+            getStateSummary: () => {
+              supportDisplayMode: string;
+              branchMutationMode: string;
+              pinnedMutationNodeIds: number[];
+              customCladeLabels: Record<number, string>;
+              palette: string;
+            };
+            renderExactPageDataUrl: (dpi?: number) => string | null;
+          };
+        }
+      ).__VIRALPHY_QA__;
+      return {
+        summary: qa.getStateSummary(),
+        dataUrl: qa.renderExactPageDataUrl(300),
+      };
+    });
+    expect(freshState.summary.supportDisplayMode).toBe('branch-weight');
+    expect(freshState.summary.branchMutationMode).toBe('pinned');
+    expect(freshState.summary.pinnedMutationNodeIds).toEqual([pinnedBranchNodeId]);
+    expect(Object.values(freshState.summary.customCladeLabels)).toContain('2024–25 Re-emergence Wave');
+    expect(freshState.summary.palette).toBe('monochrome-accent');
+    expect(freshState.dataUrl).toBeTruthy();
+    writeFileSync(
+      resolve(OUT_DIR, 'vphy_roundtrip_after.png'),
+      Buffer.from(freshState.dataUrl!.replace(/^data:image\/png;base64,/, ''), 'base64')
+    );
+    await freshCtx.close();
 
     // -----------------------------------------------------------------------
     // Final strict Zero-Egress & Zero-Error Assertions

@@ -9,12 +9,16 @@ import type {
   BracketGroupingRule,
   BranchColorMode,
   BranchGeometryStyle,
+  BranchMutationCalloutMode,
+  BranchMutationFilterMode,
   BranchUnit,
   ContinuousPaletteName,
   EditorialPaletteId,
   FocalCategoryFilter,
   GenomeFeature,
+  GenomeTrackMode,
   JournalPresetId,
+  LollipopPosition,
   MetadataTable,
   ParsimonyResult,
   PhyloTree,
@@ -22,6 +26,7 @@ import type {
   ResolvedSupportScale,
   SnpTrackMode,
   SpotlightFilter,
+  SupportDisplayMode,
   SupportLabelDisplay,
   SupportScale,
   SupportType,
@@ -57,6 +62,23 @@ export interface BBox {
   readonly maxY: number;
 }
 
+export interface AnnularSectorSpec {
+  readonly cx: number;
+  readonly cy: number;
+  readonly innerR: number;
+  readonly outerR: number;
+  readonly startAngle: number;
+  readonly endAngle: number;
+}
+
+export interface CircularArcSpec {
+  readonly cx: number;
+  readonly cy: number;
+  readonly r: number;
+  readonly startAngle: number;
+  readonly endAngle: number;
+}
+
 export interface SceneMetadataTag {
   readonly role?:
     | 'background'
@@ -66,15 +88,20 @@ export interface SceneMetadataTag {
     | 'collapsed-clade'
     | 'hpd-bar'
     | 'node-support'
+    | 'mutation-pill'
     | 'tip-label'
     | 'clade-bracket'
     | 'callout-line'
     | 'axis-label'
     | 'axis-line'
     | 'track-cell'
+    | 'ring-sector'
     | 'track-header'
     | 'snp-cell'
     | 'genome-orf'
+    | 'lollipop-stem'
+    | 'lollipop-dot'
+    | 'lollipop-label'
     | 'recomb-bar'
     | 'legend-box'
     | 'legend-item'
@@ -113,6 +140,10 @@ export interface ScenePath extends SceneNodeBase {
   readonly d: string;
   /** Optional native cubic Bezier tuple [x0, y0, c1x, c1y, c2x, c2y, x1, y1] for fast Canvas bezierCurveTo & native PDF `c` emission */
   readonly cubicCurve?: readonly [number, number, number, number, number, number, number, number];
+  /** Optional native annular sector spec for exact Canvas `arc` + PDF cubic-Bezier vector emission */
+  readonly annularSector?: AnnularSectorSpec;
+  /** Optional native circular arc spec for exact Canvas `arc` + PDF cubic-Bezier stroke emission */
+  readonly circularArc?: CircularArcSpec;
   readonly fill?: string;
   readonly stroke?: string;
   readonly strokeWidth?: number;
@@ -228,8 +259,12 @@ export interface CladeBracketSpan {
   readonly startRow: number;
   readonly endRow: number;
   readonly displayText: string;
-  /** Internal node index when grouped by 'monophyletic' rule */
+  /** Optional muted narrative/epidemiological subtext (e.g. "n = 37 · NSW / QLD / NT") */
+  readonly subtext?: string;
+  /** Internal node index when grouped by 'monophyletic' rule or custom clade callout */
   readonly nodeIndex?: number;
+  /** Optional custom accent color */
+  readonly color?: string;
 }
 
 export interface BracketSummary {
@@ -271,6 +306,10 @@ export interface SceneGraph {
   readonly effectiveTipFontPt: number;
   readonly branchGeometry: BranchGeometryStyle;
   readonly branchColorMode: BranchColorMode;
+  readonly supportDisplayMode: SupportDisplayMode;
+  readonly branchMutationMode: BranchMutationCalloutMode;
+  readonly genomeTrackMode: GenomeTrackMode;
+  readonly circularRingCount: number;
   readonly spotlightActive: boolean;
   readonly spotlightCount: number;
   readonly effectiveBranchUnit: BranchUnit;
@@ -290,6 +329,8 @@ export interface SceneGraph {
   readonly visibleAxisTexts: readonly string[];
   readonly visibleTrackHeaderTexts: readonly string[];
   readonly visibleLegendTexts: readonly string[];
+  readonly visibleMutationPillTexts: readonly string[];
+  readonly visibleLollipopTexts: readonly string[];
   readonly stats: {
     readonly totalNodes: number;
     readonly renderedTips: number;
@@ -297,6 +338,8 @@ export interface SceneGraph {
     readonly totalFocalCandidates: number;
     readonly collapsedClades: number;
     readonly primitiveCount: number;
+    readonly mutationPillCount: number;
+    readonly lollipopMutationCount: number;
   };
 }
 
@@ -334,8 +377,17 @@ export interface LayoutInput {
   readonly tipNodeShapeBy?: string | null;
   readonly spotlight?: SpotlightFilter | null;
   readonly spotlightTipIds?: ReadonlySet<number>;
+  readonly supportDisplayMode?: SupportDisplayMode;
   readonly supportLabelDisplay?: SupportLabelDisplay;
   readonly showCladeWashes?: boolean;
+  readonly branchMutationMode?: BranchMutationCalloutMode;
+  readonly branchMutationFilter?: BranchMutationFilterMode;
+  readonly branchMutationSynapomorphiesOnly?: boolean;
+  readonly branchMutationMaxPerBranch?: number;
+  readonly pinnedMutationNodeIds?: ReadonlySet<number>;
+  readonly genomeTrackMode?: GenomeTrackMode;
+  readonly lollipopPosition?: LollipopPosition;
+  readonly customCladeLabels?: Readonly<Record<number, string>>;
   readonly collapsedNodeIds?: ReadonlySet<number>;
   readonly showTipLabels?: boolean;
   readonly tipLabelMode?: TipLabelMode;
@@ -395,6 +447,11 @@ export interface DebugSceneSnapshot {
   readonly effectiveTipFontPt: number;
   readonly branchGeometry: BranchGeometryStyle;
   readonly branchColorMode: BranchColorMode;
+  readonly supportDisplayMode: SupportDisplayMode;
+  readonly branchMutationMode: BranchMutationCalloutMode;
+  readonly genomeTrackMode: GenomeTrackMode;
+  readonly circularRingCount: number;
+  readonly ringSectorCount: number;
   readonly spotlightActive: boolean;
   readonly spotlightCount: number;
   readonly totalFocalCandidates: number;
@@ -408,6 +465,8 @@ export interface DebugSceneSnapshot {
   readonly regions: SceneRegions;
   readonly tipLabelBoxes: readonly DebugTextBox[];
   readonly trackHeaderBoxes: readonly DebugTextBox[];
+  readonly mutationPillBoxes: readonly DebugTextBox[];
+  readonly lollipopLabelBoxes: readonly DebugTextBox[];
   readonly bracketBoxes: readonly { readonly id: string; readonly kind: SceneNode['kind']; readonly bbox: BBox }[];
   readonly tipMarkerBoxes: readonly { readonly id: string; readonly nodeIndex?: number; readonly bbox: BBox }[];
   readonly hpdBoxes: readonly { readonly id: string; readonly nodeIndex?: number; readonly bbox: BBox }[];
@@ -420,4 +479,6 @@ export interface DebugSceneSnapshot {
   readonly visibleAxisTexts: readonly string[];
   readonly visibleTrackHeaderTexts: readonly string[];
   readonly visibleLegendTexts: readonly string[];
+  readonly visibleMutationPillTexts: readonly string[];
+  readonly visibleLollipopTexts: readonly string[];
 }

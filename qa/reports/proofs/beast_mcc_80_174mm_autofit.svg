@@ -956,7 +956,7 @@
     <circle cx="147.654" cy="775.186" r="1.894" fill="#FFFFFF" stroke="#1E293B" stroke-width="0.6"/>
     <text x="152.348" y="776.504" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">0.70–0.95</text>
     <text x="185.067" y="776.564" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.52" font-weight="700" fill="#0F172A" text-anchor="start">Node:</text>
-    <rect x="204.205" y="774.115" width="7.413" height="2.142" rx="1.071" ry="1.071" fill="#6A9EC0" opacity="0.62"/>
-    <text x="214.119" y="776.504" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">95% HPD</text>
+    <rect x="204.205" y="774.115" width="7.619" height="2.142" rx="1.071" ry="1.071" fill="#6A9EC0" opacity="0.62"/>
+    <text x="214.324" y="776.504" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">95% HPD</text>
   </g>
 </svg>

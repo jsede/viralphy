@@ -7,10 +7,10 @@
     "consoleErrorCount": 0,
     "pageErrorCount": 0,
     "benchmark5000Tips": {
-      "workerParseMs": 98.7,
-      "layoutMs": 42,
-      "panZoomMedianFrameMs": 16.6,
-      "panZoomP95FrameMs": 16.9
+      "workerParseMs": 100.6,
+      "layoutMs": 38.1,
+      "panZoomMedianFrameMs": 16.7,
+      "panZoomP95FrameMs": 16.8
     },
     "exports": [
       {
@@ -22,7 +22,11 @@
           "clippedHpds": 0,
           "clippedLabels": 0,
           "maxTrackYErrorPt": 0,
-          "legendOverlaps": 0
+          "legendOverlaps": 0,
+          "mutationPillOverlaps": 0,
+          "clippedMutationPills": 0,
+          "lollipopOverlaps": 0,
+          "clippedLollipops": 0
         },
         "widthMm": 174,
         "heightMm": 125,
@@ -45,7 +49,11 @@
           "clippedHpds": 0,
           "clippedLabels": 0,
           "maxTrackYErrorPt": 0,
-          "legendOverlaps": 0
+          "legendOverlaps": 0,
+          "mutationPillOverlaps": 0,
+          "clippedMutationPills": 0,
+          "lollipopOverlaps": 0,
+          "clippedLollipops": 0
         },
         "widthMm": 174,
         "heightMm": 280.16,
@@ -68,7 +76,11 @@
           "clippedHpds": 0,
           "clippedLabels": 0,
           "maxTrackYErrorPt": 0,
-          "legendOverlaps": 0
+          "legendOverlaps": 0,
+          "mutationPillOverlaps": 0,
+          "clippedMutationPills": 0,
+          "lollipopOverlaps": 0,
+          "clippedLollipops": 0
         },
         "widthMm": 85,
         "heightMm": 110,
@@ -91,7 +103,11 @@
           "clippedHpds": 0,
           "clippedLabels": 0,
           "maxTrackYErrorPt": 5.684341886080802e-14,
-          "legendOverlaps": 0
+          "legendOverlaps": 0,
+          "mutationPillOverlaps": 0,
+          "clippedMutationPills": 0,
+          "lollipopOverlaps": 0,
+          "clippedLollipops": 0
         },
         "widthMm": 174,
         "heightMm": 125,
@@ -114,7 +130,11 @@
           "clippedHpds": 0,
           "clippedLabels": 0,
           "maxTrackYErrorPt": 5.684341886080802e-14,
-          "legendOverlaps": 0
+          "legendOverlaps": 0,
+          "mutationPillOverlaps": 0,
+          "clippedMutationPills": 0,
+          "lollipopOverlaps": 0,
+          "clippedLollipops": 0
         },
         "widthMm": 174,
         "heightMm": 125,
@@ -137,7 +157,11 @@
           "clippedHpds": 0,
           "clippedLabels": 0,
           "maxTrackYErrorPt": 0,
-          "legendOverlaps": 0
+          "legendOverlaps": 0,
+          "mutationPillOverlaps": 0,
+          "clippedMutationPills": 0,
+          "lollipopOverlaps": 0,
+          "clippedLollipops": 0
         },
         "widthMm": 85,
         "heightMm": 110,
@@ -160,19 +184,23 @@
           "clippedHpds": 0,
           "clippedLabels": 0,
           "maxTrackYErrorPt": 0,
-          "legendOverlaps": 0
+          "legendOverlaps": 0,
+          "mutationPillOverlaps": 0,
+          "clippedMutationPills": 0,
+          "lollipopOverlaps": 0,
+          "clippedLollipops": 0
         },
         "widthMm": 174,
         "heightMm": 125,
         "layoutMode": "circular",
         "resolvedTipLabelMode": "all",
         "effectiveBranchStrokePt": 0.65,
-        "treeWidthPt": 310.6,
+        "treeWidthPt": 286.39,
         "visibleTipLabels": 17,
         "visibleCladeBrackets": 0,
         "visibleAxisLabels": 1,
         "visibleTrackHeaders": 0,
-        "visibleLegendTexts": 0
+        "visibleLegendTexts": 3
       },
       {
         "slug": "recomb_viral_30kb_a4",
@@ -183,7 +211,11 @@
           "clippedHpds": 0,
           "clippedLabels": 0,
           "maxTrackYErrorPt": 0,
-          "legendOverlaps": 0
+          "legendOverlaps": 0,
+          "mutationPillOverlaps": 0,
+          "clippedMutationPills": 0,
+          "lollipopOverlaps": 0,
+          "clippedLollipops": 0
         },
         "widthMm": 297,
         "heightMm": 210,
@@ -206,7 +238,11 @@
           "clippedHpds": 0,
           "clippedLabels": 0,
           "maxTrackYErrorPt": 0,
-          "legendOverlaps": 0
+          "legendOverlaps": 0,
+          "mutationPillOverlaps": 0,
+          "clippedMutationPills": 0,
+          "lollipopOverlaps": 0,
+          "clippedLollipops": 0
         },
         "widthMm": 174,
         "heightMm": 125,
@@ -229,7 +265,11 @@
           "clippedHpds": 0,
           "clippedLabels": 0,
           "maxTrackYErrorPt": 0,
-          "legendOverlaps": 0
+          "legendOverlaps": 0,
+          "mutationPillOverlaps": 0,
+          "clippedMutationPills": 0,
+          "lollipopOverlaps": 0,
+          "clippedLollipops": 0
         },
         "widthMm": 174,
         "heightMm": 125,
@@ -252,7 +292,11 @@
           "clippedHpds": 0,
           "clippedLabels": 0,
           "maxTrackYErrorPt": 0,
-          "legendOverlaps": 0
+          "legendOverlaps": 0,
+          "mutationPillOverlaps": 0,
+          "clippedMutationPills": 0,
+          "lollipopOverlaps": 0,
+          "clippedLollipops": 0
         },
         "widthMm": 174,
         "heightMm": 125,
@@ -275,7 +319,11 @@
           "clippedHpds": 0,
           "clippedLabels": 0,
           "maxTrackYErrorPt": 0,
-          "legendOverlaps": 0
+          "legendOverlaps": 0,
+          "mutationPillOverlaps": 0,
+          "clippedMutationPills": 0,
+          "lollipopOverlaps": 0,
+          "clippedLollipops": 0
         },
         "widthMm": 174,
         "heightMm": 125,
@@ -298,7 +346,11 @@
           "clippedHpds": 0,
           "clippedLabels": 0,
           "maxTrackYErrorPt": 0,
-          "legendOverlaps": 0
+          "legendOverlaps": 0,
+          "mutationPillOverlaps": 0,
+          "clippedMutationPills": 0,
+          "lollipopOverlaps": 0,
+          "clippedLollipops": 0
         },
         "widthMm": 174,
         "heightMm": 125,
@@ -311,6 +363,87 @@
         "visibleAxisLabels": 1,
         "visibleTrackHeaders": 2,
         "visibleLegendTexts": 19
+      },
+      {
+        "slug": "ml_outbreak_205_lineage_mutations_174mm",
+        "geometry": {
+          "tipLabelOverlaps": 0,
+          "trackHeaderOverlaps": 0,
+          "clippedTrackHeaders": 0,
+          "clippedHpds": 0,
+          "clippedLabels": 0,
+          "maxTrackYErrorPt": 0,
+          "legendOverlaps": 0,
+          "mutationPillOverlaps": 0,
+          "clippedMutationPills": 0,
+          "lollipopOverlaps": 0,
+          "clippedLollipops": 0
+        },
+        "widthMm": 174,
+        "heightMm": 125,
+        "layoutMode": "rectangular",
+        "resolvedTipLabelMode": "clade-brackets",
+        "effectiveBranchStrokePt": 0.646,
+        "treeWidthPt": 435.79,
+        "visibleTipLabels": 12,
+        "visibleCladeBrackets": 6,
+        "visibleAxisLabels": 9,
+        "visibleTrackHeaders": 0,
+        "visibleLegendTexts": 13
+      },
+      {
+        "slug": "ml_outbreak_205_classic_monograph_174mm",
+        "geometry": {
+          "tipLabelOverlaps": 0,
+          "trackHeaderOverlaps": 0,
+          "clippedTrackHeaders": 0,
+          "clippedHpds": 0,
+          "clippedLabels": 0,
+          "maxTrackYErrorPt": 0,
+          "legendOverlaps": 0,
+          "mutationPillOverlaps": 0,
+          "clippedMutationPills": 0,
+          "lollipopOverlaps": 0,
+          "clippedLollipops": 0
+        },
+        "widthMm": 174,
+        "heightMm": 125,
+        "layoutMode": "rectangular",
+        "resolvedTipLabelMode": "all",
+        "effectiveBranchStrokePt": 0.646,
+        "treeWidthPt": 315.39,
+        "visibleTipLabels": 47,
+        "visibleCladeBrackets": 1,
+        "visibleAxisLabels": 1,
+        "visibleTrackHeaders": 0,
+        "visibleLegendTexts": 4
+      },
+      {
+        "slug": "ml_outbreak_205_circular_rings_174mm",
+        "geometry": {
+          "tipLabelOverlaps": 0,
+          "trackHeaderOverlaps": 0,
+          "clippedTrackHeaders": 0,
+          "clippedHpds": 0,
+          "clippedLabels": 0,
+          "maxTrackYErrorPt": 0,
+          "legendOverlaps": 0,
+          "mutationPillOverlaps": 0,
+          "clippedMutationPills": 0,
+          "lollipopOverlaps": 0,
+          "clippedLollipops": 0
+        },
+        "widthMm": 174,
+        "heightMm": 125,
+        "layoutMode": "circular",
+        "resolvedTipLabelMode": "all",
+        "effectiveBranchStrokePt": 0.646,
+        "treeWidthPt": 276.17,
+        "visibleTipLabels": 69,
+        "visibleCladeBrackets": 0,
+        "visibleAxisLabels": 1,
+        "visibleTrackHeaders": 4,
+        "visibleLegendTexts": 25
       }
     ]
   },
@@ -325,7 +458,7 @@
       "resolvedTipLabelMode": "all",
       "effectiveBranchStrokePt": 0.65,
       "treeWidthPt": 272.29,
-      "pdfBytes": 47135,
+      "pdfBytes": 47134,
       "fonts": [
         {
           "name": "BZZZZZ+LiberationSans",
@@ -349,9 +482,9 @@
       "missingTextCount": 0,
       "requiredTrackHeaderCount": 4,
       "missingTrackHeaders": [],
-      "ssim": 0.97363,
+      "ssim": 0.97362,
       "ssimPassed": true,
-      "meanAbsDiffRgb": 2.238,
+      "meanAbsDiffRgb": 2.239,
       "resolutionPx": [
         2056,
         1477
@@ -413,7 +546,7 @@
       "resolvedTipLabelMode": "all",
       "effectiveBranchStrokePt": 0.6,
       "treeWidthPt": 118.07,
-      "pdfBytes": 45735,
+      "pdfBytes": 45739,
       "fonts": [
         {
           "name": "BZZZZZ+LiberationSans",
@@ -437,9 +570,9 @@
       "missingTextCount": 0,
       "requiredTrackHeaderCount": 4,
       "missingTrackHeaders": [],
-      "ssim": 0.95212,
+      "ssim": 0.9521,
       "ssimPassed": true,
-      "meanAbsDiffRgb": 3.275,
+      "meanAbsDiffRgb": 3.276,
       "resolutionPx": [
         1004,
         1300
@@ -536,6 +669,94 @@
       "errors": []
     },
     {
+      "slug": "ml_outbreak_205_circular_rings_174mm",
+      "passed": true,
+      "widthMm": 174,
+      "heightMm": 125,
+      "layoutMode": "circular",
+      "journalPreset": "double-column",
+      "resolvedTipLabelMode": "all",
+      "effectiveBranchStrokePt": 0.646,
+      "treeWidthPt": 276.17,
+      "pdfBytes": 123064,
+      "fonts": [
+        {
+          "name": "BZZZZZ+LiberationSans",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        },
+        {
+          "name": "CZZZZZ+LiberationSans-Bold",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        }
+      ],
+      "imageXObjectCount": 0,
+      "expectedTextCount": 99,
+      "missingTextCount": 0,
+      "requiredTrackHeaderCount": 4,
+      "missingTrackHeaders": [],
+      "ssim": 0.98221,
+      "ssimPassed": true,
+      "meanAbsDiffRgb": 1.577,
+      "resolutionPx": [
+        2056,
+        1477
+      ],
+      "renderedPng": "qa/reports/render_300dpi_ml_outbreak_205_circular_rings_174mm.png",
+      "errors": []
+    },
+    {
+      "slug": "ml_outbreak_205_classic_monograph_174mm",
+      "passed": true,
+      "widthMm": 174,
+      "heightMm": 125,
+      "layoutMode": "rectangular",
+      "journalPreset": "double-column",
+      "resolvedTipLabelMode": "all",
+      "effectiveBranchStrokePt": 0.646,
+      "treeWidthPt": 315.39,
+      "pdfBytes": 29338,
+      "fonts": [
+        {
+          "name": "BZZZZZ+LiberationSans",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        },
+        {
+          "name": "CZZZZZ+LiberationSans-Bold",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        }
+      ],
+      "imageXObjectCount": 0,
+      "expectedTextCount": 52,
+      "missingTextCount": 0,
+      "requiredTrackHeaderCount": 0,
+      "missingTrackHeaders": [],
+      "ssim": 0.98399,
+      "ssimPassed": true,
+      "meanAbsDiffRgb": 1.621,
+      "resolutionPx": [
+        2056,
+        1477
+      ],
+      "renderedPng": "qa/reports/render_300dpi_ml_outbreak_205_classic_monograph_174mm.png",
+      "errors": []
+    },
+    {
       "slug": "ml_outbreak_205_editorial_minimal_174mm",
       "passed": true,
       "widthMm": 174,
@@ -577,6 +798,50 @@
         1477
       ],
       "renderedPng": "qa/reports/render_300dpi_ml_outbreak_205_editorial_minimal_174mm.png",
+      "errors": []
+    },
+    {
+      "slug": "ml_outbreak_205_lineage_mutations_174mm",
+      "passed": true,
+      "widthMm": 174,
+      "heightMm": 125,
+      "layoutMode": "rectangular",
+      "journalPreset": "double-column",
+      "resolvedTipLabelMode": "clade-brackets",
+      "effectiveBranchStrokePt": 0.646,
+      "treeWidthPt": 435.79,
+      "pdfBytes": 65800,
+      "fonts": [
+        {
+          "name": "BZZZZZ+LiberationSans",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        },
+        {
+          "name": "CZZZZZ+LiberationSans-Bold",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        }
+      ],
+      "imageXObjectCount": 0,
+      "expectedTextCount": 57,
+      "missingTextCount": 0,
+      "requiredTrackHeaderCount": 0,
+      "missingTrackHeaders": [],
+      "ssim": 0.98383,
+      "ssimPassed": true,
+      "meanAbsDiffRgb": 1.271,
+      "resolutionPx": [
+        2056,
+        1477
+      ],
+      "renderedPng": "qa/reports/render_300dpi_ml_outbreak_205_lineage_mutations_174mm.png",
       "errors": []
     },
     {
@@ -764,8 +1029,8 @@
       "journalPreset": "double-column",
       "resolvedTipLabelMode": "all",
       "effectiveBranchStrokePt": 0.65,
-      "treeWidthPt": 310.6,
-      "pdfBytes": 16787,
+      "treeWidthPt": 286.39,
+      "pdfBytes": 22774,
       "fonts": [
         {
           "name": "BZZZZZ+LiberationSans",
@@ -774,16 +1039,24 @@
           "emb": "yes",
           "sub": "yes",
           "uni": "yes"
+        },
+        {
+          "name": "CZZZZZ+LiberationSans-Bold",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
         }
       ],
       "imageXObjectCount": 0,
-      "expectedTextCount": 18,
+      "expectedTextCount": 21,
       "missingTextCount": 0,
       "requiredTrackHeaderCount": 0,
       "missingTrackHeaders": [],
-      "ssim": 0.99534,
+      "ssim": 0.99541,
       "ssimPassed": true,
-      "meanAbsDiffRgb": 0.368,
+      "meanAbsDiffRgb": 0.364,
       "resolutionPx": [
         2056,
         1477
@@ -880,6 +1153,16 @@
       "errors": []
     }
   ],
+  "vphyRoundTrip": {
+    "passed": true,
+    "threshold": 0.99,
+    "ssim": 1.0,
+    "meanAbsDiffRgb": 0.0,
+    "resolutionPx": [
+      2056,
+      1477
+    ]
+  },
   "vectorProofs": [
     {
       "file": "qa/reports/proofs/beast_mcc_80_174mm_autofit.pdf",
@@ -932,6 +1215,30 @@
     {
       "file": "qa/reports/proofs/ml_outbreak_205_spotlight_focus_174mm.svg",
       "bytes": 173574
+    },
+    {
+      "file": "qa/reports/proofs/ml_outbreak_205_lineage_mutations_174mm.pdf",
+      "bytes": 65800
+    },
+    {
+      "file": "qa/reports/proofs/ml_outbreak_205_lineage_mutations_174mm.svg",
+      "bytes": 133633
+    },
+    {
+      "file": "qa/reports/proofs/ml_outbreak_205_circular_rings_174mm.pdf",
+      "bytes": 123064
+    },
+    {
+      "file": "qa/reports/proofs/ml_outbreak_205_circular_rings_174mm.svg",
+      "bytes": 277012
+    },
+    {
+      "file": "qa/reports/proofs/ml_outbreak_205_classic_monograph_174mm.pdf",
+      "bytes": 29338
+    },
+    {
+      "file": "qa/reports/proofs/ml_outbreak_205_classic_monograph_174mm.svg",
+      "bytes": 86433
     }
   ],
   "missingProofs": []

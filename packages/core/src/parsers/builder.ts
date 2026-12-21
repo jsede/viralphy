@@ -3,8 +3,19 @@
  * Strictly iterative (zero call-stack recursion) so 5,000+ tip deeply ladderized trees parse safely.
  */
 
-import type { NodeAnnotation, PhyloTree, TreeDiagnostics, TreeSourceFormat } from '../types.js';
+import type {
+  BranchUnit,
+  NodeAnnotation,
+  PhyloTree,
+  TreeDiagnostics,
+  TreeSourceFormat,
+} from '../types.js';
 import { extractDateFromLabel } from '../tree/dates.js';
+import {
+  inferBranchUnitFromArrays,
+  inferSupportDefaults,
+  parseNumericSupportLabel,
+} from '../tree/semantics.js';
 
 export interface MutableNodeRecord {
   parent: number;
@@ -12,6 +23,11 @@ export interface MutableNodeRecord {
   branchLength: number;
   name: string;
   annotation: NodeAnnotation | null;
+}
+
+export interface BuildPhyloTreeOptions {
+  readonly branchUnit?: BranchUnit;
+  readonly calendarAnchor?: number;
 }
 
 /**
@@ -25,6 +41,7 @@ export function parseBeastComment(rawComment: string): NodeAnnotation | null {
   const traits: Record<string, string | number | readonly number[]> = {};
   let posterior: number | undefined;
   let bootstrap: number | undefined;
+  let explicitSupportKind: 'posterior' | 'bootstrap' | 'sh-alrt' | undefined;
   let height: number | undefined;
   let heightMedian: number | undefined;
   let height95Hpd: [number, number] | undefined;
@@ -116,8 +133,13 @@ export function parseBeastComment(rawComment: string): NodeAnnotation | null {
     const lk = key.toLowerCase();
     if (lk === 'posterior' && typeof parsedVal === 'number') {
       posterior = parsedVal;
-    } else if ((lk === 'bootstrap' || lk === 'ufboot' || lk === 'sh_alrt') && typeof parsedVal === 'number') {
+      explicitSupportKind = 'posterior';
+    } else if ((lk === 'bootstrap' || lk === 'ufboot') && typeof parsedVal === 'number') {
       bootstrap = parsedVal;
+      explicitSupportKind = explicitSupportKind ?? 'bootstrap';
+    } else if (lk === 'sh_alrt' && typeof parsedVal === 'number') {
+      bootstrap = parsedVal;
+      explicitSupportKind = explicitSupportKind ?? 'sh-alrt';
     } else if (lk === 'height' && typeof parsedVal === 'number') {
       height = parsedVal;
     } else if (lk === 'height_median' && typeof parsedVal === 'number') {
@@ -144,6 +166,7 @@ export function parseBeastComment(rawComment: string): NodeAnnotation | null {
   return {
     posterior,
     bootstrap,
+    explicitSupportKind,
     height,
     heightMedian,
     height95Hpd,
@@ -160,6 +183,8 @@ export function mergeAnnotations(a: NodeAnnotation | null, b: NodeAnnotation | n
   return {
     posterior: b.posterior ?? a.posterior,
     bootstrap: b.bootstrap ?? a.bootstrap,
+    rawSupport: b.rawSupport ?? a.rawSupport,
+    explicitSupportKind: b.explicitSupportKind ?? a.explicitSupportKind,
     height: b.height ?? a.height,
     heightMedian: b.heightMedian ?? a.heightMedian,
     height95Hpd: b.height95Hpd ?? a.height95Hpd,
@@ -178,7 +203,8 @@ export function buildPhyloTree(
   records: readonly MutableNodeRecord[],
   rootOldIndex: number,
   sourceFormat: TreeSourceFormat,
-  explicitMaxTipDate?: number
+  explicitMaxTipDate?: number,
+  options?: BuildPhyloTreeOptions
 ): PhyloTree {
   const n = records.length;
   if (n === 0 || rootOldIndex < 0 || rootOldIndex >= n) {
@@ -226,7 +252,8 @@ export function buildPhyloTree(
     branchLength[newIdx] = rec.branchLength;
     names[newIdx] = rec.name;
 
-    // Interpret numeric internal node label as support if no explicit support annotation exists
+    // Preserve raw internal node label verbatim; store pure numeric labels in rawSupport
+    // (NOT falsely stuffed into posterior/bootstrap so dataset-level semantics remain honest!)
     let ann = rec.annotation;
     const ch = rec.children;
     const deg = ch.length;
@@ -247,12 +274,11 @@ export function buildPhyloTree(
       for (let k = 0; k < deg - 1; k++) {
         nextSibling[oldToNew[ch[k]!]!] = oldToNew[ch[k + 1]!]!;
       }
-      if (rec.name !== '' && ann?.posterior === undefined && ann?.bootstrap === undefined) {
-        const numericLabel = Number(rec.name);
-        if (Number.isFinite(numericLabel) && numericLabel >= 0 && numericLabel <= 100) {
+      if (rec.name !== '' && ann?.posterior === undefined && ann?.bootstrap === undefined && ann?.rawSupport === undefined) {
+        const numericLabel = parseNumericSupportLabel(rec.name);
+        if (numericLabel !== null) {
           ann = mergeAnnotations(ann, {
-            bootstrap: numericLabel > 1 ? numericLabel : undefined,
-            posterior: numericLabel <= 1 ? numericLabel : undefined,
+            rawSupport: numericLabel,
             traits: {},
           });
         }
@@ -298,6 +324,29 @@ export function buildPhyloTree(
     warnings,
   };
 
+  const resolvedMaxTipDate =
+    options?.calendarAnchor ?? explicitMaxTipDate ?? (Number.isFinite(inferredMaxDate) ? inferredMaxDate : undefined);
+
+  const inferredUnits = inferBranchUnitFromArrays({
+    sourceFormat,
+    nodeCount,
+    rootIndex: 0,
+    firstChild,
+    nextSibling,
+    branchLength,
+    annotations,
+    missingLengthCount,
+    calendarAnchor: resolvedMaxTipDate,
+  });
+
+  const { defaultSupportType, defaultSupportScale } = inferSupportDefaults(
+    annotations,
+    names,
+    isTip,
+    0,
+    sourceFormat
+  );
+
   return {
     nodeCount,
     tipCount: tips.length,
@@ -313,6 +362,10 @@ export function buildPhyloTree(
     annotations,
     sourceFormat,
     diagnostics,
-    maxTipDate: explicitMaxTipDate ?? (Number.isFinite(inferredMaxDate) ? inferredMaxDate : undefined),
+    branchUnit: options?.branchUnit ?? inferredUnits.branchUnit,
+    calendarAnchor: resolvedMaxTipDate,
+    maxTipDate: resolvedMaxTipDate,
+    defaultSupportType,
+    defaultSupportScale,
   };
 }

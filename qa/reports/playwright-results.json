@@ -114,13 +114,13 @@
       "specs": [],
       "suites": [
         {
-          "title": "viralphy Milestone 4 & v0.3 Autonomous E2E, Zero-Egress, Perf & Vector QA",
+          "title": "viralphy Milestone 4 & v0.4 Autonomous E2E, Zero-Egress, Perf & Vector QA",
           "file": "workbench.spec.ts",
-          "line": 364,
+          "line": 375,
           "column": 6,
           "specs": [
             {
-              "title": "enforces zero network egress, verifies 3 demos + 4 torture fixtures, autofit, perf budget, geometry & real PDF/SVG export",
+              "title": "enforces zero network egress, verifies 3 demos + 5 torture/regression fixtures, autofit, perf budget, geometry & real PDF/SVG export",
               "ok": true,
               "tags": [],
               "tests": [
@@ -135,12 +135,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 22523,
+                      "duration": 30814,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-20T01:19:10.215Z",
+                      "startTime": "2026-12-21T10:51:18.279Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -148,9 +148,9 @@
                   "status": "expected"
                 }
               ],
-              "id": "921e070f285a8b470d11-b9b9bee738982d7e9ad9",
+              "id": "921e070f285a8b470d11-80a3752d98d5308586e2",
               "file": "workbench.spec.ts",
-              "line": 365,
+              "line": 376,
               "column": 3
             }
           ]
@@ -160,8 +160,8 @@
   ],
   "errors": [],
   "stats": {
-    "startTime": "2026-12-20T01:19:09.216Z",
-    "duration": 24368.879,
+    "startTime": "2026-12-21T10:51:17.235Z",
+    "duration": 32393.268999999997,
     "expected": 1,
     "skipped": 0,
     "unexpected": 0,

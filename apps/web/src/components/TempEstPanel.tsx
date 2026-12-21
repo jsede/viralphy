@@ -1,9 +1,11 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Activity, Info, Sparkles, X } from 'lucide-react';
+import { inferBranchUnit } from '@viralphy/core';
 import { useWorkbenchStore } from '../store/workbenchStore.js';
 
 export const TempEstPanel: React.FC = () => {
   const tree = useWorkbenchStore((s) => s.tree);
+  const scene = useWorkbenchStore((s) => s.scene);
   const tempEst = useWorkbenchStore((s) => s.tempEst);
   const metadata = useWorkbenchStore((s) => s.metadata);
   const viewState = useWorkbenchStore((s) => s.viewState);
@@ -18,26 +20,9 @@ export const TempEstPanel: React.FC = () => {
 
   const isTimeScaledTree = useMemo(() => {
     if (!tree || !tempEst || tempEst.validPointCount < 2) return false;
-    let maxDist = 0;
-    let minDate = Infinity;
-    let maxDate = -Infinity;
-    for (const p of tempEst.points) {
-      if (p.rootToTipDistance > maxDist) maxDist = p.rootToTipDistance;
-      if (p.date < minDate) minDate = p.date;
-      if (p.date > maxDate) maxDate = p.date;
-    }
-    const dateSpan = Math.max(0, maxDate - minDate);
-    let heightAnnotatedNodes = 0;
-    for (const ann of tree.annotations) {
-      if (ann && (ann.height !== undefined || ann.height95Hpd !== undefined)) {
-        heightAnnotatedNodes++;
-        if (heightAnnotatedNodes >= 2) break;
-      }
-    }
-    const slopeNearOne = tempEst.slope >= 0.65 && tempEst.slope <= 1.65 && maxDist >= 0.25;
-    const beastTimeScale = heightAnnotatedNodes >= 2 && maxDist >= 0.4 && tempEst.slope >= 0.45 && dateSpan > 0;
-    return slopeNearOne || beastTimeScale;
-  }, [tree, tempEst]);
+    if (scene?.effectiveBranchUnit === 'years' || viewState.branchUnit === 'years') return true;
+    return inferBranchUnit(tree, tempEst).branchUnit === 'years';
+  }, [tree, tempEst, scene?.effectiveBranchUnit, viewState.branchUnit]);
 
   if (!viewState.showTempEstPanel) return null;
 
@@ -157,6 +142,7 @@ export const TempEstPanel: React.FC = () => {
 
           {outlierIds.length > 0 && (
             <button
+              data-testid="btn-select-outliers"
               className="btn btn-xs"
               onClick={() => setHighlightedTips(outlierIds)}
               title="Highlight all statistical clock-rate outliers on the tree"

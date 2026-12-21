@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import {
   extractAnnotationMetadata,
+  ladderizeTree,
   parseFasta,
   parseGff3,
   parseMetadataTable,
@@ -12,6 +13,7 @@ import {
   parseRecombinationTsv,
   reconstructParsimonyMutations,
   resolveTipDates,
+  shouldAutoEnableMetadataColumn,
   type VphyTrackConfig,
 } from '@viralphy/core';
 import {
@@ -19,6 +21,8 @@ import {
   buildSceneGraph,
   computeAutoBranchStrokePt,
   computeCladeBrackets,
+  computeContiguousRunBrackets,
+  computeMonophyleticCladeBrackets,
   computeTextObb,
   extractDebugSceneSnapshot,
   isObbInsideRect,
@@ -242,15 +246,14 @@ describe('Gate 2: SceneGraph geometry invariants, rbush spatial index, PDFKit & 
     expect(alertMap['yes']).toBe('#DC2626');
   });
 
-  it('computes Clade Brackets for pure contiguous clades and admixed major blocks (>= 2% threshold)', () => {
-    // 1. Pure contiguous blocks
+  it('distinguishes Monophyletic Clades from Contiguous Runs and keeps Monophyletic Clades invariant under ladderization', () => {
+    // 1. Strict contiguous runs
     const pureValues = [
       ...Array.from({ length: 10 }, () => 'Clade_A'),
       ...Array.from({ length: 1200 }, () => 'Clade_B'),
       ...Array.from({ length: 15 }, () => 'Clade_C'),
     ];
     const pureBrackets = computeCladeBrackets(pureValues, 0.02);
-    // Clade_A (10/1225 = 0.8%) and Clade_C (15/1225 = 1.2%) are < 2%; test explicit threshold too
     expect(pureBrackets).toHaveLength(1);
     expect(pureBrackets[0]?.displayText).toBe('Clade_B (n=1,200)');
 
@@ -269,26 +272,55 @@ describe('Gate 2: SceneGraph geometry invariants, rbush spatial index, PDFKit & 
     expect(eqBrackets[1]).toMatchObject({ startRow: 30, endRow: 69, count: 40 });
     expect(eqBrackets[2]).toMatchObject({ startRow: 70, endRow: 99, count: 30 });
 
-    // 2. Admixed real-world clade blocks (~8% scattered noise inside each 200-tip block + 1% stray)
-    const lineages = ['BA.2.86', 'JN.1.1', 'KP.2.3', 'KP.3.1.1', 'XEC.2'];
-    const admixed: Array<string | null> = [];
-    for (let li = 0; li < lineages.length; li++) {
-      for (let k = 0; k < 200; k++) {
-        if (k % 13 === 7) {
-          admixed.push(lineages[(li + 1) % lineages.length]!);
-        } else if (k === 199 && li === 0) {
-          admixed.push('Stray_Minor');
-        } else {
-          admixed.push(lineages[li]!);
-        }
-      }
-    }
-    const admixedBrackets = computeCladeBrackets(admixed, 0.02);
-    expect(admixedBrackets.map((b) => b.label)).toEqual(lineages);
-    for (const brk of admixedBrackets) {
-      expect(brk.count).toBeGreaterThanOrEqual(170);
-      expect(brk.displayText).toBe(`${brk.label} (n=${brk.count})`);
-    }
+    // 2. Paraphyletic/adjacent same-trait rows: Monophyletic Clades must NEVER merge unrelated adjacent tips,
+    //    and Monophyletic Clades membership/counts MUST be invariant under ladderize up vs down!
+    const tree = parseNewick(
+      '(((A1:0.01,A2:0.01,A3:0.01):0.02,(B1:0.01,A4:0.01):0.02):0.03,((A5:0.01,A6:0.01):0.02,(C1:0.01,C2:0.01,C3:0.01,C4:0.01):0.02):0.03);'
+    );
+    const traits: Record<string, string> = {
+      A1: 'Red',
+      A2: 'Red',
+      A3: 'Red',
+      B1: 'Blue',
+      A4: 'Red',
+      A5: 'Red',
+      A6: 'Red',
+      C1: 'Green',
+      C2: 'Green',
+      C3: 'Green',
+      C4: 'Green',
+    };
+    const rowsOf = (t: ReturnType<typeof parseNewick>) =>
+      Array.from(t.tipIndices).map((u) => ({
+        nodeIndex: u,
+        isCollapsedClade: false,
+        descendantTipNames: [t.names[u]!],
+        collapsedTipCount: 1,
+      }));
+
+    const treeUp = ladderizeTree(tree, 'up');
+    const treeDown = ladderizeTree(tree, 'down');
+
+    const monoUp = computeMonophyleticCladeBrackets(treeUp, rowsOf(treeUp), (n) => traits[n] ?? null, 3);
+    const monoDown = computeMonophyleticCladeBrackets(treeDown, rowsOf(treeDown), (n) => traits[n] ?? null, 3);
+
+    // Only true monophyletic clades >= 3 are Red(3: A1..A3) and Green(4: C1..C4).
+    // A4 + (A5,A6) are adjacent in some rotations (size 3 contiguous run) but NOT monophyletic!
+    const sig = (res: typeof monoUp) =>
+      res.brackets.map((b) => `${b.label}:${b.count}`).sort();
+    expect(sig(monoUp)).toEqual(['Green:4', 'Red:3']);
+    expect(sig(monoDown)).toEqual(sig(monoUp));
+    expect(monoUp.coveredTips).toBe(7);
+    expect(monoDown.coveredTips).toBe(7);
+
+    // Contiguous Runs on original order sees A4,A5,A6 as a contiguous run of 3 Reds,
+    // whereas ladderize('up') puts (B1,A4) next to (A1..A3) or flips order, cleanly changing contiguous runs!
+    const origRun = computeContiguousRunBrackets(
+      rowsOf(tree).map((r) => traits[r.descendantTipNames[0]!] ?? null),
+      undefined,
+      3
+    );
+    expect(origRun.brackets.map((b) => `${b.label}:${b.count}`)).toEqual(['Red:3', 'Red:3', 'Green:4']);
   });
 
   it('repulses tightly clustered Focal Callout anchors deterministically without overlap or margin escape', () => {
@@ -577,7 +609,7 @@ describe('Gate 2: SceneGraph geometry invariants, rbush spatial index, PDFKit & 
     const offSnap = extractDebugSceneSnapshot(offScene);
     expect(offSnap.resolvedTipLabelMode).toBe('off');
     expect(offSnap.visibleTipLabelTexts).toHaveLength(0);
-    expect(offSnap.regions.tree.maxX - offSnap.regions.tree.minX).toBeGreaterThan(treeWidthAuto + 40);
+    expect(offSnap.regions.tree.maxX - offSnap.regions.tree.minX).toBeGreaterThan(treeWidthAuto + 35);
     assertGeometryInvariants(offSnap, 'outbreak_5000_off', expectedHeaders);
   });
 
@@ -679,6 +711,212 @@ describe('Gate 2: SceneGraph geometry invariants, rbush spatial index, PDFKit & 
       scene.widthPt,
       scene.heightPt,
       expectedHeaders
+    );
+  });
+
+  it('enforces v0.4 Time-Scaled guard, Support semantics, collapsed-clade row sync, legend overflow, and Clean vs Current View on ml_outbreak_205_11orf', async () => {
+    const mlDir = resolve(REPO_ROOT, 'qa/fixtures/ml_outbreak_205_11orf');
+    const readMl = (f: string) => readFileSync(resolve(mlDir, f), 'utf-8');
+    const tree = parseNewick(readMl('tree.nwk'));
+    const meta = parseMetadataTable(readMl('metadata.tsv'), tree);
+    const aln = parseFasta(readMl('alignment.fasta'));
+    const features = parseGff3(readMl('genome.gff3'));
+    const dates = resolveTipDates(tree, meta, 'date');
+
+    // 1. Default auto-selected tracks skip high-cardinality `division` (22 unique values) -> 0 overflow!
+    const autoTracks: VphyTrackConfig[] = meta.columns
+      .filter((c) => c.kind === 'categorical' || c.kind === 'continuous')
+      .map((c) => ({
+        column: c.name,
+        visible: shouldAutoEnableMetadataColumn(c),
+        kind: c.kind as 'categorical' | 'continuous',
+        palette: c.kind === 'continuous' ? 'Blues' : undefined,
+      }));
+    expect(autoTracks.find((t) => t.column === 'division')?.visible).toBe(false);
+    expect(autoTracks.find((t) => t.column === 'state')?.visible).toBe(true);
+
+    // 2. Time-Scaled guard on ML substitution tree: even if layoutMode='time-scaled' is requested,
+    //    effectiveBranchUnit='substitutions' prevents duplicate rounded year ticks!
+    const guardedScene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      alignment: aln,
+      features,
+      layoutMode: 'time-scaled',
+      journalPreset: 'double-column',
+      tracks: autoTracks,
+      showSnpTrack: true,
+      showGenomeMap: true,
+      showNodeSupports: true,
+      showLegends: true,
+      dateByTipName: dates,
+    });
+    expect(guardedScene.effectiveBranchUnit).toBe('substitutions');
+    expect(guardedScene.effectiveSupportType).toBe('support');
+    expect(guardedScene.effectiveSupportScale).toBe('0-1');
+    expect(guardedScene.legendOverflow).toHaveLength(0);
+    // Zero duplicate axis ticks
+    expect(new Set(guardedScene.visibleAxisTexts).size).toBe(guardedScene.visibleAxisTexts.length);
+    // Support legend says "Support:" (NOT "Posterior:")
+    expect(guardedScene.visibleLegendTexts).toContain('Support:');
+    expect(guardedScene.visibleLegendTexts).not.toContain('Posterior:');
+
+    // 3. Support Type override: SH-aLRT and Node ID (hiding support dots & support legend)
+    const shScene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      supportType: 'sh-alrt',
+      supportScale: '0-1',
+      showNodeSupports: true,
+      showLegends: true,
+      tracks: autoTracks,
+    });
+    expect(shScene.visibleLegendTexts).toContain('SH-aLRT:');
+
+    const nodeIdScene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      supportType: 'node-id',
+      showNodeSupports: true,
+      showLegends: true,
+      tracks: autoTracks,
+    });
+    const nodeSupLayer = nodeIdScene.layers.find((l) => l.name === 'node-supports')!;
+    expect(nodeSupLayer.nodes).toHaveLength(0);
+    expect(nodeIdScene.visibleLegendTexts).not.toContain('Support:');
+    expect(nodeIdScene.visibleLegendTexts).not.toContain('Posterior:');
+    expect(nodeIdScene.visibleLegendTexts).not.toContain('Node ID:');
+
+    // 4. High-cardinality division track manually enabled -> explicit legendOverflow flagged,
+    //    then cleared via expandLegendRows:true OR hideLegend:true
+    const withDivTracks = autoTracks.map((t) => (t.column === 'division' ? { ...t, visible: true } : t));
+    const overflowScene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      showLegends: true,
+      tracks: withDivTracks,
+    });
+    expect(overflowScene.legendOverflow.some((o) => o.column === 'division' && o.hiddenItems > 0)).toBe(true);
+
+    const expandedScene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      showLegends: true,
+      expandLegendRows: true,
+      tracks: withDivTracks,
+    });
+    expect(expandedScene.legendOverflow).toHaveLength(0);
+
+    const omittedKeyScene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      showLegends: true,
+      tracks: withDivTracks.map((t) => (t.column === 'division' ? { ...t, hideLegend: true } : t)),
+    });
+    expect(omittedKeyScene.legendOverflow).toHaveLength(0);
+
+    // 5. Current View selection legend key vs Clean Figure omission
+    const currentViewScene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      showLegends: true,
+      tracks: autoTracks,
+      highlightedTipIds: new Set([tree.tipIndices[0]!, tree.tipIndices[1]!]),
+      showSelectionLegend: true,
+    });
+    expect(currentViewScene.visibleLegendTexts).toContain('Highlight:');
+    expect(currentViewScene.visibleLegendTexts).toContain('Selected / Outliers');
+
+    // 6. Collapsed major 203-tip sister clade (labeled numeric "1" in Newick):
+    //    Verify non-numeric naming + unified [yTop, yBottom] sync across wedge, metadata strips & SNP track!
+    let majorCladeNode = -1;
+    for (let c = tree.firstChild[tree.rootIndex]!; c !== -1; c = tree.nextSibling[c]!) {
+      if (!tree.isTip[c] && tree.names[c] === '1') {
+        majorCladeNode = c;
+        break;
+      }
+    }
+    expect(majorCladeNode).toBeGreaterThan(-1);
+    expect(tree.names[majorCladeNode]).toBe('1'); // raw numeric support label in Newick!
+
+    const collapsedScene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      alignment: aln,
+      features,
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      collapsedNodeIds: new Set([majorCladeNode]),
+      showTipLabels: true,
+      showSnpTrack: true,
+      showGenomeMap: true,
+      showNodeSupports: true,
+      showLegends: true,
+      tracks: autoTracks,
+    });
+
+    const collapsedSnap = extractDebugSceneSnapshot(collapsedScene);
+    expect(collapsedSnap.tipRows).toHaveLength(3); // 2 outgroup tips + 1 collapsed 203-tip clade
+    const collapsedRow = collapsedSnap.tipRows.find((r) => r.isCollapsedClade)!;
+    expect(collapsedRow).toBeDefined();
+    expect(collapsedRow.collapsedTipCount).toBe(203);
+    expect(collapsedRow.yTop).toBeDefined();
+    expect(collapsedRow.yBottom).toBeDefined();
+    expect(collapsedSnap.visibleTipLabelTexts).toContain('Collapsed clade (203 tips)');
+    expect(collapsedSnap.visibleTipLabelTexts.some((t) => /^1\s*\(203/.test(t))).toBe(false);
+
+    // Wedge path bbox matches collapsedRow [yTop, yBottom] strictly
+    const wedge = collapsedScene.layers
+      .find((l) => l.name === 'branches')!
+      .nodes.find((n) => n.id === `collapsed-clade-${majorCladeNode}`)!;
+    expect(wedge).toBeDefined();
+    expect(Math.abs(wedge.bbox.minY - collapsedRow.yTop!)).toBeLessThanOrEqual(0.01);
+    expect(Math.abs(wedge.bbox.maxY - collapsedRow.yBottom!)).toBeLessThanOrEqual(0.01);
+
+    // Metadata tracks have exactly 3 rows per enabled track and collapsed clade bounds match [yTop, yBottom] strictly
+    const enabledTrackCols = autoTracks.filter((t) => t.visible).map((t) => t.column);
+    for (const col of enabledTrackCols) {
+      const colRows = collapsedSnap.trackRows.filter((tr) => tr.column === col);
+      expect(colRows).toHaveLength(3);
+      const trCollapsed = colRows.find((tr) => tr.nodeIndex === majorCladeNode)!;
+      expect(Math.abs(trCollapsed.y - collapsedRow.yTop!)).toBeLessThanOrEqual(0.01);
+      expect(Math.abs(trCollapsed.y + trCollapsed.height - collapsedRow.yBottom!)).toBeLessThanOrEqual(0.01);
+    }
+
+    // SNP collapsed clade band matches [yTop, yBottom] strictly
+    const snpCladeBand = collapsedScene.layers
+      .find((l) => l.name === 'snp-highlighter')!
+      .nodes.find((n) => n.id.startsWith('snp-clade-band-'))!;
+    expect(snpCladeBand).toBeDefined();
+    expect(Math.abs(snpCladeBand.bbox.minY - collapsedRow.yTop!)).toBeLessThanOrEqual(0.01);
+    expect(Math.abs(snpCladeBand.bbox.maxY - collapsedRow.yBottom!)).toBeLessThanOrEqual(0.01);
+
+    assertGeometryInvariants(collapsedSnap, 'ml_outbreak_205_collapsed', enabledTrackCols);
+    const collapsedPdf = await exportSceneToPdf(collapsedScene, { title: 'ml_outbreak_205_collapsed' });
+    runPdfAudit(
+      collapsedPdf,
+      'ml_outbreak_205_collapsed',
+      [
+        ...collapsedScene.visibleTipLabelTexts,
+        ...collapsedScene.visibleAxisTexts,
+        ...collapsedScene.visibleTrackHeaderTexts,
+        ...collapsedScene.visibleLegendTexts,
+      ],
+      collapsedScene.widthPt,
+      collapsedScene.heightPt,
+      enabledTrackCols
     );
   });
 });

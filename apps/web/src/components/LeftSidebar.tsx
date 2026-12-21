@@ -8,8 +8,16 @@ import {
   MousePointerClick,
   Crosshair,
   AlertTriangle,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
-import type { ContinuousPaletteName, TipLabelMode } from '@viralphy/core';
+import type {
+  BracketGroupingRule,
+  ContinuousPaletteName,
+  SupportScale,
+  SupportType,
+  TipLabelMode,
+} from '@viralphy/core';
 import { getBuiltInDemos } from '../demos/datasets.js';
 import { useWorkbenchStore } from '../store/workbenchStore.js';
 
@@ -32,6 +40,7 @@ export const LeftSidebar: React.FC = () => {
   const setSearchQuery = useWorkbenchStore((s) => s.setSearchQuery);
   const updateViewState = useWorkbenchStore((s) => s.updateViewState);
   const toggleTrackVisibility = useWorkbenchStore((s) => s.toggleTrackVisibility);
+  const toggleTrackLegend = useWorkbenchStore((s) => s.toggleTrackLegend);
   const setTrackPalette = useWorkbenchStore((s) => s.setTrackPalette);
   const setClickMode = useWorkbenchStore((s) => s.setClickMode);
   const runMidpointRoot = useWorkbenchStore((s) => s.runMidpointRoot);
@@ -41,6 +50,7 @@ export const LeftSidebar: React.FC = () => {
   const zoomGenomeWindow = useWorkbenchStore((s) => s.zoomGenomeWindow);
 
   const categoricalCols = metadata?.columns.filter((c) => c.kind === 'categorical') ?? [];
+  const colMetaByName = new Map(metadata?.columns.map((c) => [c.name, c]) ?? []);
   const win = viewState.genomeWindow ?? (alignment ? ([1, alignment.length] as const) : null);
   const activeLabelMode: TipLabelMode = viewState.tipLabelMode ?? (viewState.showTipLabels ? 'auto' : 'off');
   const resolvedLabelMode = scene?.resolvedTipLabelMode ?? 'all';
@@ -53,6 +63,54 @@ export const LeftSidebar: React.FC = () => {
   const pinnedFocalCount = viewState.focalTipIds?.length ?? 0;
   const focalFilterCol = viewState.focalCategoryFilter?.column ?? '';
   const focalFilterColMeta = categoricalCols.find((c) => c.name === focalFilterCol) ?? null;
+
+  const activeSupportType: SupportType =
+    viewState.supportType ?? tree?.defaultSupportType ?? 'support';
+  const activeSupportScale: SupportScale = viewState.supportScale ?? 'auto';
+  const activeBracketRule: BracketGroupingRule = viewState.bracketRule ?? 'monophyletic';
+  const overflowItems = scene?.legendOverflow ?? [];
+  const overflowByCol = new Map(
+    overflowItems.filter((o) => o.column).map((o) => [o.column!, o])
+  );
+  const effectiveBranchUnit =
+    scene?.effectiveBranchUnit ?? viewState.branchUnit ?? tree?.branchUnit ?? 'unknown';
+
+  const panGenome = (direction: -1 | 1) => {
+    if (!alignment || !win) return;
+    const span = win[1] - win[0];
+    if (span >= alignment.length - 1) return;
+    const step = Math.max(10, Math.round(span * 0.25)) * direction;
+    let nextStart = win[0] + step;
+    let nextEnd = win[1] + step;
+    if (nextStart < 1) {
+      nextEnd += 1 - nextStart;
+      nextStart = 1;
+    }
+    if (nextEnd > alignment.length) {
+      nextStart -= nextEnd - alignment.length;
+      nextEnd = alignment.length;
+    }
+    zoomGenomeWindow([Math.max(1, nextStart), Math.min(alignment.length, nextEnd)]);
+  };
+
+  const zoomGenome = (factor: 0.5 | 2) => {
+    if (!alignment || !win) return;
+    const curSpan = win[1] - win[0];
+    const nextSpan = Math.max(40, Math.round(curSpan * factor));
+    if (nextSpan >= alignment.length - 1) {
+      zoomGenomeWindow(null);
+      return;
+    }
+    const mid = Math.floor((win[0] + win[1]) / 2);
+    const half = Math.floor(nextSpan / 2);
+    let nextStart = Math.max(1, mid - half);
+    let nextEnd = nextStart + nextSpan;
+    if (nextEnd > alignment.length) {
+      nextEnd = alignment.length;
+      nextStart = Math.max(1, nextEnd - nextSpan);
+    }
+    zoomGenomeWindow([nextStart, nextEnd]);
+  };
 
   return (
     <aside className="sidebar" aria-label="Workbench controls">
@@ -139,6 +197,7 @@ export const LeftSidebar: React.FC = () => {
           {viewState.collapsedNodeIds.length > 0 && (
             <button
               id="btn-expand-all"
+              data-testid="btn-expand-all"
               className="btn btn-xs"
               onClick={expandAllClades}
             >
@@ -258,23 +317,53 @@ export const LeftSidebar: React.FC = () => {
         </div>
 
         {showBracketPicker && (
-          <div className="field-row" style={{ marginTop: 2, marginBottom: 4 }}>
-            <span style={{ color: 'var(--ink-muted)' }}>Bracket Column</span>
-            <select
-              id="bracket-column-select"
-              data-testid="bracket-column-select"
-              className="select-compact"
-              style={{ maxWidth: 132, height: 24, fontSize: 11 }}
-              value={viewState.bracketColumn ?? ''}
-              onChange={(e) => updateViewState({ bracketColumn: e.target.value || null })}
-            >
-              <option value="">Auto (1st track)</option>
-              {categoricalCols.map((c) => (
-                <option key={c.name} value={c.name}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
+          <div className="diag-box" style={{ marginTop: 2, marginBottom: 6, gap: 5 }}>
+            <div className="field-row" style={{ marginTop: 0 }}>
+              <span style={{ color: 'var(--ink-muted)' }}>Bracket Column</span>
+              <select
+                id="bracket-column-select"
+                data-testid="bracket-column-select"
+                className="select-compact"
+                style={{ maxWidth: 122, height: 22, fontSize: 11 }}
+                value={viewState.bracketColumn ?? ''}
+                onChange={(e) => updateViewState({ bracketColumn: e.target.value || null })}
+              >
+                <option value="">Auto (1st track)</option>
+                {categoricalCols.map((c) => (
+                  <option key={c.name} value={c.name}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="field-row" style={{ marginTop: 0 }}>
+              <span style={{ color: 'var(--ink-muted)' }}>Bracket Rule</span>
+              <select
+                id="bracket-rule-select"
+                data-testid="bracket-rule-select"
+                className="select-compact"
+                style={{ maxWidth: 122, height: 22, fontSize: 11 }}
+                value={activeBracketRule}
+                onChange={(e) => updateViewState({ bracketRule: e.target.value as BracketGroupingRule })}
+              >
+                <option value="monophyletic">Monophyletic Clades</option>
+                <option value="contiguous-runs">Contiguous Runs</option>
+              </select>
+            </div>
+            {scene?.bracketSummary && (
+              <div className="mono" style={{ fontSize: 10, color: 'var(--ink-secondary)' }} data-testid="bracket-summary">
+                {scene.bracketSummary.captionText}
+              </div>
+            )}
+            <label className="checkbox-row" style={{ padding: 0, fontSize: 11 }}>
+              <span>Show Caption on Figure</span>
+              <input
+                type="checkbox"
+                data-testid="toggle-bracket-caption"
+                checked={Boolean(viewState.showBracketCaption)}
+                onChange={(e) => updateViewState({ showBracketCaption: e.target.checked })}
+              />
+            </label>
           </div>
         )}
 
@@ -403,6 +492,43 @@ export const LeftSidebar: React.FC = () => {
             onChange={(e) => updateViewState({ showNodeSupports: e.target.checked })}
           />
         </label>
+
+        <div className="field-row" style={{ marginTop: 2, marginBottom: 4 }}>
+          <span style={{ color: 'var(--ink-muted)' }}>Support Type</span>
+          <div style={{ display: 'flex', gap: 4 }}>
+            <select
+              id="support-type-select"
+              data-testid="support-type-select"
+              className="select-compact"
+              style={{ height: 22, fontSize: 11, padding: '0 4px', maxWidth: 88 }}
+              value={activeSupportType}
+              onChange={(e) => updateViewState({ supportType: e.target.value as SupportType })}
+              disabled={!tree}
+              aria-label="Dataset node support type"
+            >
+              <option value="support">Support</option>
+              <option value="posterior">Posterior</option>
+              <option value="sh-alrt">SH-aLRT</option>
+              <option value="bootstrap">Bootstrap</option>
+              <option value="node-id">Node ID</option>
+            </select>
+            <select
+              id="support-scale-select"
+              data-testid="support-scale-select"
+              className="select-compact"
+              style={{ height: 22, fontSize: 11, padding: '0 4px', width: 58 }}
+              value={activeSupportScale}
+              onChange={(e) => updateViewState({ supportScale: e.target.value as SupportScale })}
+              disabled={!tree || activeSupportType === 'node-id'}
+              aria-label="Node support scale"
+            >
+              <option value="auto">Auto</option>
+              <option value="0-1">0–1</option>
+              <option value="0-100">0–100</option>
+            </select>
+          </div>
+        </div>
+
         <label className="checkbox-row">
           <span>Scale Bar / Axis</span>
           <input
@@ -450,32 +576,82 @@ export const LeftSidebar: React.FC = () => {
             </span>
           </h2>
 
-          {viewState.tracks.map((tr) => (
-            <div key={tr.column} className="track-item">
-              <label className="track-label">
-                <input
-                  type="checkbox"
-                  checked={tr.visible}
-                  onChange={() => toggleTrackVisibility(tr.column)}
-                />
-                <span title={tr.column}>{tr.column}</span>
-              </label>
-              {tr.kind === 'continuous' ? (
-                <select
-                  className="select-compact"
-                  style={{ height: 22, fontSize: 10.5, padding: '0 4px' }}
-                  value={tr.palette ?? 'Blues'}
-                  onChange={(e) => setTrackPalette(tr.column, e.target.value as ContinuousPaletteName)}
+          {viewState.tracks.map((tr) => {
+            const colMeta = colMetaByName.get(tr.column);
+            const uniqueCount = colMeta?.uniqueValues?.length ?? 0;
+            const isHighCard = tr.kind === 'categorical' && uniqueCount > 12;
+            const hasOverflow = overflowByCol.has(tr.column);
+            return (
+              <div key={tr.column} className="track-item" data-testid={`track-row-${tr.column}`}>
+                <label className="track-label">
+                  <input
+                    type="checkbox"
+                    data-testid={`track-toggle-${tr.column}`}
+                    checked={tr.visible}
+                    onChange={() => toggleTrackVisibility(tr.column)}
+                  />
+                  <span
+                    title={
+                      tr.kind === 'categorical'
+                        ? `${tr.column} (${uniqueCount} unique values${isHighCard ? ' — skipped by default to avoid legend overflow' : ''})`
+                        : `${tr.column} (continuous)`
+                    }
+                  >
+                    {tr.column}
+                    {tr.kind === 'categorical' && (
+                      <span className="track-count-tag"> · {uniqueCount}</span>
+                    )}
+                  </span>
+                </label>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                  {tr.kind === 'continuous' ? (
+                    <select
+                      className="select-compact"
+                      style={{ height: 22, fontSize: 10.5, padding: '0 4px' }}
+                      value={tr.palette ?? 'Blues'}
+                      onChange={(e) => setTrackPalette(tr.column, e.target.value as ContinuousPaletteName)}
+                    >
+                      <option value="Blues">Blues</option>
+                      <option value="YlGnBu">YlGnBu</option>
+                      <option value="ViridisSoft">ViridisSoft</option>
+                    </select>
+                  ) : (
+                    <span
+                      className={`track-kind-pill ${hasOverflow ? 'track-kind-warn' : ''}`}
+                      title={hasOverflow ? 'Legend categories overflowed — expand legend or omit key' : undefined}
+                    >
+                      {tr.hideLegend ? 'no key' : isHighCard ? 'high' : 'cat'}
+                    </span>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+
+          {overflowItems.length > 0 && (
+            <div className="diag-box diag-warn" style={{ marginTop: 6 }} data-testid="sidebar-legend-overflow">
+              <div>
+                <AlertTriangle size={11} style={{ verticalAlign: '-1.5px', marginRight: 4 }} />
+                Legend overflow ({overflowItems.map((o) => `${o.title} +${o.hiddenItems}`).join(', ')})
+              </div>
+              <div className="btn-row" style={{ marginTop: 2 }}>
+                <button
+                  className="btn btn-xs"
+                  onClick={() => updateViewState({ expandLegendRows: !viewState.expandLegendRows })}
                 >
-                  <option value="Blues">Blues</option>
-                  <option value="YlGnBu">YlGnBu</option>
-                  <option value="ViridisSoft">ViridisSoft</option>
-                </select>
-              ) : (
-                <span className="track-kind-pill">cat</span>
-              )}
+                  {viewState.expandLegendRows ? 'Compact Legend' : 'Expand Legend'}
+                </button>
+                {overflowItems[0]?.column && (
+                  <button
+                    className="btn btn-xs"
+                    onClick={() => toggleTrackLegend(overflowItems[0]!.column!)}
+                  >
+                    Omit {overflowItems[0]!.column} Key
+                  </button>
+                )}
+              </div>
             </div>
-          ))}
+          )}
 
           {metadata.matchReport.unmatchedTreeTips.length > 0 && (
             <div className="diag-box diag-warn" style={{ marginTop: 8 }}>
@@ -548,34 +724,95 @@ export const LeftSidebar: React.FC = () => {
 
           {win && (
             <div>
-              <div style={{ fontSize: 10.5, color: 'var(--ink-muted)', marginBottom: 4 }}>
+              <div style={{ fontSize: 10.5, color: 'var(--ink-muted)', marginBottom: 4 }} data-testid="genome-window-readout">
                 Window: <span className="mono">{win[0].toLocaleString()}–{win[1].toLocaleString()} bp</span>
               </div>
-              <div className="btn-row">
-                <button className="btn btn-xs" onClick={() => zoomGenomeWindow(null)}>
-                  Full Genome
-                </button>
-                {features.slice(0, 4).map((f) => (
-                  <button
-                    key={f.id}
-                    className="btn btn-xs"
-                    onClick={() => zoomGenomeWindow([f.start, f.end])}
-                    title={`Zoom to ${f.name} (${f.start}..${f.end})`}
-                  >
-                    {f.name}
-                  </button>
-                ))}
+
+              <div className="btn-row" style={{ marginBottom: 6 }}>
                 <button
                   className="btn btn-xs"
-                  onClick={() => {
-                    const mid = Math.floor((win[0] + win[1]) / 2);
-                    const half = Math.max(25, Math.floor((win[1] - win[0]) / 4));
-                    zoomGenomeWindow([Math.max(1, mid - half), Math.min(alignment.length, mid + half)]);
-                  }}
+                  data-testid="genome-full"
+                  onClick={() => zoomGenomeWindow(null)}
+                >
+                  Full Genome
+                </button>
+                <button
+                  className="btn btn-xs"
+                  data-testid="genome-pan-left"
+                  onClick={() => panGenome(-1)}
+                  disabled={win[0] <= 1}
+                  title="Pan genome window left (~25%)"
+                  aria-label="Pan genome window left"
+                >
+                  <ChevronLeft size={11} />
+                </button>
+                <button
+                  className="btn btn-xs"
+                  data-testid="genome-pan-right"
+                  onClick={() => panGenome(1)}
+                  disabled={win[1] >= alignment.length}
+                  title="Pan genome window right (~25%)"
+                  aria-label="Pan genome window right"
+                >
+                  <ChevronRight size={11} />
+                </button>
+                <button
+                  className="btn btn-xs"
+                  data-testid="genome-zoom-out"
+                  onClick={() => zoomGenome(2)}
+                  disabled={win[0] <= 1 && win[1] >= alignment.length}
+                  title="Zoom out genome window (×0.5)"
+                >
+                  Zoom ÷2
+                </button>
+                <button
+                  className="btn btn-xs"
+                  data-testid="genome-zoom-in"
+                  onClick={() => zoomGenome(0.5)}
+                  title="Zoom in genome window (×2)"
                 >
                   Zoom ×2
                 </button>
               </div>
+
+              {features.length > 0 && features.length <= 14 && (
+                <div className="orf-pills" data-testid="orf-pills">
+                  {features.map((f) => {
+                    const isActive = win[0] === f.start && win[1] === f.end;
+                    return (
+                      <button
+                        key={f.id}
+                        data-testid={`orf-btn-${f.name}`}
+                        className={`btn btn-xs ${isActive ? 'btn-toggle active' : ''}`}
+                        onClick={() => zoomGenomeWindow([f.start, f.end])}
+                        title={`Zoom to ${f.name} (${f.start.toLocaleString()}..${f.end.toLocaleString()} bp)`}
+                      >
+                        {f.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {features.length > 14 && (
+                <select
+                  data-testid="orf-jump-select"
+                  className="select-compact"
+                  style={{ width: '100%', height: 24, fontSize: 11 }}
+                  value=""
+                  onChange={(e) => {
+                    const feat = features.find((f) => f.id === e.target.value);
+                    if (feat) zoomGenomeWindow([feat.start, feat.end]);
+                  }}
+                >
+                  <option value="">Jump to ORF ({features.length})…</option>
+                  {features.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.name} ({f.start.toLocaleString()}–{f.end.toLocaleString()} bp)
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
           )}
         </section>
@@ -594,12 +831,22 @@ export const LeftSidebar: React.FC = () => {
               <strong className="mono">{tree.nodeCount.toLocaleString()}</strong>
             </div>
             <div>
+              Units:{' '}
+              <strong className="mono">
+                {effectiveBranchUnit === 'substitutions'
+                  ? 'substitutions/site'
+                  : effectiveBranchUnit === 'years'
+                    ? 'years'
+                    : 'unknown'}
+              </strong>
+            </div>
+            <div>
               Worker: <span className="mono">{metrics.lastWorkerParseMs.toFixed(1)} ms</span> · Layout:{' '}
               <span className="mono">{metrics.lastLayoutMs.toFixed(1)} ms</span>
             </div>
             {tree.diagnostics.warnings.map((w, i) => (
-              <div key={i} style={{ color: '#9a3412', fontSize: 10.5 }}>
-                • {w}
+              <div key={i} style={{ color: 'var(--warn)', fontSize: 10.5 }}>
+                ⚠ {w}
               </div>
             ))}
           </div>

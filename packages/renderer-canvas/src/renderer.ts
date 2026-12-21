@@ -113,6 +113,41 @@ export function computeFitCamera(
   return { scale, offsetX, offsetY };
 }
 
+/**
+ * Fit-Width viewport camera anchored cleanly to the top of the page for smooth vertical scrolling
+ * on tall Auto-Fit Height pages without modifying exported page dimensions.
+ */
+export function computeFitWidthCamera(
+  scene: SceneGraph,
+  viewportWidthPx: number,
+  viewportHeightPx: number,
+  paddingPx = 24
+): ViewportCamera {
+  const availW = Math.max(40, viewportWidthPx - paddingPx * 2);
+  const scale = Math.max(0.25, Math.min(28, availW / Math.max(1, scene.widthPt)));
+  const scaledH = scene.heightPt * scale;
+  const offsetX = (viewportWidthPx - scene.widthPt * scale) / 2;
+  const offsetY = scaledH + paddingPx * 2 <= viewportHeightPx ? (viewportHeightPx - scaledH) / 2 : paddingPx;
+  return { scale, offsetX, offsetY };
+}
+
+/**
+ * Exact 100% physical print size camera (96 CSS px / 72 pt) anchored at top when taller than viewport.
+ */
+export function computeActualSizeCamera(
+  scene: SceneGraph,
+  viewportWidthPx: number,
+  viewportHeightPx: number,
+  paddingPx = 24
+): ViewportCamera {
+  const scale = 96 / 72;
+  const scaledW = scene.widthPt * scale;
+  const scaledH = scene.heightPt * scale;
+  const offsetX = scaledW + paddingPx * 2 <= viewportWidthPx ? (viewportWidthPx - scaledW) / 2 : paddingPx;
+  const offsetY = scaledH + paddingPx * 2 <= viewportHeightPx ? (viewportHeightPx - scaledH) / 2 : paddingPx;
+  return { scale, offsetX, offsetY };
+}
+
 export function screenToScenePt(
   clientX: number,
   clientY: number,

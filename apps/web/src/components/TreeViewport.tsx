@@ -1,8 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ZoomIn, ZoomOut, Maximize } from 'lucide-react';
+import { ZoomIn, ZoomOut, Maximize, MoveHorizontal } from 'lucide-react';
+import { resolveNodeSupport, supportTypeDisplayLabel } from '@viralphy/core';
 import type { BBox } from '@viralphy/scene-graph';
 import {
+  computeActualSizeCamera,
   computeFitCamera,
+  computeFitWidthCamera,
   renderSceneToCanvas,
   SceneSpatialIndex,
   screenToScenePt,
@@ -59,20 +62,27 @@ export const TreeViewport: React.FC = () => {
 
   const scene = useWorkbenchStore((s) => s.scene);
   const tree = useWorkbenchStore((s) => s.tree);
+  const features = useWorkbenchStore((s) => s.features);
   const parsimony = useWorkbenchStore((s) => s.parsimony);
   const clickMode = useWorkbenchStore((s) => s.clickMode);
-  const tipLabelMode = useWorkbenchStore((s) => s.viewState.tipLabelMode ?? 'auto');
+  const viewportFitMode = useWorkbenchStore((s) => s.viewportFitMode);
+  const viewState = useWorkbenchStore((s) => s.viewState);
+  const tipLabelMode = viewState.tipLabelMode ?? 'auto';
   const toast = useWorkbenchStore((s) => s.toast);
   const cameraResetNonce = useWorkbenchStore((s) => s.cameraResetNonce);
+  const setViewportFitMode = useWorkbenchStore((s) => s.setViewportFitMode);
   const selectNode = useWorkbenchStore((s) => s.selectNode);
   const runRerootAtBranch = useWorkbenchStore((s) => s.runRerootAtBranch);
   const toggleCollapseNode = useWorkbenchStore((s) => s.toggleCollapseNode);
   const setHighlightedTips = useWorkbenchStore((s) => s.setHighlightedTips);
+  const zoomGenomeWindow = useWorkbenchStore((s) => s.zoomGenomeWindow);
 
   const sceneRef = useRef(scene);
   sceneRef.current = scene;
   const tipLabelModeRef = useRef(tipLabelMode);
   tipLabelModeRef.current = tipLabelMode;
+  const fitModeRef = useRef(viewportFitMode);
+  fitModeRef.current = viewportFitMode;
 
   const paintNow = useCallback(() => {
     const canvas = canvasRef.current;
@@ -111,6 +121,9 @@ export const TreeViewport: React.FC = () => {
   const markInteracting = useCallback(() => {
     interactingRef.current = true;
     manualCameraRef.current = true;
+    if (fitModeRef.current !== 'custom') {
+      setViewportFitMode('custom');
+    }
     if (settleTimerRef.current !== null) {
       window.clearTimeout(settleTimerRef.current);
     }
@@ -119,18 +132,54 @@ export const TreeViewport: React.FC = () => {
       interactingRef.current = false;
       schedulePaint();
     }, 160);
-  }, [schedulePaint]);
+  }, [schedulePaint, setViewportFitMode]);
 
-  const fitToViewport = useCallback(() => {
+  const applyFitPage = useCallback(() => {
     const sc = sceneRef.current;
     if (!sc) return;
     manualCameraRef.current = false;
+    setViewportFitMode('fit-page');
     const { w, h } = sizeRef.current;
     const cam = computeFitCamera(sc, w, h, 24);
     cameraRef.current = cam;
     updateZoomBadge(cam.scale);
     schedulePaint();
-  }, [schedulePaint, updateZoomBadge]);
+  }, [schedulePaint, setViewportFitMode, updateZoomBadge]);
+
+  const applyFitWidth = useCallback(() => {
+    const sc = sceneRef.current;
+    if (!sc) return;
+    manualCameraRef.current = false;
+    setViewportFitMode('fit-width');
+    const { w } = sizeRef.current;
+    const cam = computeFitWidthCamera(sc, w, 24);
+    cameraRef.current = cam;
+    updateZoomBadge(cam.scale);
+    schedulePaint();
+  }, [schedulePaint, setViewportFitMode, updateZoomBadge]);
+
+  const applyActualSize = useCallback(() => {
+    const sc = sceneRef.current;
+    if (!sc) return;
+    manualCameraRef.current = true;
+    setViewportFitMode('actual-100');
+    const { w, h } = sizeRef.current;
+    const cam = computeActualSizeCamera(sc, w, h, 24);
+    cameraRef.current = cam;
+    updateZoomBadge(cam.scale);
+    schedulePaint();
+  }, [schedulePaint, setViewportFitMode, updateZoomBadge]);
+
+  const applyAutoFit = useCallback(() => {
+    const sc = sceneRef.current;
+    if (!sc) return;
+    // Automatically use top-anchored Fit Width when Auto-Fit Height produces a tall page (> 1.8x width)
+    if (sc.heightPt > 1.8 * sc.widthPt) {
+      applyFitWidth();
+    } else {
+      applyFitPage();
+    }
+  }, [applyFitPage, applyFitWidth]);
 
   // Rebuild rbush spatial index and repaint whenever SceneGraph changes
   useEffect(() => {
@@ -139,11 +188,11 @@ export const TreeViewport: React.FC = () => {
     schedulePaint();
   }, [scene, schedulePaint]);
 
-  // Refit camera ONLY when a new tree/preset triggers cameraResetNonce (preserves zoom on metadata hot-reload!)
+  // Refit camera ONLY when a new tree/preset/Auto-Fit triggers cameraResetNonce (preserves zoom on metadata hot-reload!)
   useEffect(() => {
     if (!scene) return;
-    fitToViewport();
-  }, [cameraResetNonce, fitToViewport, scene !== null]);
+    applyAutoFit();
+  }, [cameraResetNonce, applyAutoFit, scene !== null]);
 
   // ResizeObserver for crisp responsive viewport (auto-fits when bottom/side panels toggle unless user zoomed manually)
   useEffect(() => {
@@ -154,7 +203,11 @@ export const TreeViewport: React.FC = () => {
       if (rect.width > 0 && rect.height > 0) {
         sizeRef.current = { w: rect.width, h: rect.height };
         if (sceneRef.current && !manualCameraRef.current) {
-          fitToViewport();
+          if (fitModeRef.current === 'fit-width') {
+            applyFitWidth();
+          } else {
+            applyFitPage();
+          }
         } else {
           schedulePaint();
         }
@@ -168,7 +221,7 @@ export const TreeViewport: React.FC = () => {
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
       if (settleTimerRef.current !== null) window.clearTimeout(settleTimerRef.current);
     };
-  }, [fitToViewport, schedulePaint]);
+  }, [applyFitPage, applyFitWidth, schedulePaint]);
 
   // Native non-passive wheel listener for smooth cursor-anchored zoom
   useEffect(() => {
@@ -218,7 +271,11 @@ export const TreeViewport: React.FC = () => {
     if (!meta) return [];
     const lines: string[] = [];
     if (meta.role === 'genome-orf') {
-      lines.push(`ORF: ${String(meta.value ?? meta.featureId ?? '')}`);
+      const feat = features.find((f) => f.id === meta.featureId);
+      lines.push(`ORF: ${String(meta.value ?? feat?.name ?? meta.featureId ?? '')}`);
+      if (feat) {
+        lines.push(`${feat.start.toLocaleString()}–${feat.end.toLocaleString()} bp (click to zoom)`);
+      }
       return lines;
     }
     if (meta.role === 'recomb-bar') {
@@ -228,15 +285,27 @@ export const TreeViewport: React.FC = () => {
     if (meta.tipName) {
       lines.push(meta.tipName);
     } else if (meta.nodeIndex !== undefined && tree) {
-      lines.push(tree.isTip[meta.nodeIndex] ? tree.names[meta.nodeIndex] || `Tip #${meta.nodeIndex}` : `Internal Node #${meta.nodeIndex}`);
+      lines.push(
+        tree.isTip[meta.nodeIndex]
+          ? tree.names[meta.nodeIndex] || `Tip #${meta.nodeIndex}`
+          : `Internal Node #${meta.nodeIndex}`
+      );
     }
     if (meta.column) {
       lines.push(`${meta.column}: ${meta.value ?? 'NA'}`);
     }
     if (meta.nodeIndex !== undefined && tree) {
       const ann = tree.annotations[meta.nodeIndex];
-      if (ann?.posterior !== undefined) lines.push(`Posterior: ${ann.posterior.toFixed(3)}`);
-      else if (ann?.bootstrap !== undefined) lines.push(`Bootstrap: ${ann.bootstrap}`);
+      if (!tree.isTip[meta.nodeIndex]) {
+        const sup = resolveNodeSupport(tree, meta.nodeIndex, viewState.supportType, viewState.supportScale);
+        if (sup.type === 'node-id' && sup.rawLabel) {
+          lines.push(`Node ID: ${sup.rawLabel}`);
+        } else if (sup.numericValue !== null && sup.displayDetail) {
+          lines.push(`${supportTypeDisplayLabel(sup.type)}: ${sup.displayDetail}`);
+        } else if (sup.isNonNumericId) {
+          lines.push(`Node ID: ${sup.rawLabel}`);
+        }
+      }
       if (ann?.height95Hpd) {
         lines.push(`95% HPD height: [${ann.height95Hpd[0].toFixed(3)}, ${ann.height95Hpd[1].toFixed(3)}]`);
       }
@@ -350,19 +419,26 @@ export const TreeViewport: React.FC = () => {
       brushRectRef.current = null;
       schedulePaint();
     } else if (ds.mode === 'pan' && !ds.moved) {
-      // Crisp click interaction
+      // Crisp click interaction (including direct GFF3 ORF click-to-zoom!)
       const { xPt, yPt } = screenToScenePt(x, y, cameraRef.current);
       const tol = Math.max(2, 5 / cameraRef.current.scale);
       const hit = spatialRef.current.hitTestPoint(xPt, yPt, tol);
-      const nid = hit?.node.meta?.nodeIndex;
-      if (nid !== undefined) {
-        if (clickMode === 'reroot' && tree && nid !== tree.rootIndex) {
-          void runRerootAtBranch(nid, 0.5);
-        } else {
-          selectNode(nid, true);
+      if (hit?.node.meta?.role === 'genome-orf' && hit.node.meta.featureId) {
+        const feat = features.find((f) => f.id === hit.node.meta?.featureId);
+        if (feat) {
+          zoomGenomeWindow([feat.start, feat.end]);
         }
       } else {
-        selectNode(null, false);
+        const nid = hit?.node.meta?.nodeIndex;
+        if (nid !== undefined) {
+          if (clickMode === 'reroot' && tree && nid !== tree.rootIndex) {
+            void runRerootAtBranch(nid, 0.5);
+          } else {
+            selectNode(nid, true);
+          }
+        } else {
+          selectNode(null, false);
+        }
       }
     }
 
@@ -429,19 +505,40 @@ export const TreeViewport: React.FC = () => {
         <button className="btn btn-xs" onClick={() => zoomBy(1.25)} aria-label="Zoom in">
           <ZoomIn size={12} />
         </button>
-        <button className="btn btn-xs" onClick={fitToViewport} title="Fit page to viewport">
-          <Maximize size={11} /> Fit
+        <button
+          data-testid="btn-fit-page"
+          className={`btn btn-xs ${viewportFitMode === 'fit-page' ? 'btn-toggle active' : ''}`}
+          onClick={applyFitPage}
+          title="Fit full export page inside viewport"
+        >
+          <Maximize size={11} /> Fit Page
+        </button>
+        <button
+          data-testid="btn-fit-width"
+          className={`btn btn-xs ${viewportFitMode === 'fit-width' ? 'btn-toggle active' : ''}`}
+          onClick={applyFitWidth}
+          title="Fit page width anchored at top (ideal for tall Auto-Fit Height trees)"
+        >
+          <MoveHorizontal size={11} /> Fit Width
+        </button>
+        <button
+          data-testid="btn-zoom-100"
+          className={`btn btn-xs ${viewportFitMode === 'actual-100' ? 'btn-toggle active' : ''}`}
+          onClick={applyActualSize}
+          title="Actual physical print size (100%)"
+        >
+          100%
         </button>
       </div>
 
       {scene && (
-        <div className="viewport-meta-pill">
+        <div className="viewport-meta-pill" data-testid="viewport-meta-pill">
           <span>
             {scene.widthMm.toFixed(0)} × {scene.heightMm.toFixed(0)} mm ({scene.widthPt.toFixed(1)} × {scene.heightPt.toFixed(1)} pt)
           </span>
           <span>
-            {scene.resolvedTipLabelMode === 'clade-brackets'
-              ? `${scene.visibleCladeBracketTexts.length} brackets`
+            {scene.resolvedTipLabelMode === 'clade-brackets' && scene.bracketSummary
+              ? scene.bracketSummary.captionText
               : scene.resolvedTipLabelMode === 'focal'
                 ? `${scene.stats.visibleTipLabels} focal callouts`
                 : scene.resolvedTipLabelMode === 'off'

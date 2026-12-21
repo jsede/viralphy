@@ -13,7 +13,8 @@ import type {
   PhyloTree,
   SiteParsimonyStats,
 } from '../types.js';
-import { getPostorderIndices } from '../tree/ops.js';
+import { getPostorderIndices, getSubtreeTipCounts } from '../tree/ops.js';
+import { classifyBranchMutation } from '../tree/semantics.js';
 
 // Nucleotide bitmasks: A=1, C=2, G=4, T=8
 const BIT_A = 1;
@@ -416,12 +417,14 @@ export function reconstructParsimonyMutations(
   };
 
   const cdsList = buildCdsList(features);
+  const subTipCounts = getSubtreeTipCounts(tree);
   const branchMutations: Record<number, BranchMutation[]> = {};
   let totalMutations = 0;
   let homoplasicMutationCount = 0;
 
   for (const [nodeIdx, muts] of rawBranchMuts.entries()) {
     const parentIdx = tree.parent[nodeIdx]!;
+    const descendantTipCount = subTipCounts[nodeIdx] ?? (tree.isTip[nodeIdx] ? 1 : 2);
     const out: BranchMutation[] = [];
 
     for (let k = 0; k < muts.length; k++) {
@@ -501,6 +504,11 @@ export function reconstructParsimonyMutations(
       if (isHomoplasy) homoplasicMutationCount++;
       totalMutations++;
 
+      const classification = classifyBranchMutation(
+        { isHomoplasy, consistencyIndex: stats.consistencyIndex },
+        descendantTipCount
+      );
+
       out.push({
         site: site1,
         fromNt,
@@ -515,6 +523,8 @@ export function reconstructParsimonyMutations(
         isHomoplasy,
         occurrenceCount: occ,
         consistencyIndex: stats.consistencyIndex,
+        descendantTipCount,
+        classification,
       });
     }
 

@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Download,
   FolderOpen,
@@ -7,6 +7,7 @@ import {
   Dna,
   ChevronDown,
   ShieldCheck,
+  AlertTriangle,
 } from 'lucide-react';
 import type { JournalPresetId, TreeLayoutMode } from '@viralphy/core';
 import { useWorkbenchStore } from '../store/workbenchStore.js';
@@ -27,20 +28,57 @@ const PRESET_OPTIONS: Array<{ id: JournalPresetId; label: string }> = [
 
 export const TopBar: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const exportWrapRef = useRef<HTMLDivElement>(null);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
 
   const tree = useWorkbenchStore((s) => s.tree);
+  const scene = useWorkbenchStore((s) => s.scene);
   const busy = useWorkbenchStore((s) => s.busy);
   const viewState = useWorkbenchStore((s) => s.viewState);
+  const searchMatches = useWorkbenchStore((s) => s.searchMatches);
   const ingestFiles = useWorkbenchStore((s) => s.ingestFiles);
   const setLayoutMode = useWorkbenchStore((s) => s.setLayoutMode);
   const setJournalPreset = useWorkbenchStore((s) => s.setJournalPreset);
   const updateViewState = useWorkbenchStore((s) => s.updateViewState);
+  const toggleTrackLegend = useWorkbenchStore((s) => s.toggleTrackLegend);
   const exportPdf = useWorkbenchStore((s) => s.exportPdf);
   const exportSvg = useWorkbenchStore((s) => s.exportSvg);
   const exportPng = useWorkbenchStore((s) => s.exportPng);
   const exportTreeFile = useWorkbenchStore((s) => s.exportTreeFile);
   const saveSessionVphy = useWorkbenchStore((s) => s.saveSessionVphy);
+
+  useEffect(() => {
+    if (!exportMenuOpen) return;
+    const onDocPointerDown = (e: MouseEvent) => {
+      if (exportWrapRef.current && !exportWrapRef.current.contains(e.target as Node)) {
+        setExportMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setExportMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onDocPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onDocPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [exportMenuOpen]);
+
+  const effectiveBranchUnit =
+    scene?.effectiveBranchUnit ?? viewState.branchUnit ?? tree?.branchUnit ?? 'unknown';
+  const timeScaledAllowed = effectiveBranchUnit === 'years';
+  const timeScaledTooltip =
+    effectiveBranchUnit === 'substitutions'
+      ? 'Requires a time-scaled tree (branch lengths in years, e.g., BEAST or TreeTime). Current tree uses substitutions/site.'
+      : 'Requires a time-scaled tree (branch lengths in years, e.g., BEAST or TreeTime).';
+
+  const hasActiveSelections =
+    viewState.selectedNodeId !== null ||
+    viewState.highlightedTipIds.length > 0 ||
+    searchMatches.length > 0;
+  const includeSelections = Boolean(viewState.exportIncludeSelections);
+  const overflowItems = scene?.legendOverflow ?? [];
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const fileList = e.target.files;
@@ -92,18 +130,22 @@ export const TopBar: React.FC = () => {
 
       <div className="topbar-center">
         <div className="segmented" role="group" aria-label="Tree layout mode">
-          {LAYOUT_OPTIONS.map((opt) => (
-            <button
-              key={opt.id}
-              id={`layout-${opt.id}`}
-              data-testid={`layout-${opt.id}`}
-              className={viewState.layoutMode === opt.id ? 'active' : ''}
-              onClick={() => setLayoutMode(opt.id)}
-              disabled={!tree}
-            >
-              {opt.label}
-            </button>
-          ))}
+          {LAYOUT_OPTIONS.map((opt) => {
+            const isTimeDisabled = opt.id === 'time-scaled' && Boolean(tree) && !timeScaledAllowed;
+            return (
+              <button
+                key={opt.id}
+                id={`layout-${opt.id}`}
+                data-testid={`layout-${opt.id}`}
+                className={viewState.layoutMode === opt.id ? 'active' : ''}
+                onClick={() => setLayoutMode(opt.id)}
+                disabled={!tree || isTimeDisabled}
+                title={isTimeDisabled ? timeScaledTooltip : undefined}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
         </div>
 
         <select
@@ -148,14 +190,18 @@ export const TopBar: React.FC = () => {
           Mutations
         </button>
 
-        <div className="export-menu-wrap">
+        <div ref={exportWrapRef} className="export-menu-wrap">
           <button
             id="btn-export-pdf"
             data-testid="btn-export-pdf"
             className="btn btn-primary"
             onClick={() => exportPdf()}
             disabled={!tree || busy}
-            title="Export true editable vector PDF with embedded TrueType Liberation Sans"
+            title={
+              includeSelections
+                ? 'Export Current View editable vector PDF (includes active selections & legend key)'
+                : 'Export Clean Figure editable vector PDF (omits transient highlights)'
+            }
           >
             <Download size={13} />
             Export PDF
@@ -167,13 +213,100 @@ export const TopBar: React.FC = () => {
             className="btn"
             onClick={() => setExportMenuOpen((o) => !o)}
             disabled={!tree || busy}
-            aria-label="More export formats"
+            aria-label="Export options and formats"
+            title={
+              overflowItems.length > 0
+                ? `Export options (${overflowItems.length} legend overflow warning)`
+                : 'Export options & additional formats'
+            }
           >
+            {overflowItems.length > 0 && <span className="warn-dot" aria-hidden="true" />}
             <ChevronDown size={13} />
           </button>
 
           {exportMenuOpen && (
-            <div className="export-dropdown" onMouseLeave={() => setExportMenuOpen(false)}>
+            <div className="export-dropdown" data-testid="export-popover">
+              {scene && (
+                <div className="export-summary" data-testid="export-summary">
+                  <div className="export-summary-row">
+                    <span>Page size</span>
+                    <strong className="mono">
+                      {scene.widthMm.toFixed(0)} × {scene.heightMm.toFixed(0)} mm
+                    </strong>
+                  </div>
+                  <div className="export-summary-row">
+                    <span>Labels</span>
+                    <strong className="mono">
+                      {scene.resolvedTipLabelMode === 'clade-brackets' && scene.bracketSummary
+                        ? `${scene.bracketSummary.bracketCount} brackets (${scene.bracketSummary.coveredTips}/${scene.bracketSummary.totalTips})`
+                        : scene.resolvedTipLabelMode === 'focal'
+                          ? `${scene.stats.visibleTipLabels} focal callouts`
+                          : scene.resolvedTipLabelMode === 'off'
+                            ? 'Hidden'
+                            : `${scene.stats.visibleTipLabels}/${scene.stats.renderedTips} visible`}
+                    </strong>
+                  </div>
+                  <div className="export-summary-row">
+                    <span>Export mode</span>
+                    <strong style={{ color: includeSelections ? 'var(--warn)' : 'var(--ok)' }}>
+                      {includeSelections ? 'Current View' : 'Clean Figure'}
+                    </strong>
+                  </div>
+
+                  <label
+                    className="export-toggle-row"
+                    title="When unchecked (default), exports omit transient TempEst/search/inspector highlights without clearing your workspace."
+                  >
+                    <input
+                      type="checkbox"
+                      data-testid="toggle-export-current-view"
+                      checked={includeSelections}
+                      onChange={(e) => updateViewState({ exportIncludeSelections: e.target.checked })}
+                    />
+                    <span>
+                      Include Active Selections (Current View)
+                      {hasActiveSelections && !includeSelections ? ' · omitted in Clean' : ''}
+                    </span>
+                  </label>
+
+                  {overflowItems.length > 0 && (
+                    <div className="export-overflow-warn" data-testid="export-overflow-warning">
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontWeight: 700 }}>
+                        <AlertTriangle size={11} />
+                        <span>Legend overflow ({overflowItems.length} track{overflowItems.length === 1 ? '' : 's'})</span>
+                      </div>
+                      {overflowItems.map((ov, i) => (
+                        <div key={`${ov.title}-${i}`} className="export-overflow-item">
+                          <span className="mono">
+                            {ov.title}: +{ov.hiddenItems} hidden
+                          </span>
+                          {ov.column && (
+                            <button
+                              type="button"
+                              className="export-mini-btn"
+                              data-testid={`btn-omit-legend-${ov.column}`}
+                              onClick={() => toggleTrackLegend(ov.column!)}
+                            >
+                              Omit key
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                      {!viewState.expandLegendRows && (
+                        <button
+                          type="button"
+                          className="export-mini-btn"
+                          data-testid="btn-expand-legend-rows"
+                          onClick={() => updateViewState({ expandLegendRows: true })}
+                        >
+                          Expand legend rows
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
               <button
                 data-testid="btn-export-svg"
                 onClick={() => {

@@ -1,0 +1,13 @@
+##gff-version 3
+##sequence-region VPHY_FLAVI11K 1 11000
+VPHY_FLAVI11K	viralphy	CDS	97	438	.	+	0	ID=CDS_C;Name=C;gene=C;product=Capsid protein
+VPHY_FLAVI11K	viralphy	CDS	439	939	.	+	0	ID=CDS_prM;Name=prM;gene=prM;product=Pre-membrane protein
+VPHY_FLAVI11K	viralphy	CDS	940	2442	.	+	0	ID=CDS_E;Name=E;gene=E;product=Envelope glycoprotein
+VPHY_FLAVI11K	viralphy	CDS	2443	3498	.	+	0	ID=CDS_NS1;Name=NS1;gene=NS1;product=Non-structural protein 1
+VPHY_FLAVI11K	viralphy	CDS	3499	4179	.	+	0	ID=CDS_NS2A;Name=NS2A;gene=NS2A;product=Non-structural protein 2A
+VPHY_FLAVI11K	viralphy	CDS	4180	4572	.	+	0	ID=CDS_NS2B;Name=NS2B;gene=NS2B;product=Non-structural protein 2B
+VPHY_FLAVI11K	viralphy	CDS	4573	6429	.	+	0	ID=CDS_NS3;Name=NS3;gene=NS3;product=Serine protease / helicase NS3
+VPHY_FLAVI11K	viralphy	CDS	6430	6810	.	+	0	ID=CDS_NS4A;Name=NS4A;gene=NS4A;product=Non-structural protein 4A
+VPHY_FLAVI11K	viralphy	CDS	6811	6879	.	+	0	ID=CDS_2K;Name=2K;gene=2K;product=Peptide 2K
+VPHY_FLAVI11K	viralphy	CDS	6880	7644	.	+	0	ID=CDS_NS4B;Name=NS4B;gene=NS4B;product=Non-structural protein 4B
+VPHY_FLAVI11K	viralphy	CDS	7645	10359	.	+	0	ID=CDS_NS5;Name=NS5;gene=NS5;product=RNA-dependent RNA polymerase NS5

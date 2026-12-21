@@ -127,7 +127,7 @@ function makeSimpleText(
     ascent: m.ascent,
     descent: m.descent,
     fontSize,
-    fontFamily: 'Liberation Sans',
+    fontFamily: 'Arial',
     fontWeight,
     fill,
     textAnchor,

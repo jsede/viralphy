@@ -73,7 +73,7 @@
     <line x1="241.987" y1="118.175" x2="238.217" y2="89.016" stroke="#CBD5E1" stroke-width="0.3" stroke-dasharray="1.4 1.8"/>
     <line x1="245.073" y1="118.015" x2="243.808" y2="88.536" stroke="#CBD5E1" stroke-width="0.3" stroke-dasharray="1.4 1.8"/>
     <line x1="12.878" y1="301.037" x2="28.878" y2="301.037" stroke="#1E293B" stroke-width="0.9"/>
-    <text x="13.996" y="309.037" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">0.002</text>
+    <text x="13.996" y="309.037" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">0.002</text>
   </g>
   <g id="hpd-bars" inkscape:groupmode="layer" inkscape:label="hpd-bars"/>
   <g id="branches" inkscape:groupmode="layer" inkscape:label="branches">
@@ -834,75 +834,75 @@
     <circle cx="244.698" cy="120.465" r="1.45" fill="#1E293B" stroke="#1E293B" stroke-width="0.45"/>
   </g>
   <g id="tip-labels" inkscape:groupmode="layer" inkscape:label="tip-labels">
-    <text x="0" y="0" transform="translate(291.958,60.375) rotate(-64.873)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_OUT…</text>
-    <text x="0" y="0" transform="translate(299.805,64.602) rotate(-59.96)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G1_004</text>
-    <text x="0" y="0" transform="translate(307.261,69.485) rotate(-55.048)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G1_007</text>
-    <text x="0" y="0" transform="translate(314.272,74.989) rotate(-50.135)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G1_010</text>
-    <text x="0" y="0" transform="translate(320.785,81.073) rotate(-45.223)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G1_013</text>
-    <text x="0" y="0" transform="translate(326.754,87.692) rotate(-40.31)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G1_016</text>
-    <text x="0" y="0" transform="translate(332.133,94.798) rotate(-35.397)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G1_019</text>
-    <text x="0" y="0" transform="translate(336.885,102.339) rotate(-30.485)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G1_022</text>
-    <text x="0" y="0" transform="translate(340.973,110.259) rotate(-25.572)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G1_025</text>
-    <text x="0" y="0" transform="translate(344.368,118.5) rotate(-20.66)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G1_028</text>
-    <text x="0" y="0" transform="translate(347.045,127.001) rotate(-15.747)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G1_031</text>
-    <text x="0" y="0" transform="translate(348.984,135.701) rotate(-10.835)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G1_034</text>
-    <text x="0" y="0" transform="translate(350.171,144.534) rotate(-5.922)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G2_037</text>
-    <text x="0" y="0" transform="translate(350.597,153.437) rotate(-1.009)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G2_040</text>
-    <text x="0" y="0" transform="translate(350.259,162.343) rotate(3.903)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G2_043</text>
-    <text x="0" y="0" transform="translate(349.159,171.188) rotate(8.816)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G2_046</text>
-    <text x="0" y="0" transform="translate(347.306,179.906) rotate(13.728)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G2_049</text>
-    <text x="0" y="0" transform="translate(344.714,188.434) rotate(18.641)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G2_052</text>
-    <text x="0" y="0" transform="translate(341.4,196.708) rotate(23.553)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G2_055</text>
-    <text x="0" y="0" transform="translate(337.391,204.668) rotate(28.466)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G2_058</text>
-    <text x="0" y="0" transform="translate(332.714,212.255) rotate(33.378)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G2_061</text>
-    <text x="0" y="0" transform="translate(327.405,219.414) rotate(38.291)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G2_064</text>
-    <text x="0" y="0" transform="translate(321.502,226.092) rotate(43.204)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G2_067</text>
-    <text x="0" y="0" transform="translate(315.049,232.24) rotate(48.116)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G2_070</text>
-    <text x="0" y="0" transform="translate(308.094,237.813) rotate(53.029)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G2_073</text>
-    <text x="0" y="0" transform="translate(300.686,242.77) rotate(57.941)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G3_076</text>
-    <text x="0" y="0" transform="translate(292.881,247.074) rotate(62.854)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G3_079</text>
-    <text x="0" y="0" transform="translate(284.737,250.694) rotate(67.766)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G3_082</text>
-    <text x="0" y="0" transform="translate(276.312,253.603) rotate(72.679)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G3_085</text>
-    <text x="0" y="0" transform="translate(267.669,255.781) rotate(77.591)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G3_088</text>
-    <text x="0" y="0" transform="translate(258.872,257.21) rotate(82.504)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G3_091</text>
-    <text x="0" y="0" transform="translate(249.984,257.88) rotate(87.417)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G3_094</text>
-    <text x="-32.582" y="0" transform="translate(246.677,257.935) rotate(270.692)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G3_096</text>
-    <text x="-32.582" y="0" transform="translate(237.772,257.558) rotate(275.604)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G3_099</text>
-    <text x="-32.582" y="0" transform="translate(228.932,256.42) rotate(280.517)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G3_102</text>
-    <text x="-32.582" y="0" transform="translate(220.222,254.53) rotate(285.429)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G3_105</text>
-    <text x="-32.582" y="0" transform="translate(211.706,251.9) rotate(290.342)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G4_108</text>
-    <text x="-31.799" y="0" transform="translate(203.446,248.551) rotate(295.254)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G4_111</text>
-    <text x="-32.19" y="0" transform="translate(195.504,244.507) rotate(300.167)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G4_114</text>
-    <text x="-32.19" y="0" transform="translate(187.937,239.797) rotate(305.08)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G4_117</text>
-    <text x="-32.582" y="0" transform="translate(180.801,234.457) rotate(309.992)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G4_120</text>
-    <text x="-32.582" y="0" transform="translate(174.148,228.525) rotate(314.905)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G4_123</text>
-    <text x="-32.582" y="0" transform="translate(168.028,222.046) rotate(319.817)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G4_126</text>
-    <text x="-32.582" y="0" transform="translate(162.486,215.066) rotate(324.73)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G4_129</text>
-    <text x="-32.582" y="0" transform="translate(157.561,207.637) rotate(329.642)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G4_132</text>
-    <text x="-32.582" y="0" transform="translate(153.291,199.814) rotate(334.555)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G4_135</text>
-    <text x="-32.582" y="0" transform="translate(149.706,191.653) rotate(339.467)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G4_138</text>
-    <text x="-32.582" y="0" transform="translate(146.834,183.216) rotate(344.38)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G4_141</text>
-    <text x="-32.582" y="0" transform="translate(144.694,174.564) rotate(349.293)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G5_144</text>
-    <text x="-32.582" y="0" transform="translate(143.303,165.76) rotate(354.205)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G5_147</text>
-    <text x="-32.582" y="0" transform="translate(142.672,156.87) rotate(359.118)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G5_150</text>
-    <text x="-32.582" y="0" transform="translate(142.803,147.958) rotate(364.03)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G5_153</text>
-    <text x="-32.582" y="0" transform="translate(143.698,139.09) rotate(368.943)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G5_156</text>
-    <text x="-32.582" y="0" transform="translate(145.349,130.331) rotate(373.855)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G5_159</text>
-    <text x="-32.582" y="0" transform="translate(147.743,121.746) rotate(378.768)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G5_162</text>
-    <text x="-32.582" y="0" transform="translate(150.864,113.398) rotate(383.68)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G5_165</text>
-    <text x="-32.582" y="0" transform="translate(154.689,105.347) rotate(388.593)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G5_168</text>
-    <text x="-32.582" y="0" transform="translate(159.189,97.654) rotate(393.506)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G5_171</text>
-    <text x="-32.582" y="0" transform="translate(164.331,90.374) rotate(398.418)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G5_174</text>
-    <text x="-32.582" y="0" transform="translate(170.078,83.561) rotate(403.331)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G6_177</text>
-    <text x="-32.582" y="0" transform="translate(176.387,77.265) rotate(408.243)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G6_180</text>
-    <text x="-32.582" y="0" transform="translate(183.212,71.533) rotate(413.156)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G6_183</text>
-    <text x="-32.582" y="0" transform="translate(190.502,66.406) rotate(418.068)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G6_186</text>
-    <text x="-32.582" y="0" transform="translate(198.205,61.923) rotate(422.981)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G6_189</text>
-    <text x="-32.582" y="0" transform="translate(206.264,58.115) rotate(427.893)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G6_192</text>
-    <text x="-32.582" y="0" transform="translate(214.619,55.012) rotate(432.806)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G6_195</text>
-    <text x="-32.582" y="0" transform="translate(223.209,52.636) rotate(437.719)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G6_198</text>
-    <text x="-32.582" y="0" transform="translate(231.972,51.003) rotate(442.631)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G6_201</text>
-    <text x="-32.582" y="0" transform="translate(240.841,50.128) rotate(447.544)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G6_204</text>
+    <text x="0" y="0" transform="translate(291.958,60.375) rotate(-64.873)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_OUT…</text>
+    <text x="0" y="0" transform="translate(299.805,64.602) rotate(-59.96)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G1_004</text>
+    <text x="0" y="0" transform="translate(307.261,69.485) rotate(-55.048)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G1_007</text>
+    <text x="0" y="0" transform="translate(314.272,74.989) rotate(-50.135)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G1_010</text>
+    <text x="0" y="0" transform="translate(320.785,81.073) rotate(-45.223)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G1_013</text>
+    <text x="0" y="0" transform="translate(326.754,87.692) rotate(-40.31)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G1_016</text>
+    <text x="0" y="0" transform="translate(332.133,94.798) rotate(-35.397)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G1_019</text>
+    <text x="0" y="0" transform="translate(336.885,102.339) rotate(-30.485)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G1_022</text>
+    <text x="0" y="0" transform="translate(340.973,110.259) rotate(-25.572)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G1_025</text>
+    <text x="0" y="0" transform="translate(344.368,118.5) rotate(-20.66)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G1_028</text>
+    <text x="0" y="0" transform="translate(347.045,127.001) rotate(-15.747)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G1_031</text>
+    <text x="0" y="0" transform="translate(348.984,135.701) rotate(-10.835)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G1_034</text>
+    <text x="0" y="0" transform="translate(350.171,144.534) rotate(-5.922)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G2_037</text>
+    <text x="0" y="0" transform="translate(350.597,153.437) rotate(-1.009)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G2_040</text>
+    <text x="0" y="0" transform="translate(350.259,162.343) rotate(3.903)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G2_043</text>
+    <text x="0" y="0" transform="translate(349.159,171.188) rotate(8.816)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G2_046</text>
+    <text x="0" y="0" transform="translate(347.306,179.906) rotate(13.728)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G2_049</text>
+    <text x="0" y="0" transform="translate(344.714,188.434) rotate(18.641)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G2_052</text>
+    <text x="0" y="0" transform="translate(341.4,196.708) rotate(23.553)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G2_055</text>
+    <text x="0" y="0" transform="translate(337.391,204.668) rotate(28.466)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G2_058</text>
+    <text x="0" y="0" transform="translate(332.714,212.255) rotate(33.378)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G2_061</text>
+    <text x="0" y="0" transform="translate(327.405,219.414) rotate(38.291)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G2_064</text>
+    <text x="0" y="0" transform="translate(321.502,226.092) rotate(43.204)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G2_067</text>
+    <text x="0" y="0" transform="translate(315.049,232.24) rotate(48.116)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G2_070</text>
+    <text x="0" y="0" transform="translate(308.094,237.813) rotate(53.029)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G2_073</text>
+    <text x="0" y="0" transform="translate(300.686,242.77) rotate(57.941)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G3_076</text>
+    <text x="0" y="0" transform="translate(292.881,247.074) rotate(62.854)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G3_079</text>
+    <text x="0" y="0" transform="translate(284.737,250.694) rotate(67.766)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G3_082</text>
+    <text x="0" y="0" transform="translate(276.312,253.603) rotate(72.679)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G3_085</text>
+    <text x="0" y="0" transform="translate(267.669,255.781) rotate(77.591)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G3_088</text>
+    <text x="0" y="0" transform="translate(258.872,257.21) rotate(82.504)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G3_091</text>
+    <text x="0" y="0" transform="translate(249.984,257.88) rotate(87.417)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G3_094</text>
+    <text x="-32.582" y="0" transform="translate(246.677,257.935) rotate(270.692)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G3_096</text>
+    <text x="-32.582" y="0" transform="translate(237.772,257.558) rotate(275.604)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G3_099</text>
+    <text x="-32.582" y="0" transform="translate(228.932,256.42) rotate(280.517)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G3_102</text>
+    <text x="-32.582" y="0" transform="translate(220.222,254.53) rotate(285.429)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G3_105</text>
+    <text x="-32.582" y="0" transform="translate(211.706,251.9) rotate(290.342)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G4_108</text>
+    <text x="-31.799" y="0" transform="translate(203.446,248.551) rotate(295.254)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G4_111</text>
+    <text x="-32.19" y="0" transform="translate(195.504,244.507) rotate(300.167)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G4_114</text>
+    <text x="-32.19" y="0" transform="translate(187.937,239.797) rotate(305.08)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G4_117</text>
+    <text x="-32.582" y="0" transform="translate(180.801,234.457) rotate(309.992)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G4_120</text>
+    <text x="-32.582" y="0" transform="translate(174.148,228.525) rotate(314.905)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G4_123</text>
+    <text x="-32.582" y="0" transform="translate(168.028,222.046) rotate(319.817)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G4_126</text>
+    <text x="-32.582" y="0" transform="translate(162.486,215.066) rotate(324.73)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G4_129</text>
+    <text x="-32.582" y="0" transform="translate(157.561,207.637) rotate(329.642)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G4_132</text>
+    <text x="-32.582" y="0" transform="translate(153.291,199.814) rotate(334.555)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G4_135</text>
+    <text x="-32.582" y="0" transform="translate(149.706,191.653) rotate(339.467)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G4_138</text>
+    <text x="-32.582" y="0" transform="translate(146.834,183.216) rotate(344.38)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G4_141</text>
+    <text x="-32.582" y="0" transform="translate(144.694,174.564) rotate(349.293)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G5_144</text>
+    <text x="-32.582" y="0" transform="translate(143.303,165.76) rotate(354.205)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G5_147</text>
+    <text x="-32.582" y="0" transform="translate(142.672,156.87) rotate(359.118)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G5_150</text>
+    <text x="-32.582" y="0" transform="translate(142.803,147.958) rotate(364.03)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G5_153</text>
+    <text x="-32.582" y="0" transform="translate(143.698,139.09) rotate(368.943)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G5_156</text>
+    <text x="-32.582" y="0" transform="translate(145.349,130.331) rotate(373.855)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G5_159</text>
+    <text x="-32.582" y="0" transform="translate(147.743,121.746) rotate(378.768)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G5_162</text>
+    <text x="-32.582" y="0" transform="translate(150.864,113.398) rotate(383.68)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G5_165</text>
+    <text x="-32.582" y="0" transform="translate(154.689,105.347) rotate(388.593)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G5_168</text>
+    <text x="-32.582" y="0" transform="translate(159.189,97.654) rotate(393.506)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G5_171</text>
+    <text x="-32.582" y="0" transform="translate(164.331,90.374) rotate(398.418)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G5_174</text>
+    <text x="-32.582" y="0" transform="translate(170.078,83.561) rotate(403.331)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G6_177</text>
+    <text x="-32.582" y="0" transform="translate(176.387,77.265) rotate(408.243)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G6_180</text>
+    <text x="-32.582" y="0" transform="translate(183.212,71.533) rotate(413.156)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G6_183</text>
+    <text x="-32.582" y="0" transform="translate(190.502,66.406) rotate(418.068)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G6_186</text>
+    <text x="-32.582" y="0" transform="translate(198.205,61.923) rotate(422.981)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G6_189</text>
+    <text x="-32.582" y="0" transform="translate(206.264,58.115) rotate(427.893)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G6_192</text>
+    <text x="-32.582" y="0" transform="translate(214.619,55.012) rotate(432.806)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G6_195</text>
+    <text x="-32.582" y="0" transform="translate(223.209,52.636) rotate(437.719)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G6_198</text>
+    <text x="-32.582" y="0" transform="translate(231.972,51.003) rotate(442.631)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G6_201</text>
+    <text x="-32.582" y="0" transform="translate(240.841,50.128) rotate(447.544)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G6_204</text>
   </g>
   <g id="metadata-tracks" inkscape:groupmode="layer" inkscape:label="metadata-tracks">
     <path d="M 277.807 84.894 A 75.775 75.775 0 0 1 279.768 85.813 L 276.880 91.748 A 69.175 69.175 0 0 0 275.090 90.909 Z" fill="#B85A77" stroke="#FFFFFF" stroke-width="0.28"/>
@@ -1110,7 +1110,7 @@
     <path d="M 240.125 78.454 A 75.775 75.775 0 0 1 242.285 78.299 L 242.662 84.889 A 69.175 69.175 0 0 0 240.690 85.030 Z" fill="#2F8A99" stroke="#FFFFFF" stroke-width="0.28"/>
     <path d="M 242.285 78.299 A 75.775 75.775 0 0 1 244.449 78.207 L 244.637 84.804 A 69.175 69.175 0 0 0 242.662 84.889 Z" fill="#2F8A99" stroke="#FFFFFF" stroke-width="0.28"/>
     <path d="M 244.449 78.207 A 75.775 75.775 0 0 1 246.614 78.176 L 246.614 84.776 A 69.175 69.175 0 0 0 244.637 84.804 Z" fill="#2F8A99" stroke="#FFFFFF" stroke-width="0.28"/>
-    <text x="0" y="0" transform="translate(248.814,82.849) rotate(7.29)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">clade</text>
+    <text x="0" y="0" transform="translate(248.814,82.849) rotate(7.29)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">clade</text>
     <path d="M 281.265 77.238 A 84.175 84.175 0 0 1 283.443 78.260 L 280.555 84.195 A 77.575 77.575 0 0 0 278.548 83.253 Z" fill="#5A6E9E" stroke="#FFFFFF" stroke-width="0.28"/>
     <path d="M 283.443 78.260 A 84.175 84.175 0 0 1 285.591 79.343 L 282.535 85.193 A 77.575 77.575 0 0 0 280.555 84.195 Z" fill="#5A6E9E" stroke="#FFFFFF" stroke-width="0.28"/>
     <path d="M 285.591 79.343 A 84.175 84.175 0 0 1 287.707 80.488 L 284.485 86.248 A 77.575 77.575 0 0 0 282.535 85.193 Z" fill="#5A6E9E" stroke="#FFFFFF" stroke-width="0.28"/>
@@ -1316,7 +1316,7 @@
     <path d="M 239.406 70.085 A 84.175 84.175 0 0 1 241.805 69.913 L 242.182 76.502 A 77.575 77.575 0 0 0 239.971 76.661 Z" fill="#A85E44" stroke="#FFFFFF" stroke-width="0.28"/>
     <path d="M 241.805 69.913 A 84.175 84.175 0 0 1 244.209 69.810 L 244.397 76.407 A 77.575 77.575 0 0 0 242.182 76.502 Z" fill="#5A6E9E" stroke="#FFFFFF" stroke-width="0.28"/>
     <path d="M 244.209 69.810 A 84.175 84.175 0 0 1 246.614 69.776 L 246.614 76.376 A 77.575 77.575 0 0 0 244.397 76.407 Z" fill="#8C5C7C" stroke="#FFFFFF" stroke-width="0.28"/>
-    <text x="0" y="0" transform="translate(248.814,74.449) rotate(7.29)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">state</text>
+    <text x="0" y="0" transform="translate(248.814,74.449) rotate(7.29)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">state</text>
     <path d="M 284.723 69.583 A 92.575 92.575 0 0 1 287.118 70.707 L 284.230 76.641 A 85.975 85.975 0 0 0 282.006 75.598 Z" fill="#646A94" stroke="#FFFFFF" stroke-width="0.28"/>
     <path d="M 287.118 70.707 A 92.575 92.575 0 0 1 289.480 71.898 L 286.424 77.748 A 85.975 85.975 0 0 0 284.230 76.641 Z" fill="#646A94" stroke="#FFFFFF" stroke-width="0.28"/>
     <path d="M 289.480 71.898 A 92.575 92.575 0 0 1 291.808 73.157 L 288.586 78.917 A 85.975 85.975 0 0 0 286.424 77.748 Z" fill="#B5634A" stroke="#FFFFFF" stroke-width="0.28"/>
@@ -1522,7 +1522,7 @@
     <path d="M 238.686 61.716 A 92.575 92.575 0 0 1 241.325 61.527 L 241.702 68.116 A 85.975 85.975 0 0 0 239.252 68.291 Z" fill="#B5634A" stroke="#FFFFFF" stroke-width="0.28"/>
     <path d="M 241.325 61.527 A 92.575 92.575 0 0 1 243.969 61.413 L 244.157 68.011 A 85.975 85.975 0 0 0 241.702 68.116 Z" fill="#646A94" stroke="#FFFFFF" stroke-width="0.28"/>
     <path d="M 243.969 61.413 A 92.575 92.575 0 0 1 246.614 61.376 L 246.614 67.976 A 85.975 85.975 0 0 0 244.157 68.011 Z" fill="#B5634A" stroke="#FFFFFF" stroke-width="0.28"/>
-    <text x="0" y="0" transform="translate(248.814,66.049) rotate(7.29)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">host</text>
+    <text x="0" y="0" transform="translate(248.814,66.049) rotate(7.29)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">host</text>
     <path d="M 288.181 61.928 A 100.975 100.975 0 0 1 290.793 63.153 L 287.906 69.088 A 94.375 94.375 0 0 0 285.464 67.943 Z" fill="#DEF2CD" stroke="#FFFFFF" stroke-width="0.28"/>
     <path d="M 290.793 63.153 A 100.975 100.975 0 0 1 293.370 64.453 L 290.314 70.303 A 94.375 94.375 0 0 0 287.906 69.088 Z" fill="#215F95" stroke="#FFFFFF" stroke-width="0.28"/>
     <path d="M 293.370 64.453 A 100.975 100.975 0 0 1 295.908 65.826 L 292.686 71.586 A 94.375 94.375 0 0 0 290.314 70.303 Z" fill="#287FAB" stroke="#FFFFFF" stroke-width="0.28"/>
@@ -1730,60 +1730,60 @@
     <path d="M 243.729 53.017 A 100.975 100.975 0 0 1 246.614 52.976 L 246.614 59.576 A 94.375 94.375 0 0 0 243.917 59.614 Z" fill="#A2DAB8" stroke="#FFFFFF" stroke-width="0.28"/>
     <path d="M 285.464 67.943 A 94.375 94.375 0 1 1 246.614 59.576" fill="none" stroke="#E2E8F0" stroke-width="0.32"/>
     <path d="M 288.181 61.928 A 100.975 100.975 0 1 1 246.614 52.976" fill="none" stroke="#E2E8F0" stroke-width="0.32"/>
-    <text x="0" y="0" transform="translate(248.814,57.649) rotate(7.29)" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">ct_value</text>
+    <text x="0" y="0" transform="translate(248.814,57.649) rotate(7.29)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">ct_value</text>
   </g>
   <g id="snp-highlighter" inkscape:groupmode="layer" inkscape:label="snp-highlighter"/>
   <g id="genome-map" inkscape:groupmode="layer" inkscape:label="genome-map"/>
   <g id="legends" inkscape:groupmode="layer" inkscape:label="legends">
     <line x1="8.878" y1="316.037" x2="484.35" y2="316.037" stroke="#E2E8F0" stroke-width="0.45"/>
-    <text x="8.878" y="326.522" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.52" font-weight="700" fill="#0F172A" text-anchor="start">clade:</text>
+    <text x="8.878" y="326.522" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.52" font-weight="700" fill="#0F172A" text-anchor="start">clade:</text>
     <rect x="28.332" y="323.085" width="4.118" height="4.118" rx="0.8" ry="0.8" fill="#3B6E8C"/>
-    <text x="34.95" y="326.462" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">G1</text>
+    <text x="34.95" y="326.462" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">G1</text>
     <rect x="47.494" y="323.085" width="4.118" height="4.118" rx="0.8" ry="0.8" fill="#C85A32"/>
-    <text x="54.112" y="326.462" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">G2</text>
+    <text x="54.112" y="326.462" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">G2</text>
     <rect x="66.655" y="323.085" width="4.118" height="4.118" rx="0.8" ry="0.8" fill="#4A8B71"/>
-    <text x="73.274" y="326.462" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">G3</text>
+    <text x="73.274" y="326.462" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">G3</text>
     <rect x="85.817" y="323.085" width="4.118" height="4.118" rx="0.8" ry="0.8" fill="#D49A3A"/>
-    <text x="92.436" y="326.462" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">G4</text>
+    <text x="92.436" y="326.462" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">G4</text>
     <rect x="104.979" y="323.085" width="4.118" height="4.118" rx="0.8" ry="0.8" fill="#7B5B8A"/>
-    <text x="111.597" y="326.462" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">G5</text>
+    <text x="111.597" y="326.462" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">G5</text>
     <rect x="124.141" y="323.085" width="4.118" height="4.118" rx="0.8" ry="0.8" fill="#2F8A99"/>
-    <text x="130.759" y="326.462" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">G6</text>
+    <text x="130.759" y="326.462" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">G6</text>
     <rect x="143.303" y="323.085" width="4.118" height="4.118" rx="0.8" ry="0.8" fill="#B85A77"/>
-    <text x="149.921" y="326.462" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">Outgroup</text>
-    <text x="181.436" y="326.522" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.52" font-weight="700" fill="#0F172A" text-anchor="start">state:</text>
+    <text x="149.921" y="326.462" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">Outgroup</text>
+    <text x="181.436" y="326.522" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.52" font-weight="700" fill="#0F172A" text-anchor="start">state:</text>
     <rect x="199.66" y="323.085" width="4.118" height="4.118" rx="0.8" ry="0.8" fill="#5A6E9E"/>
-    <text x="206.279" y="326.462" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">NSW</text>
+    <text x="206.279" y="326.462" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">NSW</text>
     <rect x="224.097" y="323.085" width="4.118" height="4.118" rx="0.8" ry="0.8" fill="#A85E44"/>
-    <text x="230.715" y="326.462" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">QLD</text>
+    <text x="230.715" y="326.462" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">QLD</text>
     <rect x="247.072" y="323.085" width="4.118" height="4.118" rx="0.8" ry="0.8" fill="#598A7A"/>
-    <text x="253.69" y="326.462" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">SA</text>
+    <text x="253.69" y="326.462" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">SA</text>
     <rect x="266.234" y="323.085" width="4.118" height="4.118" rx="0.8" ry="0.8" fill="#C29248"/>
-    <text x="272.852" y="326.462" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">VIC</text>
+    <text x="272.852" y="326.462" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">VIC</text>
     <rect x="287.154" y="323.085" width="4.118" height="4.118" rx="0.8" ry="0.8" fill="#8C5C7C"/>
-    <text x="293.772" y="326.462" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">WA</text>
-    <text x="311.581" y="326.522" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.52" font-weight="700" fill="#0F172A" text-anchor="start">host:</text>
+    <text x="293.772" y="326.462" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">WA</text>
+    <text x="311.581" y="326.522" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.52" font-weight="700" fill="#0F172A" text-anchor="start">host:</text>
     <rect x="328.571" y="323.085" width="4.118" height="4.118" rx="0.8" ry="0.8" fill="#2E7D6F"/>
-    <text x="335.19" y="326.462" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">Avian</text>
+    <text x="335.19" y="326.462" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">Avian</text>
     <rect x="353.802" y="323.085" width="4.118" height="4.118" rx="0.8" ry="0.8" fill="#B5634A"/>
-    <text x="360.421" y="326.462" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">Human</text>
+    <text x="360.421" y="326.462" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">Human</text>
     <rect x="382.941" y="323.085" width="4.118" height="4.118" rx="0.8" ry="0.8" fill="#646A94"/>
-    <text x="389.56" y="326.462" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">Mosquito</text>
+    <text x="389.56" y="326.462" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">Mosquito</text>
     <rect x="416.484" y="323.085" width="4.118" height="4.118" rx="0.8" ry="0.8" fill="#BA8B3E"/>
-    <text x="423.102" y="326.462" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">Swine</text>
-    <text x="8.878" y="336.737" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.52" font-weight="700" fill="#0F172A" text-anchor="start">ct_value:</text>
-    <text x="36.31" y="336.677" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">16.3</text>
+    <text x="423.102" y="326.462" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">Swine</text>
+    <text x="8.878" y="336.737" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.52" font-weight="700" fill="#0F172A" text-anchor="start">ct_value:</text>
+    <text x="36.31" y="336.677" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">16.3</text>
     <rect x="49.586" y="333.403" width="8.5" height="3.912" fill="#F7FCE8"/>
     <rect x="57.986" y="333.403" width="8.5" height="3.912" fill="#C7E9B4"/>
     <rect x="66.386" y="333.403" width="8.5" height="3.912" fill="#7FCDBB"/>
     <rect x="74.786" y="333.403" width="8.5" height="3.912" fill="#2C92B8"/>
     <rect x="83.186" y="333.403" width="8.5" height="3.912" fill="#1D4E89"/>
     <rect x="49.586" y="333.403" width="42" height="3.912" fill="none" stroke="#CBD5E1" stroke-width="0.35"/>
-    <text x="94.586" y="336.677" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">35</text>
-    <text x="109.959" y="336.737" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.52" font-weight="700" fill="#0F172A" text-anchor="start">Support:</text>
+    <text x="94.586" y="336.677" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">35</text>
+    <text x="109.959" y="336.737" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.52" font-weight="700" fill="#0F172A" text-anchor="start">Support:</text>
     <circle cx="138.647" cy="335.359" r="1.894" fill="#1E293B" stroke="#1E293B" stroke-width="0.6"/>
-    <text x="143.342" y="336.677" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">≥0.95</text>
+    <text x="143.342" y="336.677" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">≥0.95</text>
     <circle cx="163.94" cy="335.359" r="1.894" fill="#FFFFFF" stroke="#1E293B" stroke-width="0.6"/>
-    <text x="168.634" y="336.677" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">0.70–0.95</text>
+    <text x="168.634" y="336.677" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">0.70–0.95</text>
   </g>
 </svg>

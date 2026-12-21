@@ -193,7 +193,7 @@ export interface SceneText extends SceneNodeBase {
   /** Font descender magnitude in print pt below baseline */
   readonly descent: number;
   readonly fontSize: number;
-  readonly fontFamily: 'Liberation Sans';
+  readonly fontFamily: 'Arial' | 'Liberation Sans';
   readonly fontWeight: FontWeight;
   readonly fill: string;
   readonly textAnchor: TextAnchor;
@@ -278,6 +278,12 @@ export interface BracketSummary {
   readonly captionText: string;
 }
 
+export interface CladeWashSummary {
+  readonly source: 'custom' | 'brackets' | 'auto-monophyletic';
+  readonly column: string | null;
+  readonly count: number;
+}
+
 export interface LegendOverflowItem {
   readonly title: string;
   readonly column?: string;
@@ -319,6 +325,7 @@ export interface SceneGraph {
   readonly resolvedTipLabelMode: ResolvedTipLabelMode;
   readonly effectiveBranchStrokePt: number;
   readonly bracketSummary: BracketSummary | null;
+  readonly cladeWashSummary: CladeWashSummary | null;
   readonly legendOverflow: readonly LegendOverflowItem[];
   readonly layers: readonly SceneLayer[];
   readonly tipRows: readonly TipRowCoordinate[];
@@ -461,6 +468,7 @@ export interface DebugSceneSnapshot {
   readonly resolvedTipLabelMode: ResolvedTipLabelMode;
   readonly effectiveBranchStrokePt: number;
   readonly bracketSummary: BracketSummary | null;
+  readonly cladeWashSummary: CladeWashSummary | null;
   readonly legendOverflow: readonly LegendOverflowItem[];
   readonly regions: SceneRegions;
   readonly tipLabelBoxes: readonly DebugTextBox[];

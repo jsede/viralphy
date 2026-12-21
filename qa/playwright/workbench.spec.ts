@@ -505,6 +505,9 @@ test.describe('viralphy Milestone 4 & v0.6 Figure Studio Autonomous E2E, Zero-Eg
     const demo1Snap = await getDebugScene(page);
     assertGeometryInvariants(demo1Snap, 'demo_outbreak_beast', ['host', 'region', 'ct_value']);
     await expect(page.locator('[data-testid="layout-time-scaled"]')).toBeEnabled();
+    await expect(page.locator('[data-testid="preset-lineage-mutations"]')).toBeDisabled();
+    await expect(page.locator('[data-testid="toggle-hpd-bars"]')).toBeEnabled();
+    await expect(page.locator('[data-testid="toggle-hpd-bars"]')).toBeChecked();
     expect(demo1Snap.effectiveBranchUnit).toBe('years');
     // Distinct, ordered calendar year ticks (2020-2024), zero duplicates
     expect(new Set(demo1Snap.visibleAxisTexts).size).toBe(demo1Snap.visibleAxisTexts.length);
@@ -1286,9 +1289,30 @@ test.describe('viralphy Milestone 4 & v0.6 Figure Studio Autonomous E2E, Zero-Eg
     await waitForIdle(page);
 
     // -----------------------------------------------------------------------
-    // 6l. v0.6 Pin Branch Mutations + Editable Custom Clade Label + Classic Monograph (Support-by-Weight)
-    //     + Save v0.6 .vphy session & 300 DPI canvas capture for fresh-context round-trip SSIM >= 0.99
+    // 6l. v0.6 Self-Explanatory Classic Monograph Clade Shading + Support Cutoff + Pin Branch Mutations
+    //     + Editable Custom Clade Label + Classic Monograph (Support-by-Weight) + .vphy capture
     // -----------------------------------------------------------------------
+    // First apply Classic Monograph with NO custom clade labels: verify transparent auto-wash legend, Shade By picker,
+    // Branch Width 'By Support' readout, disabled HPD checkbox (ML tree has no HPD), and live Support Cutoff control!
+    await page.click('[data-testid="preset-classic-monograph"]');
+    await waitForIdle(page);
+    await expect(page.locator('[data-testid="toggle-hpd-bars"]')).toBeDisabled();
+    await expect(page.locator('[data-testid="branch-width-readout"]')).toHaveText('By Support');
+    await expect(page.locator('[data-testid="branch-width-slider"]')).toBeDisabled();
+    await expect(page.locator('[data-testid="leader-lines-at-tips-hint"]')).toHaveText('Not used with At Tips alignment');
+    await expect(page.locator('[data-testid="clade-wash-options"]')).toBeVisible();
+    await expect(page.locator('[data-testid="clade-wash-column-select"]')).toBeVisible();
+    await expect(page.locator('[data-testid="clade-wash-summary"]')).toContainText('monophyletic clades by clade');
+    const autoWashMonoSnap = await getDebugScene(page);
+    expect(autoWashMonoSnap.visibleLegendTexts).toContain('clade (shaded):');
+
+    // Verify Support Cutoff selector dynamically updates legend thresholds (0.70 -> 0.80 -> 0.70)
+    await page.selectOption('[data-testid="support-threshold-select"]', '0.8');
+    await waitForIdle(page);
+    expect((await getDebugScene(page)).visibleLegendTexts).toContain('<0.80');
+    await page.selectOption('[data-testid="support-threshold-select"]', '0.7');
+    await waitForIdle(page);
+
     const pinnedBranchNodeId = await page.evaluate(async () => {
       const qa = (window as unknown as {
         __VIRALPHY_QA__: { selectNode: (nid: number | null, open?: boolean) => void };
@@ -1320,13 +1344,15 @@ test.describe('viralphy Milestone 4 & v0.6 Figure Studio Autonomous E2E, Zero-Eg
     const subtextPreview = (await page.locator('[data-testid="clade-subtext-preview"]').textContent()) ?? '';
     expect(subtextPreview).toMatch(/Subtext:\s*n = \d+\s*·/);
 
-    // Close inspector before rendering Classic Monograph proof
+    // Close inspector before rendering Classic Monograph proof & verify Custom Clade chips + updated wash summary
     await page.evaluate(() => {
       (window as unknown as { __VIRALPHY_QA__: { selectNode: (nid: number | null, open?: boolean) => void } })
         .__VIRALPHY_QA__.selectNode(null, false);
     });
     await page.click('[data-testid="preset-classic-monograph"]');
     await waitForIdle(page);
+    await expect(page.locator('[data-testid="custom-clade-chips"]')).toContainText('2024–25 Re-emergence Wave');
+    await expect(page.locator('[data-testid="clade-wash-summary"]')).toContainText('Shading 1 custom clade callout');
     const monoSnap = await getDebugScene(page);
     expect(monoSnap.supportDisplayMode).toBe('branch-weight');
     expect(monoSnap.palette).toBe('monochrome-accent');

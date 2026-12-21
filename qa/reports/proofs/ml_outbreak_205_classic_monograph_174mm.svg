@@ -8,7 +8,7 @@
     <line x1="9.878" y1="311.252" x2="81.306" y2="311.252" stroke="#1E293B" stroke-width="0.75"/>
     <line x1="9.878" y1="309.452" x2="9.878" y2="313.052" stroke="#1E293B" stroke-width="0.65"/>
     <line x1="81.306" y1="309.452" x2="81.306" y2="313.052" stroke="#1E293B" stroke-width="0.65"/>
-    <text x="38.71" y="318.431" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">0.002</text>
+    <text x="38.71" y="318.431" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">0.002</text>
   </g>
   <g id="hpd-bars" inkscape:groupmode="layer" inkscape:label="hpd-bars"/>
   <g id="branches" inkscape:groupmode="layer" inkscape:label="branches">
@@ -627,66 +627,66 @@
   </g>
   <g id="node-supports" inkscape:groupmode="layer" inkscape:label="node-supports"/>
   <g id="tip-labels" inkscape:groupmode="layer" inkscape:label="tip-labels">
-    <text x="46.249" y="15.516" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_OUT_002</text>
-    <text x="89.677" y="18.388" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G1_004</text>
-    <text x="100.963" y="25.569" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G1_009</text>
-    <text x="106.392" y="32.749" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G1_014</text>
-    <text x="108.427" y="39.929" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G1_019</text>
-    <text x="109.642" y="47.109" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G1_024</text>
-    <text x="264.712" y="48.545" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G1_025</text>
-    <text x="119.892" y="54.289" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G1_029</text>
-    <text x="116.82" y="61.469" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G1_034</text>
-    <text x="93.963" y="68.65" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G2_039</text>
-    <text x="109.32" y="75.83" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G2_044</text>
-    <text x="108.427" y="83.01" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G2_049</text>
-    <text x="123.391" y="90.19" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G2_054</text>
-    <text x="115.677" y="97.37" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G2_059</text>
-    <text x="127.641" y="104.55" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G2_064</text>
-    <text x="133.641" y="111.731" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G2_069</text>
-    <text x="134.034" y="118.911" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G2_074</text>
-    <text x="139.856" y="126.091" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G3_079</text>
-    <text x="139.249" y="133.271" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G3_084</text>
-    <text x="142.606" y="140.451" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G3_089</text>
-    <text x="137.427" y="147.631" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G3_094</text>
-    <text x="290.926" y="151.94" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G3_097</text>
-    <text x="147.07" y="154.812" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G3_099</text>
-    <text x="163.248" y="161.992" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G3_104</text>
-    <text x="137.963" y="169.172" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G4_109</text>
-    <text x="136.391" y="176.352" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G4_114</text>
-    <text x="148.534" y="183.532" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G4_119</text>
-    <text x="156.391" y="190.713" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G4_124</text>
-    <text x="149.856" y="197.893" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G4_129</text>
-    <text x="155.641" y="205.073" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G4_134</text>
-    <text x="157.998" y="212.253" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G4_139</text>
-    <text x="153.463" y="219.433" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G5_144</text>
-    <text x="151.427" y="226.613" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G5_149</text>
-    <text x="164.784" y="233.794" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G5_154</text>
-    <text x="162.034" y="240.974" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G5_159</text>
-    <text x="165.141" y="248.154" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G5_164</text>
-    <text x="326.068" y="253.898" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G5_168</text>
-    <text x="175.998" y="255.334" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G5_169</text>
-    <text x="185.534" y="262.514" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G5_174</text>
-    <text x="164.927" y="269.694" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G6_179</text>
-    <text x="162.177" y="276.875" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G6_184</text>
-    <text x="169.713" y="284.055" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G6_189</text>
-    <text x="172.677" y="291.235" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G6_194</text>
-    <text x="179.427" y="298.415" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G6_199</text>
-    <text x="178.784" y="305.595" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G6_204</text>
+    <text x="46.249" y="15.516" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_OUT_002</text>
+    <text x="89.677" y="18.388" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G1_004</text>
+    <text x="100.963" y="25.569" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G1_009</text>
+    <text x="106.392" y="32.749" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G1_014</text>
+    <text x="108.427" y="39.929" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G1_019</text>
+    <text x="109.642" y="47.109" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G1_024</text>
+    <text x="264.712" y="48.545" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G1_025</text>
+    <text x="119.892" y="54.289" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G1_029</text>
+    <text x="116.82" y="61.469" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G1_034</text>
+    <text x="93.963" y="68.65" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G2_039</text>
+    <text x="109.32" y="75.83" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G2_044</text>
+    <text x="108.427" y="83.01" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G2_049</text>
+    <text x="123.391" y="90.19" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G2_054</text>
+    <text x="115.677" y="97.37" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G2_059</text>
+    <text x="127.641" y="104.55" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G2_064</text>
+    <text x="133.641" y="111.731" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G2_069</text>
+    <text x="134.034" y="118.911" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G2_074</text>
+    <text x="139.856" y="126.091" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G3_079</text>
+    <text x="139.249" y="133.271" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G3_084</text>
+    <text x="142.606" y="140.451" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G3_089</text>
+    <text x="137.427" y="147.631" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G3_094</text>
+    <text x="290.926" y="151.94" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G3_097</text>
+    <text x="147.07" y="154.812" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G3_099</text>
+    <text x="163.248" y="161.992" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G3_104</text>
+    <text x="137.963" y="169.172" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G4_109</text>
+    <text x="136.391" y="176.352" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G4_114</text>
+    <text x="148.534" y="183.532" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G4_119</text>
+    <text x="156.391" y="190.713" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G4_124</text>
+    <text x="149.856" y="197.893" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G4_129</text>
+    <text x="155.641" y="205.073" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G4_134</text>
+    <text x="157.998" y="212.253" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G4_139</text>
+    <text x="153.463" y="219.433" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G5_144</text>
+    <text x="151.427" y="226.613" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G5_149</text>
+    <text x="164.784" y="233.794" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G5_154</text>
+    <text x="162.034" y="240.974" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G5_159</text>
+    <text x="165.141" y="248.154" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G5_164</text>
+    <text x="326.068" y="253.898" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G5_168</text>
+    <text x="175.998" y="255.334" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G5_169</text>
+    <text x="185.534" y="262.514" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G5_174</text>
+    <text x="164.927" y="269.694" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G6_179</text>
+    <text x="162.177" y="276.875" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G6_184</text>
+    <text x="169.713" y="284.055" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G6_189</text>
+    <text x="172.677" y="291.235" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G6_194</text>
+    <text x="179.427" y="298.415" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G6_199</text>
+    <text x="178.784" y="305.595" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" fill="#1E293B" text-anchor="start">SYN_G6_204</text>
     <path d="M 376.255 16.337 L 378.455 16.337 L 378.455 116.531 L 376.255 116.531" fill="none" stroke="#C84B31" stroke-width="0.75" stroke-linecap="butt" stroke-linejoin="miter"/>
-    <text x="381.655" y="65.791" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="7.2" font-weight="700" fill="#0F172A" text-anchor="start">2024–25 Re-emergence Wave</text>
-    <text x="381.655" y="73.174" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.2" font-weight="400" fill="#64748B" text-anchor="start">n = 72 · VIC / NSW / SA / +2</text>
+    <text x="381.655" y="65.791" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="7.2" font-weight="700" fill="#0F172A" text-anchor="start">2024–25 Re-emergence Wave</text>
+    <text x="381.655" y="73.174" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.2" font-weight="400" fill="#64748B" text-anchor="start">n = 72 · VIC / NSW / SA / +2</text>
   </g>
   <g id="metadata-tracks" inkscape:groupmode="layer" inkscape:label="metadata-tracks"/>
   <g id="snp-highlighter" inkscape:groupmode="layer" inkscape:label="snp-highlighter"/>
   <g id="genome-map" inkscape:groupmode="layer" inkscape:label="genome-map"/>
   <g id="legends" inkscape:groupmode="layer" inkscape:label="legends">
     <line x1="8.878" y1="326.252" x2="484.35" y2="326.252" stroke="#E2E8F0" stroke-width="0.45"/>
-    <text x="8.878" y="336.737" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.52" font-weight="700" fill="#0F172A" text-anchor="start">Support:</text>
+    <text x="8.878" y="336.737" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.52" font-weight="700" fill="#0F172A" text-anchor="start">Support:</text>
     <line x1="35.372" y1="335.359" x2="42.991" y2="335.359" stroke="#1E293B" stroke-width="0.95" stroke-linecap="round"/>
-    <text x="45.491" y="336.677" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">≥0.95</text>
+    <text x="45.491" y="336.677" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">≥0.95</text>
     <line x1="64.165" y1="335.359" x2="71.784" y2="335.359" stroke="#1E293B" stroke-width="0.55" stroke-linecap="round"/>
-    <text x="74.284" y="336.677" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">0.70–0.95</text>
+    <text x="74.284" y="336.677" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">0.70–0.95</text>
     <line x1="103.273" y1="335.359" x2="110.892" y2="335.359" stroke="#1E293B" stroke-width="0.32" stroke-linecap="round"/>
-    <text x="113.392" y="336.677" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">&lt;0.70</text>
+    <text x="113.392" y="336.677" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">&lt;0.70</text>
   </g>
 </svg>

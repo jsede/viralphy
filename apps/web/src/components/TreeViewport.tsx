@@ -317,10 +317,11 @@ export const TreeViewport: React.FC = () => {
     if (meta.tipName) {
       lines.push(meta.tipName);
     } else if (meta.nodeIndex !== undefined && tree) {
+      const customLbl = viewState.customCladeLabels?.[meta.nodeIndex]?.trim();
       lines.push(
         tree.isTip[meta.nodeIndex]
           ? tree.names[meta.nodeIndex] || `Tip #${meta.nodeIndex}`
-          : `Internal Node #${meta.nodeIndex}`
+          : customLbl || `Internal Node #${meta.nodeIndex}`
       );
     }
     if (meta.column) {

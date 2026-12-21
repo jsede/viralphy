@@ -21,6 +21,10 @@ function rolePriority(role: string | undefined): number {
   switch (role) {
     case 'collapsed-clade':
       return 100;
+    case 'mutation-pill':
+    case 'lollipop-dot':
+    case 'lollipop-label':
+      return 94;
     case 'node-support':
       return 90;
     case 'tip-marker':
@@ -36,6 +40,7 @@ function rolePriority(role: string | undefined): number {
     case 'genome-orf':
       return 55;
     case 'track-cell':
+    case 'ring-sector':
       return 45;
     default:
       return 10;

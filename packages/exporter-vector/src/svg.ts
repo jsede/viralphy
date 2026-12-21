@@ -73,7 +73,7 @@ function renderNodeToSvg(node: SceneNode, clipCounter: { id: number }, defs: str
       const t: SceneText = node;
       if (!t.text) return '';
       const weight = t.fontWeight === 'bold' ? ' font-weight="700"' : ' font-weight="400"';
-      const font = ` font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="${fmt(t.fontSize)}"${weight}`;
+      const font = ` font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="${fmt(t.fontSize)}"${weight}`;
       const transform =
         t.rotationDeg && Math.abs(t.rotationDeg) > 1e-4
           ? ` transform="translate(${fmt(t.x)},${fmt(t.y)}) rotate(${fmt(t.rotationDeg)})"`

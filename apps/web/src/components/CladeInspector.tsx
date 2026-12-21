@@ -23,7 +23,6 @@ export const CladeInspector: React.FC = () => {
   const setCustomCladeLabel = useWorkbenchStore((s) => s.setCustomCladeLabel);
   const runRerootAtBranch = useWorkbenchStore((s) => s.runRerootAtBranch);
   const setHighlightedTips = useWorkbenchStore((s) => s.setHighlightedTips);
-  const zoomGenomeWindow = useWorkbenchStore((s) => s.zoomGenomeWindow);
 
   if (!viewState.showCladeInspector) return null;
 
@@ -249,11 +248,14 @@ export const CladeInspector: React.FC = () => {
                           const lo = Math.max(1, m.site - 30);
                           const hi = Math.min(alignment.length, m.site + 30);
                           updateViewState({
+                            layoutMode:
+                              viewState.layoutMode === 'circular'
+                                ? 'rectangular'
+                                : viewState.layoutMode,
                             genomeTrackMode: 'snp-matrix',
                             showSnpTrack: true,
                             genomeWindow: [lo, hi],
                           });
-                          zoomGenomeWindow([lo, hi]);
                         }}
                         title="Click to zoom SNP/Codon track directly to this site"
                       >

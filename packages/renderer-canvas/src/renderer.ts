@@ -463,7 +463,7 @@ function renderSceneDirectVector(
         const scaledFontPx = t.fontSize * totalScale;
         ctx.save();
         ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.font = `${weightStr} ${scaledFontPx}px "Liberation Sans", Arial, sans-serif`;
+        ctx.font = `${weightStr} ${scaledFontPx}px Arial, "Liberation Sans", Helvetica, sans-serif`;
 
         if (t.rotationDeg && Math.abs(t.rotationDeg) > 1e-4) {
           const px = (t.x * camera.scale + camera.offsetX) * dpr;
@@ -596,7 +596,7 @@ export function renderSceneToCanvas(
       ctx.rect(pageMinX, pageMinY, pageMaxX - pageMinX, pageMaxY - pageMinY);
       ctx.clip();
       ctx.globalAlpha = fadeAlpha;
-      ctx.font = `400 ${fontPx.toFixed(1)}px "Liberation Sans", Arial, sans-serif`;
+      ctx.font = `400 ${fontPx.toFixed(1)}px Arial, "Liberation Sans", Helvetica, sans-serif`;
       ctx.textBaseline = 'middle';
       ctx.textAlign = 'left';
 

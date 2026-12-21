@@ -75,6 +75,7 @@ import {
   type BracketSummary,
   type CircularArcSpec,
   type CladeBracketSpan,
+  type CladeWashSummary,
   type DebugSceneSnapshot,
   type DebugTextBox,
   type FontWeight,
@@ -586,7 +587,7 @@ function makeTextNode(
     ascent: m.ascent,
     descent: m.descent,
     fontSize,
-    fontFamily: 'Liberation Sans',
+    fontFamily: 'Arial',
     fontWeight,
     fill,
     textAnchor,
@@ -1625,7 +1626,7 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
     return row.descendantTipIndices.some((id) => spotlightTipSet.has(id));
   };
 
-  // Resolve Clade Bracket categorical column & effective TipLabelMode
+  // Resolve Clade Bracket & Clade Shading categorical column & effective TipLabelMode
   let bracketColumnName: string | null = null;
   if (metaTable && input.layoutMode !== 'circular') {
     if (
@@ -1634,12 +1635,21 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
     ) {
       bracketColumnName = input.bracketColumn;
     } else {
+      const CLADE_COL_RE = /clade|lineage|subclade|genotype|subtype|genus|serotype|group/i;
+      const preferredEnabled = resolvedTracks.find(
+        (t) => t.config.kind === 'categorical' && !t.isBinary && CLADE_COL_RE.test(t.config.column)
+      );
+      const preferredMeta = metaTable.columns.find(
+        (c) => c.kind === 'categorical' && !isBinaryFlagColumn(c.name, c.uniqueValues ?? []) && CLADE_COL_RE.test(c.name)
+      );
       const firstEnabledNonBinary = resolvedTracks.find(
         (t) => t.config.kind === 'categorical' && !t.isBinary
       );
       const firstEnabledCat = resolvedTracks.find((t) => t.config.kind === 'categorical');
       const firstMetaCat = metaTable.columns.find((c) => c.kind === 'categorical');
       bracketColumnName =
+        preferredEnabled?.config.column ??
+        preferredMeta?.name ??
         firstEnabledNonBinary?.config.column ??
         firstEnabledCat?.config.column ??
         firstMetaCat?.name ??
@@ -1917,7 +1927,77 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
           maxLabel: fmtBound(mx),
         });
       }
+      legendColumnsAdded.add(tr.config.column);
     }
+
+    // If Clade Shading (8% Wash) is active outside Clade Brackets mode with no custom clade labels,
+    // precompute monophyletic wash spans and emit a clear '<column> (shaded)' legend key so
+    // shaded background blocks are never unexplained on the figure.
+    const hasCustomUncollapsedCladeLabels = Object.entries(customCladeLabels).some(([k, v]) => {
+      const nid = Number(k);
+      return (
+        Boolean((v ?? '').trim()) &&
+        Number.isInteger(nid) &&
+        nid >= 0 &&
+        nid < n &&
+        !tree.isTip[nid] &&
+        nid !== tree.rootIndex &&
+        Boolean(visibleNodeMask[nid]) &&
+        !collapsedSet.has(nid)
+      );
+    });
+    if (
+      showCladeWashes &&
+      input.layoutMode !== 'circular' &&
+      resolvedTipLabelMode !== 'clade-brackets' &&
+      !hasCustomUncollapsedCladeLabels &&
+      bracketColumnName &&
+      metaTable &&
+      !legendColumnsAdded.has(bracketColumnName)
+    ) {
+      const colKey = bracketColumnName;
+      const washColMeta = metaTable.columns.find((c) => c.name === colKey);
+      const getTipTrait = (tipName: string): string | null => {
+        const rec = metaTable.rowsByTipName[tipName];
+        const raw = rec ? rec[colKey] : null;
+        return raw !== null && raw !== undefined ? String(raw) : null;
+      };
+      const washSpansPreview = computeMonophyleticCladeBrackets(
+        tree,
+        displayedRows,
+        getTipTrait,
+        input.bracketMinSize ?? undefined
+      ).brackets;
+      if (washSpansPreview.length > 0 && washColMeta?.uniqueValues) {
+        const washPaletteMap = buildCategoryColorMap(
+          washColMeta.uniqueValues,
+          undefined,
+          0,
+          colKey,
+          paletteId
+        );
+        const seenLabels = new Set<string>();
+        const shadedItems: LegendItemSpec[] = [];
+        for (const sp of washSpansPreview) {
+          if (seenLabels.has(sp.label)) continue;
+          seenLabels.add(sp.label);
+          shadedItems.push({
+            label: sp.label,
+            color: sp.color ?? washPaletteMap[sp.label] ?? palSpec.accent,
+          });
+        }
+        if (shadedItems.length > 0) {
+          legendBlocks.push({
+            title: `${colKey} (shaded)`,
+            column: colKey,
+            kind: 'categorical',
+            items: shadedItems,
+          });
+          legendColumnsAdded.add(colKey);
+        }
+      }
+    }
+
     if (showSnpTrack) {
       legendBlocks.push({
         title: input.snpTrackMode === 'aa' ? 'AA / NT' : 'SNPs',
@@ -3003,6 +3083,7 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
       effectiveSupportType,
       effectiveSupportScale,
       bracketSummary: null,
+      cladeWashSummary: null,
       legendOverflow: legendPlan.overflow,
       layers,
       tipRows,
@@ -3486,6 +3567,21 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
 
   // Optional subtle full-width clade background washes (8% tint, zero harsh outlines, strictly in background layer)
   const washSpans = cladeBrackets.length > 0 ? cladeBrackets : autoWashSpans;
+  const cladeWashSummary: CladeWashSummary | null = showCladeWashes
+    ? {
+        source:
+          resolvedTipLabelMode === 'clade-brackets'
+            ? 'brackets'
+            : cladeBrackets.length > 0
+              ? 'custom'
+              : 'auto-monophyletic',
+        column:
+          resolvedTipLabelMode === 'clade-brackets' || cladeBrackets.length === 0
+            ? bracketColumnName
+            : null,
+        count: washSpans.length,
+      }
+    : null;
   if (showCladeWashes && washSpans.length > 0) {
     const washRightX = Math.max(treeMaxX, bracketAnchorLeftX);
     for (let i = 0; i < washSpans.length; i++) {
@@ -5798,6 +5894,7 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
     effectiveSupportType,
     effectiveSupportScale,
     bracketSummary,
+    cladeWashSummary,
     legendOverflow: legendPlan.overflow,
     layers,
     tipRows,
@@ -5965,6 +6062,7 @@ export function extractDebugSceneSnapshot(scene: SceneGraph): DebugSceneSnapshot
     effectiveSupportType: scene.effectiveSupportType,
     effectiveSupportScale: scene.effectiveSupportScale,
     bracketSummary: scene.bracketSummary,
+    cladeWashSummary: scene.cladeWashSummary,
     legendOverflow: scene.legendOverflow,
     regions: scene.regions,
     tipLabelBoxes,

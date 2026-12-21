@@ -7,10 +7,10 @@
     "consoleErrorCount": 0,
     "pageErrorCount": 0,
     "benchmark5000Tips": {
-      "workerParseMs": 100.6,
-      "layoutMs": 38.1,
+      "workerParseMs": 102.2,
+      "layoutMs": 47.6,
       "panZoomMedianFrameMs": 16.7,
-      "panZoomP95FrameMs": 16.8
+      "panZoomP95FrameMs": 16.9
     },
     "exports": [
       {
@@ -482,9 +482,9 @@
       "missingTextCount": 0,
       "requiredTrackHeaderCount": 4,
       "missingTrackHeaders": [],
-      "ssim": 0.97362,
+      "ssim": 0.97237,
       "ssimPassed": true,
-      "meanAbsDiffRgb": 2.239,
+      "meanAbsDiffRgb": 2.235,
       "resolutionPx": [
         2056,
         1477
@@ -526,9 +526,9 @@
       "missingTextCount": 0,
       "requiredTrackHeaderCount": 4,
       "missingTrackHeaders": [],
-      "ssim": 0.96969,
+      "ssim": 0.9658,
       "ssimPassed": true,
-      "meanAbsDiffRgb": 2.459,
+      "meanAbsDiffRgb": 2.6,
       "resolutionPx": [
         2056,
         3309
@@ -570,9 +570,9 @@
       "missingTextCount": 0,
       "requiredTrackHeaderCount": 4,
       "missingTrackHeaders": [],
-      "ssim": 0.9521,
+      "ssim": 0.96443,
       "ssimPassed": true,
-      "meanAbsDiffRgb": 3.276,
+      "meanAbsDiffRgb": 2.603,
       "resolutionPx": [
         1004,
         1300
@@ -614,9 +614,9 @@
       "missingTextCount": 0,
       "requiredTrackHeaderCount": 4,
       "missingTrackHeaders": [],
-      "ssim": 0.98598,
+      "ssim": 0.9865,
       "ssimPassed": true,
-      "meanAbsDiffRgb": 1.185,
+      "meanAbsDiffRgb": 1.147,
       "resolutionPx": [
         2056,
         1477
@@ -658,9 +658,9 @@
       "missingTextCount": 0,
       "requiredTrackHeaderCount": 4,
       "missingTrackHeaders": [],
-      "ssim": 0.9929,
+      "ssim": 0.99291,
       "ssimPassed": true,
-      "meanAbsDiffRgb": 0.474,
+      "meanAbsDiffRgb": 0.471,
       "resolutionPx": [
         2056,
         1477
@@ -702,9 +702,9 @@
       "missingTextCount": 0,
       "requiredTrackHeaderCount": 4,
       "missingTrackHeaders": [],
-      "ssim": 0.98221,
+      "ssim": 0.98232,
       "ssimPassed": true,
-      "meanAbsDiffRgb": 1.577,
+      "meanAbsDiffRgb": 1.569,
       "resolutionPx": [
         2056,
         1477
@@ -746,9 +746,9 @@
       "missingTextCount": 0,
       "requiredTrackHeaderCount": 0,
       "missingTrackHeaders": [],
-      "ssim": 0.98399,
+      "ssim": 0.98262,
       "ssimPassed": true,
-      "meanAbsDiffRgb": 1.621,
+      "meanAbsDiffRgb": 1.642,
       "resolutionPx": [
         2056,
         1477
@@ -790,9 +790,9 @@
       "missingTextCount": 0,
       "requiredTrackHeaderCount": 0,
       "missingTrackHeaders": [],
-      "ssim": 0.99339,
+      "ssim": 0.99396,
       "ssimPassed": true,
-      "meanAbsDiffRgb": 0.583,
+      "meanAbsDiffRgb": 0.541,
       "resolutionPx": [
         2056,
         1477
@@ -834,9 +834,9 @@
       "missingTextCount": 0,
       "requiredTrackHeaderCount": 0,
       "missingTrackHeaders": [],
-      "ssim": 0.98383,
+      "ssim": 0.98528,
       "ssimPassed": true,
-      "meanAbsDiffRgb": 1.271,
+      "meanAbsDiffRgb": 1.179,
       "resolutionPx": [
         2056,
         1477
@@ -878,9 +878,9 @@
       "missingTextCount": 0,
       "requiredTrackHeaderCount": 2,
       "missingTrackHeaders": [],
-      "ssim": 0.9878,
+      "ssim": 0.98646,
       "ssimPassed": true,
-      "meanAbsDiffRgb": 1.177,
+      "meanAbsDiffRgb": 1.253,
       "resolutionPx": [
         2056,
         1477
@@ -922,9 +922,9 @@
       "missingTextCount": 0,
       "requiredTrackHeaderCount": 6,
       "missingTrackHeaders": [],
-      "ssim": 0.97173,
+      "ssim": 0.9727,
       "ssimPassed": true,
-      "meanAbsDiffRgb": 2.538,
+      "meanAbsDiffRgb": 2.464,
       "resolutionPx": [
         2056,
         1477
@@ -966,9 +966,9 @@
       "missingTextCount": 0,
       "requiredTrackHeaderCount": 6,
       "missingTrackHeaders": [],
-      "ssim": 0.97852,
+      "ssim": 0.9786,
       "ssimPassed": true,
-      "meanAbsDiffRgb": 2.017,
+      "meanAbsDiffRgb": 1.987,
       "resolutionPx": [
         2056,
         1477
@@ -1010,9 +1010,9 @@
       "missingTextCount": 0,
       "requiredTrackHeaderCount": 0,
       "missingTrackHeaders": [],
-      "ssim": 0.97586,
+      "ssim": 0.97953,
       "ssimPassed": true,
-      "meanAbsDiffRgb": 1.554,
+      "meanAbsDiffRgb": 1.357,
       "resolutionPx": [
         1004,
         1300
@@ -1054,9 +1054,9 @@
       "missingTextCount": 0,
       "requiredTrackHeaderCount": 0,
       "missingTrackHeaders": [],
-      "ssim": 0.99541,
+      "ssim": 0.99552,
       "ssimPassed": true,
-      "meanAbsDiffRgb": 0.364,
+      "meanAbsDiffRgb": 0.357,
       "resolutionPx": [
         2056,
         1477
@@ -1098,9 +1098,9 @@
       "missingTextCount": 0,
       "requiredTrackHeaderCount": 4,
       "missingTrackHeaders": [],
-      "ssim": 0.96504,
+      "ssim": 0.964,
       "ssimPassed": true,
-      "meanAbsDiffRgb": 2.593,
+      "meanAbsDiffRgb": 2.589,
       "resolutionPx": [
         2056,
         1477
@@ -1142,9 +1142,9 @@
       "missingTextCount": 0,
       "requiredTrackHeaderCount": 4,
       "missingTrackHeaders": [],
-      "ssim": 0.98021,
+      "ssim": 0.98041,
       "ssimPassed": true,
-      "meanAbsDiffRgb": 1.539,
+      "meanAbsDiffRgb": 1.519,
       "resolutionPx": [
         3508,
         2481
@@ -1170,7 +1170,7 @@
     },
     {
       "file": "qa/reports/proofs/beast_mcc_80_174mm_autofit.svg",
-      "bytes": 107115
+      "bytes": 107339
     },
     {
       "file": "qa/reports/proofs/recomb_viral_30kb_a4.pdf",
@@ -1178,7 +1178,7 @@
     },
     {
       "file": "qa/reports/proofs/recomb_viral_30kb_a4.svg",
-      "bytes": 145192
+      "bytes": 145362
     },
     {
       "file": "qa/reports/proofs/outbreak_5000_174mm.pdf",
@@ -1198,7 +1198,7 @@
     },
     {
       "file": "qa/reports/proofs/ml_outbreak_205_11orf_collapsed_174mm.svg",
-      "bytes": 23702
+      "bytes": 23790
     },
     {
       "file": "qa/reports/proofs/ml_outbreak_205_editorial_minimal_174mm.pdf",
@@ -1206,7 +1206,7 @@
     },
     {
       "file": "qa/reports/proofs/ml_outbreak_205_editorial_minimal_174mm.svg",
-      "bytes": 115274
+      "bytes": 115334
     },
     {
       "file": "qa/reports/proofs/ml_outbreak_205_spotlight_focus_174mm.pdf",
@@ -1214,7 +1214,7 @@
     },
     {
       "file": "qa/reports/proofs/ml_outbreak_205_spotlight_focus_174mm.svg",
-      "bytes": 173574
+      "bytes": 173680
     },
     {
       "file": "qa/reports/proofs/ml_outbreak_205_lineage_mutations_174mm.pdf",
@@ -1222,7 +1222,7 @@
     },
     {
       "file": "qa/reports/proofs/ml_outbreak_205_lineage_mutations_174mm.svg",
-      "bytes": 133633
+      "bytes": 133767
     },
     {
       "file": "qa/reports/proofs/ml_outbreak_205_circular_rings_174mm.pdf",
@@ -1230,7 +1230,7 @@
     },
     {
       "file": "qa/reports/proofs/ml_outbreak_205_circular_rings_174mm.svg",
-      "bytes": 277012
+      "bytes": 277210
     },
     {
       "file": "qa/reports/proofs/ml_outbreak_205_classic_monograph_174mm.pdf",
@@ -1238,7 +1238,7 @@
     },
     {
       "file": "qa/reports/proofs/ml_outbreak_205_classic_monograph_174mm.svg",
-      "bytes": 86433
+      "bytes": 86537
     }
   ],
   "missingProofs": []

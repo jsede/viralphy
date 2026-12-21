@@ -311,8 +311,8 @@ function runPdfAudit(
 function assertLayeredSvg(svg: string, name: string): void {
   expect(svg.startsWith('<?xml version="1.0"')).toBe(true);
   expect(svg).toContain('<svg ');
-  expect(svg, `${name}: SVG text must emit full Arial/Helvetica fallback font stack`).toContain(
-    'font-family="Liberation Sans, Arial, Helvetica, sans-serif"'
+  expect(svg, `${name}: SVG text must emit Arial-first fallback font stack`).toContain(
+    `font-family="Arial, 'Liberation Sans', Helvetica, sans-serif"`
   );
   for (const layerName of SCENE_LAYER_NAMES) {
     expect(svg, `${name}: missing SVG layer ${layerName}`).toContain(`id="${layerName}"`);
@@ -1539,6 +1539,31 @@ describe('Gate 2: SceneGraph geometry invariants, rbush spatial index, PDFKit & 
     // Custom clade callout title + epidemiological subtext present
     expect(snap.visibleCladeBracketTexts.some((t) => t.includes('2024–25 Re-emergence Wave'))).toBe(true);
     expect(snap.visibleCladeBracketTexts.some((t) => t.includes('n = '))).toBe(true);
+    expect(snap.cladeWashSummary).toEqual({ source: 'custom', column: null, count: 1 });
+
+    // Without custom clade labels, Classic Monograph auto-washes emit a self-explanatory '<column> (shaded):' legend key
+    const autoWashScene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      palette: 'monochrome-accent',
+      branchGeometry: 'orthogonal',
+      tipAlignment: 'at-tips',
+      tipLabelMode: 'all',
+      supportDisplayMode: 'branch-weight',
+      showCladeWashes: true,
+      showLegends: true,
+      tracks: [],
+    });
+    const autoWashSnap = extractDebugSceneSnapshot(autoWashScene);
+    assertGeometryInvariants(autoWashSnap, 'v06_classic_monograph_autowash');
+    expect(autoWashSnap.cladeWashSummary).toMatchObject({
+      source: 'auto-monophyletic',
+      column: 'clade',
+    });
+    expect(autoWashSnap.cladeWashSummary!.count).toBeGreaterThanOrEqual(5);
+    expect(autoWashSnap.visibleLegendTexts).toContain('clade (shaded):');
 
     const pdfBytes = await exportSceneToPdf(monographScene, { title: 'v06_classic_monograph' });
     runPdfAudit(

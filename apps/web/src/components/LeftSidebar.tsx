@@ -79,6 +79,8 @@ export const LeftSidebar: React.FC = () => {
   const expandAllClades = useWorkbenchStore((s) => s.expandAllClades);
   const clearFocalTips = useWorkbenchStore((s) => s.clearFocalTips);
   const zoomGenomeWindow = useWorkbenchStore((s) => s.zoomGenomeWindow);
+  const selectNode = useWorkbenchStore((s) => s.selectNode);
+  const setCustomCladeLabel = useWorkbenchStore((s) => s.setCustomCladeLabel);
 
   // Collapsible DEMO DATASETS accordion: auto-collapses once user files are loaded
   const [demoOpen, setDemoOpen] = useState(true);
@@ -121,6 +123,14 @@ export const LeftSidebar: React.FC = () => {
       ? categoricalCols.find((c) => c.name === viewState.spotlight?.column) ?? null
       : null;
 
+  const hasHpdData = Boolean(
+    tree?.annotations.some((a) => Boolean(a?.height95Hpd || a?.length95Hpd))
+  );
+  const hasGenomeData = alignment !== null || features.length > 0;
+  const customCladeEntries = Object.entries(viewState.customCladeLabels ?? {})
+    .map(([k, v]) => [Number(k), (v ?? '').trim()] as const)
+    .filter(([nid, lbl]) => Number.isInteger(nid) && Boolean(lbl));
+
   const showBracketPicker =
     categoricalCols.length > 0 &&
     viewState.layoutMode !== 'circular' &&
@@ -134,6 +144,8 @@ export const LeftSidebar: React.FC = () => {
   const activeSupportType: SupportType =
     viewState.supportType ?? tree?.defaultSupportType ?? 'support';
   const activeSupportScale: SupportScale = viewState.supportScale ?? 'auto';
+  const effectiveSupportScale =
+    scene?.effectiveSupportScale ?? (activeSupportScale === '0-100' ? '0-100' : '0-1');
   const activeBracketRule: BracketGroupingRule = viewState.bracketRule ?? 'monophyletic';
   const overflowItems = scene?.legendOverflow ?? [];
   const overflowByCol = new Map(
@@ -442,8 +454,12 @@ export const LeftSidebar: React.FC = () => {
             data-testid="preset-lineage-mutations"
             className={`preset-btn ${viewState.editorialPreset === 'lineage-mutations' ? 'active' : ''}`}
             onClick={() => applyEditorialPreset('lineage-mutations')}
-            disabled={!tree}
-            title="Clean tree + inline branch mutation callout pills + top Genome Lollipop Strip with zero side heatmap clutter"
+            disabled={!tree || !hasGenomeData}
+            title={
+              hasGenomeData
+                ? 'Clean tree + inline branch mutation callout pills + top Genome Lollipop Strip with zero side heatmap clutter'
+                : 'Requires a FASTA alignment (and optional GFF3) — drop a .fasta file or try the Recombinant Viral Genome demo'
+            }
           >
             <Dna size={11} />
             <span>Lineage Mutations</span>
@@ -454,7 +470,7 @@ export const LeftSidebar: React.FC = () => {
             className={`preset-btn ${viewState.editorialPreset === 'classic-monograph' ? 'active' : ''}`}
             onClick={() => applyEditorialPreset('classic-monograph')}
             disabled={!tree}
-            title="Orthogonal phylogram, At Tips labels, Support-by-Weight, soft 8% clade washes, minimal monochrome+accent styling"
+            title="Orthogonal phylogram, At Tips labels, Support-by-Weight, soft 8% clade shading with legend, minimal monochrome+accent styling"
           >
             <BookOpen size={11} />
             <span>Classic Monograph</span>
@@ -471,6 +487,12 @@ export const LeftSidebar: React.FC = () => {
             <span>Surveillance Matrix</span>
           </button>
         </div>
+
+        {viewState.layoutMode === 'circular' && (
+          <div className="field-hint" style={{ marginTop: 4 }} data-testid="circular-style-hint">
+            Circular view: branch style, tip alignment, clade shading &amp; mutation pills apply to Rectangular views.
+          </div>
+        )}
 
         {/* Editorial Palette */}
         <div className="field-row" style={{ marginTop: 6 }}>
@@ -611,6 +633,11 @@ export const LeftSidebar: React.FC = () => {
             onChange={(e) => updateViewState({ autoFitHeight: e.target.checked })}
           />
         </label>
+        {(tree?.tipCount ?? 0) > 350 && viewState.layoutMode !== 'circular' && (
+          <div className="field-hint" data-testid="autofit-disabled-hint">
+            Disabled above 350 tips — use Clade Brackets or Focal Callouts
+          </div>
+        )}
 
         <div className="field-row" style={{ marginTop: 4, marginBottom: 4 }}>
           <span>Tip Label Mode</span>
@@ -661,7 +688,7 @@ export const LeftSidebar: React.FC = () => {
                 value={viewState.bracketColumn ?? ''}
                 onChange={(e) => updateViewState({ bracketColumn: e.target.value || null })}
               >
-                <option value="">Auto (1st track)</option>
+                <option value="">Auto (clade/1st)</option>
                 {categoricalCols.map((c) => (
                   <option key={c.name} value={c.name}>
                     {c.name}
@@ -688,15 +715,6 @@ export const LeftSidebar: React.FC = () => {
                 {scene.bracketSummary.captionText}
               </div>
             )}
-            <label className="checkbox-row" style={{ padding: 0, fontSize: 11 }}>
-              <span>Clade Background Wash (8%)</span>
-              <input
-                type="checkbox"
-                data-testid="toggle-clade-washes"
-                checked={Boolean(viewState.showCladeWashes)}
-                onChange={(e) => updateViewState({ showCladeWashes: e.target.checked })}
-              />
-            </label>
             <label className="checkbox-row" style={{ padding: 0, fontSize: 11 }}>
               <span>Show Caption on Figure</span>
               <input
@@ -795,6 +813,97 @@ export const LeftSidebar: React.FC = () => {
         {resolvedLabelMode === 'focal' && viewState.layoutMode !== 'circular' && (
           <div className="field-hint" data-testid="leader-lines-hint">
             Always on for Focal Callouts
+          </div>
+        )}
+        {resolvedLabelMode === 'all' && activeTipAlignment === 'at-tips' && viewState.layoutMode !== 'circular' && (
+          <div className="field-hint" data-testid="leader-lines-at-tips-hint">
+            Not used with At Tips alignment
+          </div>
+        )}
+
+        {/* Always-accessible Clade Background Shading (8% Wash) + Shade By selector */}
+        {viewState.layoutMode !== 'circular' && (categoricalCols.length > 0 || customCladeEntries.length > 0) && (
+          <div style={{ marginTop: 2, marginBottom: 4 }}>
+            <label
+              className="checkbox-row"
+              title="Shade monophyletic clades (or your custom-labeled clades) with a subtle 8% background tint"
+            >
+              <span>Clade Shading (8% Wash)</span>
+              <input
+                type="checkbox"
+                data-testid="toggle-clade-washes"
+                checked={Boolean(viewState.showCladeWashes)}
+                onChange={(e) => updateViewState({ showCladeWashes: e.target.checked })}
+              />
+            </label>
+            {viewState.showCladeWashes && (
+              <div className="diag-box" style={{ marginTop: 3, gap: 4 }} data-testid="clade-wash-options">
+                {customCladeEntries.length === 0 && !showBracketPicker && categoricalCols.length > 0 && (
+                  <div className="field-row" style={{ marginTop: 0 }}>
+                    <span style={{ color: 'var(--ink-muted)' }}>Shade By</span>
+                    <select
+                      id="clade-wash-column-select"
+                      data-testid="clade-wash-column-select"
+                      className="select-compact"
+                      style={{ maxWidth: 132, height: 22, fontSize: 11 }}
+                      value={viewState.bracketColumn ?? ''}
+                      onChange={(e) => updateViewState({ bracketColumn: e.target.value || null })}
+                    >
+                      <option value="">
+                        Auto{scene?.cladeWashSummary?.column ? ` (${scene.cladeWashSummary.column})` : ''}
+                      </option>
+                      {categoricalCols.map((c) => (
+                        <option key={c.name} value={c.name}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                {scene?.cladeWashSummary && (
+                  <div className="mono" style={{ fontSize: 10, color: 'var(--ink-secondary)' }} data-testid="clade-wash-summary">
+                    {scene.cladeWashSummary.source === 'custom'
+                      ? `Shading ${scene.cladeWashSummary.count} custom clade callout${scene.cladeWashSummary.count === 1 ? '' : 's'}`
+                      : scene.cladeWashSummary.count > 0
+                        ? `Shading ${scene.cladeWashSummary.count} ${
+                            scene.cladeWashSummary.source === 'brackets' ? 'bracketed' : 'monophyletic'
+                          } clade${scene.cladeWashSummary.count === 1 ? '' : 's'} by ${scene.cladeWashSummary.column}`
+                        : `No monophyletic clades in "${scene.cladeWashSummary.column}" — choose another column or label a clade in Inspector`}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Active Custom Clade Callout Labels quick manager */}
+        {customCladeEntries.length > 0 && (
+          <div className="diag-box" style={{ marginTop: 2, marginBottom: 6, gap: 4 }} data-testid="custom-clade-chips">
+            <div style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+              Custom Clade Labels ({customCladeEntries.length})
+            </div>
+            <div className="spotlight-chips">
+              {customCladeEntries.map(([nid, lbl]) => (
+                <span key={nid} className="spotlight-chip active" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <button
+                    type="button"
+                    style={{ all: 'unset', cursor: 'pointer' }}
+                    onClick={() => selectNode(nid, true)}
+                    title="Inspect this clade"
+                  >
+                    {lbl}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Remove clade label ${lbl}`}
+                    style={{ all: 'unset', cursor: 'pointer', fontWeight: 700, paddingLeft: 2 }}
+                    onClick={() => setCustomCladeLabel(nid, '')}
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
           </div>
         )}
 
@@ -968,9 +1077,13 @@ export const LeftSidebar: React.FC = () => {
             <span>Branch Width</span>
             <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
               <span className="mono" style={{ fontSize: 10.5, color: 'var(--ink-muted)' }} data-testid="branch-width-readout">
-                {isAutoStroke ? `Auto (${effectiveStroke.toFixed(2)} pt)` : `${effectiveStroke.toFixed(2)} pt`}
+                {activeSupportDisplay === 'branch-weight'
+                  ? 'By Support'
+                  : isAutoStroke
+                    ? `Auto (${effectiveStroke.toFixed(2)} pt)`
+                    : `${effectiveStroke.toFixed(2)} pt`}
               </span>
-              {!isAutoStroke && (
+              {!isAutoStroke && activeSupportDisplay !== 'branch-weight' && (
                 <button
                   data-testid="branch-width-auto"
                   className="btn btn-xs"
@@ -991,17 +1104,38 @@ export const LeftSidebar: React.FC = () => {
             step={0.02}
             value={Number(effectiveStroke.toFixed(2))}
             onChange={(e) => updateViewState({ branchStrokePt: Number(e.target.value) })}
-            disabled={!tree}
-            style={{ width: '100%', accentColor: 'var(--accent)', cursor: 'pointer', marginTop: 2 }}
+            disabled={!tree || activeSupportDisplay === 'branch-weight'}
+            title={
+              activeSupportDisplay === 'branch-weight'
+                ? 'Controlled by Support Display: Branch Weight (0.95 / 0.55 / 0.32 pt)'
+                : 'Adjust branch stroke width in print points'
+            }
+            style={{ width: '100%', accentColor: 'var(--accent)', cursor: activeSupportDisplay === 'branch-weight' ? 'not-allowed' : 'pointer', marginTop: 2 }}
             aria-label="Branch stroke width in points"
           />
         </div>
 
-        <label className="checkbox-row">
-          <span>95% HPD Intervals</span>
+        <label
+          className="checkbox-row"
+          title={
+            !hasHpdData
+              ? 'No 95% HPD annotations found in this tree (requires a BEAST MCC NEXUS tree)'
+              : viewState.layoutMode === 'circular' || viewState.layoutMode === 'cladogram'
+                ? '95% HPD bars apply to Rectangular / Time-Scaled phylograms'
+                : 'Display horizontal 95% highest posterior density bars on internal nodes'
+          }
+        >
+          <span>
+            95% HPD Intervals
+            {!hasHpdData && (
+              <span className="track-count-tag"> · none</span>
+            )}
+          </span>
           <input
             type="checkbox"
-            checked={viewState.showHpdBars}
+            data-testid="toggle-hpd-bars"
+            checked={hasHpdData && viewState.layoutMode !== 'circular' && viewState.layoutMode !== 'cladogram' ? viewState.showHpdBars : false}
+            disabled={!hasHpdData || viewState.layoutMode === 'circular' || viewState.layoutMode === 'cladogram'}
             onChange={(e) => updateViewState({ showHpdBars: e.target.checked })}
           />
         </label>
@@ -1055,7 +1189,7 @@ export const LeftSidebar: React.FC = () => {
           </div>
         )}
 
-        <div className="field-row" style={{ marginTop: 2, marginBottom: 4 }}>
+        <div className="field-row" style={{ marginTop: 2, marginBottom: 2 }}>
           <span style={{ color: 'var(--ink-muted)' }}>Support Type</span>
           <div style={{ display: 'flex', gap: 4 }}>
             <select
@@ -1090,6 +1224,30 @@ export const LeftSidebar: React.FC = () => {
             </select>
           </div>
         </div>
+
+        {activeSupportDisplay !== 'off' && activeSupportType !== 'node-id' && (
+          <div className="field-row" style={{ marginTop: 2, marginBottom: 4 }}>
+            <span style={{ color: 'var(--ink-muted)' }}>Support Cutoff</span>
+            <select
+              id="support-threshold-select"
+              data-testid="support-threshold-select"
+              className="select-compact"
+              style={{ height: 22, fontSize: 11, padding: '0 4px', maxWidth: 96 }}
+              value={Number((viewState.supportThreshold ?? 0.7).toFixed(2))}
+              onChange={(e) => updateViewState({ supportThreshold: Number(e.target.value) || 0.7 })}
+              disabled={!tree}
+              title="Minimum branch support threshold shown for moderate dots, weights, and numerals"
+            >
+              {[0.5, 0.7, 0.8, 0.9].map((v) => (
+                <option key={v} value={v}>
+                  {effectiveSupportScale === '0-100'
+                    ? `≥ ${Math.round(v * 100)}${activeSupportType === 'bootstrap' ? '%' : ''}`
+                    : `≥ ${v.toFixed(2)}`}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
         {/* Inline Branch Mutation Pills (Fitch Parsimony Callouts) */}
         {alignment && (
@@ -1177,16 +1335,43 @@ export const LeftSidebar: React.FC = () => {
                       ))}
                     </select>
                   </div>
+
+                  {pinnedMutationCount > 0 && (
+                    <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                      <button
+                        type="button"
+                        className="btn btn-xs"
+                        data-testid="btn-clear-pinned-mutations"
+                        style={{ padding: '1px 6px', fontSize: 10 }}
+                        onClick={() => updateViewState({ pinnedMutationNodeIds: [] })}
+                      >
+                        Clear pins ({pinnedMutationCount})
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
           </div>
         )}
 
-        <label className="checkbox-row">
-          <span>Scale Bar / Axis</span>
+        <label
+          className="checkbox-row"
+          title={
+            viewState.layoutMode === 'cladogram'
+              ? 'Cladogram shows topology only (uniform branch lengths — no scale bar)'
+              : 'Display horizontal branch-length scale bar or calendar axis'
+          }
+        >
+          <span>
+            Scale Bar / Axis
+            {viewState.layoutMode === 'cladogram' && (
+              <span className="track-count-tag"> · topology</span>
+            )}
+          </span>
           <input
             type="checkbox"
-            checked={viewState.showScaleBar}
+            checked={viewState.layoutMode === 'cladogram' ? false : viewState.showScaleBar}
+            disabled={viewState.layoutMode === 'cladogram'}
             onChange={(e) => updateViewState({ showScaleBar: e.target.checked })}
           />
         </label>

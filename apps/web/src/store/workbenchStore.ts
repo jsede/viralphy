@@ -12,9 +12,14 @@ import {
   resolveTipDates,
   serializeVphySession,
   shouldAutoEnableMetadataColumn,
+  validateSearchRegex,
   type AlignmentData,
+  type BranchColorMode,
+  type BranchGeometryStyle,
   type BranchUnit,
   type ContinuousPaletteName,
+  type EditorialPaletteId,
+  type EditorialPresetId,
   type GenomeFeature,
   type JournalPresetId,
   type MetadataTable,
@@ -26,6 +31,8 @@ import {
   type SupportScale,
   type SupportType,
   type TempEstResult,
+  type TipAlignment,
+  type TipFontSizePreset,
   type TreeLayoutMode,
   type TreeSearchMatch,
   type TreeSourceFormat,
@@ -81,6 +88,7 @@ export interface WorkbenchState {
   tempEst: TempEstResult | null;
   parsimony: ParsimonyResult | null;
   searchMatches: readonly TreeSearchMatch[];
+  searchRegexError: string | null;
   dateByTipName: Record<string, number>;
   scene: SceneGraph | null;
 
@@ -95,6 +103,9 @@ export interface WorkbenchState {
   loadDemo: (demoId: BuiltInDemoDataset['id']) => Promise<void>;
   ingestFiles: (files: Array<{ name: string; text: string }>) => Promise<void>;
   updateViewState: (patch: Partial<VphyViewState>) => void;
+  setPalette: (palette: EditorialPaletteId) => void;
+  applyEditorialPreset: (preset: Exclude<EditorialPresetId, 'custom'>) => void;
+  clearSelections: () => void;
   setViewportFitMode: (mode: ViewportFitMode) => void;
   setJournalPreset: (preset: JournalPresetId) => void;
   setLayoutMode: (mode: TreeLayoutMode) => void;
@@ -129,6 +140,17 @@ const DEFAULT_VIEW_STATE: VphyViewState = {
   widthMm: 174,
   heightMm: 125,
   autoFitHeight: false,
+  editorialPreset: 'surveillance-matrix',
+  palette: 'nature-editorial',
+  tipAlignment: 'aligned',
+  tipFontSize: 'auto',
+  branchGeometry: 'orthogonal',
+  branchColorMode: 'clade-consensus',
+  tipNodeColorBy: null,
+  tipNodeShapeBy: null,
+  spotlight: null,
+  supportLabelDisplay: 'off',
+  showCladeWashes: false,
   tipLabelMode: 'auto',
   bracketColumn: null,
   bracketRule: 'monophyletic',
@@ -167,10 +189,22 @@ const DEFAULT_VIEW_STATE: VphyViewState = {
   showCladeInspector: false,
 };
 
+const PRESET_STYLE_KEYS: ReadonlyArray<keyof VphyViewState> = [
+  'palette',
+  'tipAlignment',
+  'branchGeometry',
+  'branchColorMode',
+  'tipNodeColorBy',
+  'tipNodeShapeBy',
+  'spotlight',
+];
+
 function mergeTracksPreservingColors(
   existing: readonly VphyTrackConfig[],
   metadata: MetadataTable | null,
-  defaults?: readonly VphyTrackConfig[]
+  defaults?: readonly VphyTrackConfig[],
+  paletteId: EditorialPaletteId = 'nature-editorial',
+  resetCategoryColors = false
 ): VphyTrackConfig[] {
   if (!metadata) return [];
   const existingByCol = new Map<string, VphyTrackConfig>();
@@ -193,16 +227,29 @@ function mergeTracksPreservingColors(
     const paletteSetIdx = col.kind === 'categorical' && !isBinary ? catPaletteIdx++ : 0;
 
     if (prev) {
-      // Hot-reload preservation: keep visibility, hideLegend, palette, and existing category color map intact!
+      // Hot-reload preservation: keep visibility, hideLegend, palette, and existing category color map intact
+      // unless an explicit palette switch requests regenerating category colors!
       const mergedColors =
         col.kind === 'categorical'
-          ? buildCategoryColorMap(col.uniqueValues ?? [], prev.categoryColors, paletteSetIdx, col.name)
+          ? buildCategoryColorMap(
+              col.uniqueValues ?? [],
+              resetCategoryColors ? undefined : prev.categoryColors,
+              paletteSetIdx,
+              col.name,
+              paletteId
+            )
+          : undefined;
+      const contPal: ContinuousPaletteName | undefined =
+        col.kind === 'continuous'
+          ? resetCategoryColors && paletteId === 'viridis-soft'
+            ? 'ViridisSoft'
+            : (prev.palette ?? 'Blues')
           : undefined;
       out.push({
         column: col.name,
         visible: prev.visible,
         kind: col.kind,
-        palette: prev.palette ?? (col.kind === 'continuous' ? 'Blues' : undefined),
+        palette: contPal,
         categoryColors: mergedColors,
         hideLegend: prev.hideLegend,
       });
@@ -214,7 +261,7 @@ function mergeTracksPreservingColors(
         palette: def.palette ?? (col.kind === 'continuous' ? 'Blues' : undefined),
         categoryColors:
           col.kind === 'categorical'
-            ? buildCategoryColorMap(col.uniqueValues ?? [], def.categoryColors, paletteSetIdx, col.name)
+            ? buildCategoryColorMap(col.uniqueValues ?? [], def.categoryColors, paletteSetIdx, col.name, paletteId)
             : undefined,
         hideLegend: def.hideLegend,
       });
@@ -223,7 +270,10 @@ function mergeTracksPreservingColors(
       const allowAuto = shouldAutoEnableMetadataColumn(col);
       const visible = defaults ? false : allowAuto && autoEnabledCount < 6;
       if (visible) autoEnabledCount++;
-      const palettes: ContinuousPaletteName[] = ['Blues', 'YlGnBu', 'ViridisSoft'];
+      const palettes: ContinuousPaletteName[] =
+        paletteId === 'viridis-soft'
+          ? ['ViridisSoft', 'YlGnBu', 'Blues']
+          : ['Blues', 'YlGnBu', 'ViridisSoft'];
       out.push({
         column: col.name,
         visible,
@@ -231,7 +281,7 @@ function mergeTracksPreservingColors(
         palette: col.kind === 'continuous' ? palettes[out.length % palettes.length] : undefined,
         categoryColors:
           col.kind === 'categorical'
-            ? buildCategoryColorMap(col.uniqueValues ?? [], undefined, paletteSetIdx, col.name)
+            ? buildCategoryColorMap(col.uniqueValues ?? [], undefined, paletteSetIdx, col.name, paletteId)
             : undefined,
       });
     }
@@ -246,10 +296,21 @@ declare global {
       getMetrics: () => WorkbenchMetrics;
       getStateSummary: () => {
         datasetName: string;
+        activeDemoId: string | null;
         tipCount: number;
         nodeCount: number;
         layoutMode: TreeLayoutMode;
         journalPreset: JournalPresetId;
+        editorialPreset: EditorialPresetId;
+        palette: EditorialPaletteId;
+        branchGeometry: BranchGeometryStyle;
+        branchColorMode: BranchColorMode;
+        tipAlignment: TipAlignment;
+        tipFontSize: TipFontSizePreset;
+        spotlightActive: boolean;
+        spotlightCount: number;
+        expandLegendRows: boolean;
+        searchRegexError: string | null;
         branchUnit: BranchUnit;
         supportType: SupportType;
         supportScale: SupportScale;
@@ -262,6 +323,7 @@ declare global {
         parsimonyMutations: number;
         selectedNodeId: number | null;
         highlightedCount: number;
+        searchMatchCount: number;
         collapsedNodeIds: readonly number[];
         genomeWindow: readonly [number, number] | null;
       };
@@ -305,6 +367,16 @@ function buildSceneForState(
       ? new Set(state.searchMatches.map((m) => m.nodeIndex))
       : new Set<number>();
 
+  // Spotlight Selection uses active search / pinned / brushed tips even in Clean Figure export
+  // because Spotlight is deliberate figure styling rather than transient highlight UI.
+  let spotlightTipIds: Set<number> | undefined;
+  if (vs.spotlight?.mode === 'selection') {
+    spotlightTipIds = new Set<number>();
+    for (const m of state.searchMatches) spotlightTipIds.add(m.nodeIndex);
+    for (const id of vs.focalTipIds ?? []) spotlightTipIds.add(id);
+    for (const id of vs.highlightedTipIds) spotlightTipIds.add(id);
+  }
+
   return buildSceneGraph({
     tree: state.tree,
     metadata: state.metadata,
@@ -317,6 +389,17 @@ function buildSceneForState(
     widthMm: vs.widthMm,
     heightMm: vs.heightMm,
     autoFitHeight: vs.autoFitHeight ?? false,
+    palette: vs.palette ?? 'nature-editorial',
+    tipAlignment: vs.tipAlignment ?? 'aligned',
+    tipFontSize: vs.tipFontSize ?? 'auto',
+    branchGeometry: vs.branchGeometry ?? 'orthogonal',
+    branchColorMode: vs.branchColorMode ?? 'clade-consensus',
+    tipNodeColorBy: vs.tipNodeColorBy ?? null,
+    tipNodeShapeBy: vs.tipNodeShapeBy ?? null,
+    spotlight: vs.spotlight ?? null,
+    spotlightTipIds,
+    supportLabelDisplay: vs.supportLabelDisplay ?? 'off',
+    showCladeWashes: vs.showCladeWashes ?? false,
     tipLabelMode: requestedLabelMode,
     bracketColumn: vs.bracketColumn ?? null,
     bracketRule: vs.bracketRule ?? 'monophyletic',
@@ -377,10 +460,21 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         const s = get();
         return {
           datasetName: s.datasetName,
+          activeDemoId: s.activeDemoId,
           tipCount: s.tree?.tipCount ?? 0,
           nodeCount: s.tree?.nodeCount ?? 0,
           layoutMode: s.viewState.layoutMode,
           journalPreset: s.viewState.journalPreset,
+          editorialPreset: s.viewState.editorialPreset ?? 'custom',
+          palette: s.viewState.palette ?? 'nature-editorial',
+          branchGeometry: s.viewState.branchGeometry ?? 'orthogonal',
+          branchColorMode: s.viewState.branchColorMode ?? 'clade-consensus',
+          tipAlignment: s.viewState.tipAlignment ?? 'aligned',
+          tipFontSize: s.viewState.tipFontSize ?? 'auto',
+          spotlightActive: Boolean(s.scene?.spotlightActive),
+          spotlightCount: s.scene?.spotlightCount ?? 0,
+          expandLegendRows: Boolean(s.viewState.expandLegendRows),
+          searchRegexError: s.searchRegexError,
           branchUnit: s.scene?.effectiveBranchUnit ?? s.viewState.branchUnit ?? s.tree?.branchUnit ?? 'unknown',
           supportType: s.scene?.effectiveSupportType ?? s.viewState.supportType ?? s.tree?.defaultSupportType ?? 'support',
           supportScale: s.viewState.supportScale ?? 'auto',
@@ -393,6 +487,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           parsimonyMutations: s.parsimony?.totalMutations ?? 0,
           selectedNodeId: s.viewState.selectedNodeId,
           highlightedCount: s.viewState.highlightedTipIds.length,
+          searchMatchCount: s.searchMatches.length,
           collapsedNodeIds: s.viewState.collapsedNodeIds,
           genomeWindow: s.viewState.genomeWindow,
         };
@@ -468,6 +563,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     tempEst: null,
     parsimony: null,
     searchMatches: [],
+    searchRegexError: null,
     dateByTipName: {},
     scene: null,
 
@@ -484,7 +580,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     loadDemo: async (demoId) => {
       const demo = getBuiltInDemos().find((d) => d.id === demoId);
       if (!demo) return;
-      set({ busy: true, busyMessage: `Loading ${demo.name}…`, error: null, toast: null });
+      set({ busy: true, busyMessage: `Loading ${demo.name}…`, error: null, toast: null, searchRegexError: null });
       try {
         const treeRes = await phyloWorker.call({
           type: 'parseTree',
@@ -523,7 +619,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         }
 
         const presetSpec = JOURNAL_PRESETS[demo.defaultPreset];
-        const tracks = mergeTracksPreservingColors([], metadata, demo.defaultTracks);
+        const tracks = mergeTracksPreservingColors(
+          [],
+          metadata,
+          demo.defaultTracks,
+          DEFAULT_VIEW_STATE.palette ?? 'nature-editorial'
+        );
 
         const nextViewState: VphyViewState = {
           ...DEFAULT_VIEW_STATE,
@@ -598,6 +699,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           tempEst: derived.tempEst,
           parsimony: derived.parsimony,
           searchMatches: derived.searchMatches,
+          searchRegexError: null,
           dateByTipName: derived.dateByTipName,
           scene,
           rawTexts: {
@@ -730,6 +832,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             tempEst: derived.tempEst,
             parsimony: derived.parsimony,
             searchMatches: derived.searchMatches,
+            searchRegexError: null,
             dateByTipName: derived.dateByTipName,
             scene,
             rawTexts: embedded ? { ...embedded } : prev.rawTexts,
@@ -808,7 +911,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         let nextViewState: VphyViewState;
         if (isNewTree) {
           const hasHpd = tree.annotations.some((a) => Boolean(a?.height95Hpd));
-          const tracks = mergeTracksPreservingColors([], metadata);
+          const tracks = mergeTracksPreservingColors(
+            [],
+            metadata,
+            undefined,
+            DEFAULT_VIEW_STATE.palette ?? 'nature-editorial'
+          );
           const layoutMode: TreeLayoutMode =
             hasHpd || tree.branchUnit === 'years' ? 'time-scaled' : 'rectangular';
           const preset: JournalPresetId = alignment ? 'a4-landscape' : 'double-column';
@@ -832,7 +940,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           };
         } else {
           // Preserve ALL existing view state (rooting, zoom, collapsed clades, existing color maps!)
-          const mergedTracks = mergeTracksPreservingColors(prevState.viewState.tracks, metadata);
+          const mergedTracks = mergeTracksPreservingColors(
+            prevState.viewState.tracks,
+            metadata,
+            undefined,
+            prevState.viewState.palette ?? 'nature-editorial'
+          );
           nextViewState = {
             ...prevState.viewState,
             tracks: mergedTracks,
@@ -877,7 +990,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
 
         set((prev) => ({
           datasetName: treeFile ? treeFile.name.replace(/\.[^.]+$/, '') : prev.datasetName,
-          activeDemoId: isNewTree ? null : prev.activeDemoId,
+          activeDemoId: null,
           busy: false,
           busyMessage: '',
           tree,
@@ -888,6 +1001,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           tempEst: derived.tempEst,
           parsimony: derived.parsimony,
           searchMatches: derived.searchMatches,
+          searchRegexError: isNewTree ? null : prev.searchRegexError,
           dateByTipName: derived.dateByTipName,
           scene,
           rawTexts,
@@ -921,7 +1035,14 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
 
     updateViewState: (patch) => {
       const s = get();
-      const nextViewState: VphyViewState = { ...s.viewState, ...patch };
+      const touchesPresetStyle =
+        patch.editorialPreset === undefined &&
+        PRESET_STYLE_KEYS.some((k) => patch[k] !== undefined);
+      const nextViewState: VphyViewState = {
+        ...s.viewState,
+        ...patch,
+        ...(touchesPresetStyle ? { editorialPreset: 'custom' as const } : {}),
+      };
       const { scene, layoutMs } = recomputeScene({ ...s, viewState: nextViewState });
       const shouldRefit =
         patch.autoFitHeight !== undefined && patch.autoFitHeight !== s.viewState.autoFitHeight;
@@ -929,6 +1050,186 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         viewState: nextViewState,
         scene,
         cameraResetNonce: shouldRefit ? s.cameraResetNonce + 1 : s.cameraResetNonce,
+        metrics: { ...s.metrics, lastLayoutMs: layoutMs },
+      });
+    },
+
+    setPalette: (palette) => {
+      const s = get();
+      const tracks = mergeTracksPreservingColors(
+        s.viewState.tracks,
+        s.metadata,
+        undefined,
+        palette,
+        true
+      );
+      s.updateViewState({ palette, tracks, editorialPreset: 'custom' });
+    },
+
+    applyEditorialPreset: (preset) => {
+      const s = get();
+      if (!s.tree) return;
+      const palette: EditorialPaletteId = 'nature-editorial';
+      const catCols = (s.metadata?.columns ?? []).filter((c) => c.kind === 'categorical');
+      const lowCardCols = catCols.filter((c) => {
+        const len = c.uniqueValues?.length ?? 0;
+        return len >= 2 && len <= 12 && !isBinaryFlagColumn(c.name, c.uniqueValues ?? []);
+      });
+      const shapeCols = lowCardCols.filter((c) => (c.uniqueValues?.length ?? 0) <= 6);
+
+      const baseTracks = mergeTracksPreservingColors(
+        s.viewState.tracks,
+        s.metadata,
+        undefined,
+        palette,
+        true
+      );
+
+      if (preset === 'editorial-minimal') {
+        const colorCol =
+          lowCardCols.find((c) => /clade|lineage|subclade|genotype|subtype/i.test(c.name)) ??
+          lowCardCols[0] ??
+          null;
+        const shapeCol =
+          shapeCols.find(
+            (c) => c.name !== colorCol?.name && /host|species|source|state|region|country/i.test(c.name)
+          ) ??
+          shapeCols.find((c) => c.name !== colorCol?.name) ??
+          null;
+        const hiddenTracks = baseTracks.map((t) => ({ ...t, visible: false }));
+        s.updateViewState({
+          editorialPreset: 'editorial-minimal',
+          palette,
+          branchGeometry: 'curved',
+          tipAlignment: 'at-tips',
+          branchColorMode: 'fitch-ancestral',
+          colorBranchesBy: colorCol?.name ?? null,
+          tipNodeColorBy: colorCol?.name ?? null,
+          tipNodeShapeBy: shapeCol?.name ?? null,
+          spotlight: null,
+          tipLabelMode: 'auto',
+          showTipLabels: true,
+          showSnpTrack: false,
+          showGenomeMap: false,
+          tracks: hiddenTracks,
+        });
+        showToast('Applied Editorial Minimal preset (curved branches + tip markers)');
+        return;
+      }
+
+      if (preset === 'spotlight-focus') {
+        const hasSelection =
+          s.searchMatches.length > 0 ||
+          (s.viewState.focalTipIds?.length ?? 0) > 0 ||
+          s.viewState.highlightedTipIds.length > 0;
+        const focalCol =
+          lowCardCols.find((c) => /season|year|wave|epoch|clade|lineage|subclade/i.test(c.name)) ??
+          lowCardCols[0] ??
+          null;
+        const candidateVals = (focalCol?.uniqueValues ?? []).filter(
+          (v) => !/^(outgroup|unknown|other|na|none|unassigned)$/i.test(v.trim())
+        );
+        const focalVal =
+          candidateVals.length > 0
+            ? candidateVals[candidateVals.length - 1]!
+            : focalCol?.uniqueValues?.[0] ?? null;
+
+        const spotlight = hasSelection
+          ? ({ mode: 'selection' } as const)
+          : focalCol && focalVal
+            ? ({ mode: 'metadata', column: focalCol.name, values: [focalVal] } as const)
+            : null;
+
+        // Keep at most 2 compact categorical strips so Spotlight dimming reads cleanly without crowding focal labels
+        const keptCols = new Set<string>();
+        if (focalCol) keptCols.add(focalCol.name);
+        for (const c of shapeCols) {
+          if (keptCols.size >= 2) break;
+          keptCols.add(c.name);
+        }
+        const spotlightTracks = baseTracks.map((t) => ({
+          ...t,
+          visible: keptCols.has(t.column),
+        }));
+
+        s.updateViewState({
+          editorialPreset: 'spotlight-focus',
+          palette,
+          branchGeometry: 'orthogonal',
+          tipAlignment: 'aligned',
+          branchColorMode: 'fitch-ancestral',
+          colorBranchesBy: focalCol?.name ?? s.viewState.colorBranchesBy,
+          tipNodeColorBy: focalCol?.name ?? null,
+          tipNodeShapeBy: null,
+          spotlight,
+          tipLabelMode: 'auto',
+          showTipLabels: true,
+          showSnpTrack: false,
+          showGenomeMap: false,
+          tracks: spotlightTracks,
+        });
+        showToast(
+          spotlight?.mode === 'metadata'
+            ? `Spotlight Focus: ${spotlight.column} = ${spotlight.values.join(', ')}`
+            : 'Applied Spotlight Focus preset'
+        );
+        return;
+      }
+
+      // surveillance-matrix: harmonized full workbench plate
+      let autoCount = 0;
+      const matrixTracks = baseTracks.map((t) => {
+        const colMeta = s.metadata?.columns.find((c) => c.name === t.column);
+        const allow = colMeta ? shouldAutoEnableMetadataColumn(colMeta) : false;
+        const visible = allow && autoCount < 6;
+        if (visible) autoCount++;
+        return { ...t, visible };
+      });
+      s.updateViewState({
+        editorialPreset: 'surveillance-matrix',
+        palette,
+        branchGeometry: 'orthogonal',
+        tipAlignment: 'aligned',
+        branchColorMode: 'clade-consensus',
+        tipNodeColorBy: null,
+        tipNodeShapeBy: null,
+        spotlight: null,
+        tipLabelMode: 'auto',
+        showTipLabels: true,
+        tracks: matrixTracks,
+        showSnpTrack: s.alignment !== null,
+        showGenomeMap: s.features.length > 0,
+      });
+      showToast('Applied Surveillance Matrix preset');
+    },
+
+    clearSelections: () => {
+      const s = get();
+      if (
+        s.viewState.selectedNodeId === null &&
+        s.viewState.highlightedTipIds.length === 0 &&
+        s.searchMatches.length === 0 &&
+        s.viewState.searchQuery === '' &&
+        s.searchRegexError === null
+      ) {
+        return;
+      }
+      const nextViewState: VphyViewState = {
+        ...s.viewState,
+        selectedNodeId: null,
+        highlightedTipIds: [],
+        searchQuery: '',
+      };
+      const { scene, layoutMs } = recomputeScene({
+        ...s,
+        searchMatches: [],
+        viewState: nextViewState,
+      });
+      set({
+        searchMatches: [],
+        searchRegexError: null,
+        viewState: nextViewState,
+        scene,
         metrics: { ...s.metrics, lastLayoutMs: layoutMs },
       });
     },
@@ -982,6 +1283,16 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     setSearchQuery: async (query) => {
       const s = get();
       const nextViewState: VphyViewState = { ...s.viewState, searchQuery: query };
+      const check = validateSearchRegex(query);
+      if (!check.valid) {
+        // Distinguish invalid regex syntax from valid zero-hit queries while retaining the last valid selection
+        set({
+          viewState: nextViewState,
+          searchRegexError: check.error ?? 'Invalid regular expression',
+        });
+        return;
+      }
+
       let searchMatches: readonly TreeSearchMatch[] = [];
       if (s.tree && query.trim()) {
         const res = await phyloWorker.call({
@@ -999,6 +1310,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       });
       set({
         searchMatches,
+        searchRegexError: null,
         viewState: nextViewState,
         scene,
         metrics: { ...s.metrics, lastLayoutMs: layoutMs },

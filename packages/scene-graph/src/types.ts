@@ -7,8 +7,11 @@
 import type {
   AlignmentData,
   BracketGroupingRule,
+  BranchColorMode,
+  BranchGeometryStyle,
   BranchUnit,
   ContinuousPaletteName,
+  EditorialPaletteId,
   FocalCategoryFilter,
   GenomeFeature,
   JournalPresetId,
@@ -18,8 +21,12 @@ import type {
   RecombinationInterval,
   ResolvedSupportScale,
   SnpTrackMode,
+  SpotlightFilter,
+  SupportLabelDisplay,
   SupportScale,
   SupportType,
+  TipAlignment,
+  TipFontSizePreset,
   TipLabelMode,
   TreeLayoutMode,
   VphyTrackConfig,
@@ -53,7 +60,9 @@ export interface BBox {
 export interface SceneMetadataTag {
   readonly role?:
     | 'background'
+    | 'clade-wash'
     | 'branch'
+    | 'tip-marker'
     | 'collapsed-clade'
     | 'hpd-bar'
     | 'node-support'
@@ -102,6 +111,8 @@ export interface ScenePath extends SceneNodeBase {
   readonly kind: 'path';
   /** SVG path data using absolute M, L, A, Q, C, Z commands in print pt */
   readonly d: string;
+  /** Optional native cubic Bezier tuple [x0, y0, c1x, c1y, c2x, c2y, x1, y1] for fast Canvas bezierCurveTo & native PDF `c` emission */
+  readonly cubicCurve?: readonly [number, number, number, number, number, number, number, number];
   readonly fill?: string;
   readonly stroke?: string;
   readonly strokeWidth?: number;
@@ -202,6 +213,7 @@ export interface SceneRegions {
   readonly content: BBox;
   readonly tree: BBox;
   readonly tipLabels: BBox;
+  readonly brackets: BBox | null;
   readonly metadataTracks: BBox | null;
   readonly snpHighlighter: BBox | null;
   readonly genomeMap: BBox | null;
@@ -253,6 +265,14 @@ export interface SceneGraph {
     readonly left: number;
   };
   readonly layoutMode: TreeLayoutMode;
+  readonly palette: EditorialPaletteId;
+  readonly tipAlignment: TipAlignment;
+  readonly tipFontSize: TipFontSizePreset;
+  readonly effectiveTipFontPt: number;
+  readonly branchGeometry: BranchGeometryStyle;
+  readonly branchColorMode: BranchColorMode;
+  readonly spotlightActive: boolean;
+  readonly spotlightCount: number;
   readonly effectiveBranchUnit: BranchUnit;
   readonly effectiveSupportType: SupportType;
   readonly effectiveSupportScale: ResolvedSupportScale;
@@ -274,6 +294,7 @@ export interface SceneGraph {
     readonly totalNodes: number;
     readonly renderedTips: number;
     readonly visibleTipLabels: number;
+    readonly totalFocalCandidates: number;
     readonly collapsedClades: number;
     readonly primitiveCount: number;
   };
@@ -304,6 +325,17 @@ export interface LayoutInput {
   readonly widthMm?: number;
   readonly heightMm?: number;
   readonly autoFitHeight?: boolean;
+  readonly palette?: EditorialPaletteId;
+  readonly tipAlignment?: TipAlignment;
+  readonly tipFontSize?: TipFontSizePreset;
+  readonly branchGeometry?: BranchGeometryStyle;
+  readonly branchColorMode?: BranchColorMode;
+  readonly tipNodeColorBy?: string | null;
+  readonly tipNodeShapeBy?: string | null;
+  readonly spotlight?: SpotlightFilter | null;
+  readonly spotlightTipIds?: ReadonlySet<number>;
+  readonly supportLabelDisplay?: SupportLabelDisplay;
+  readonly showCladeWashes?: boolean;
   readonly collapsedNodeIds?: ReadonlySet<number>;
   readonly showTipLabels?: boolean;
   readonly tipLabelMode?: TipLabelMode;
@@ -357,6 +389,15 @@ export interface DebugSceneSnapshot {
   readonly heightMm: number;
   readonly journalPreset: JournalPresetId;
   readonly layoutMode: TreeLayoutMode;
+  readonly palette: EditorialPaletteId;
+  readonly tipAlignment: TipAlignment;
+  readonly tipFontSize: TipFontSizePreset;
+  readonly effectiveTipFontPt: number;
+  readonly branchGeometry: BranchGeometryStyle;
+  readonly branchColorMode: BranchColorMode;
+  readonly spotlightActive: boolean;
+  readonly spotlightCount: number;
+  readonly totalFocalCandidates: number;
   readonly effectiveBranchUnit: BranchUnit;
   readonly effectiveSupportType: SupportType;
   readonly effectiveSupportScale: ResolvedSupportScale;
@@ -367,6 +408,8 @@ export interface DebugSceneSnapshot {
   readonly regions: SceneRegions;
   readonly tipLabelBoxes: readonly DebugTextBox[];
   readonly trackHeaderBoxes: readonly DebugTextBox[];
+  readonly bracketBoxes: readonly { readonly id: string; readonly kind: SceneNode['kind']; readonly bbox: BBox }[];
+  readonly tipMarkerBoxes: readonly { readonly id: string; readonly nodeIndex?: number; readonly bbox: BBox }[];
   readonly hpdBoxes: readonly { readonly id: string; readonly nodeIndex?: number; readonly bbox: BBox }[];
   readonly legendBoxes: readonly { readonly id: string; readonly bbox: BBox }[];
   readonly treeAndTrackBoxes: readonly { readonly id: string; readonly layer: SceneLayerName; readonly bbox: BBox }[];

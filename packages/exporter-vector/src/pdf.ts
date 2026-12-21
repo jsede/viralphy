@@ -103,7 +103,12 @@ function renderNodeToPdf(doc: PdfDoc, node: SceneNode): void {
       if (p.dash && p.dash.length >= 2) {
         doc.dash(p.dash[0]!, { space: p.dash[1]! });
       }
-      doc.path(p.d);
+      if (p.cubicCurve) {
+        const [x0, y0, c1x, c1y, c2x, c2y, x1, y1] = p.cubicCurve;
+        doc.moveTo(x0, y0).bezierCurveTo(c1x, c1y, c2x, c2y, x1, y1);
+      } else {
+        doc.path(p.d);
+      }
       if (p.fill && p.stroke) {
         doc.lineWidth(p.strokeWidth ?? 0.6).fillAndStroke(p.fill, p.stroke);
       } else if (p.fill) {
@@ -184,7 +189,7 @@ export async function exportSceneToPdf(
         Title: options.title ?? 'viralphy Figure',
         Author: options.author ?? 'viralphy (client-side phylogenetics workbench)',
         Subject: options.subject ?? `${scene.layoutMode} (${scene.widthMm}x${scene.heightMm} mm)`,
-        Creator: 'viralphy v0.1',
+        Creator: 'viralphy v0.5',
         Producer: 'viralphy SceneGraph -> PDFKit TrueType Vector Writer',
       },
     });

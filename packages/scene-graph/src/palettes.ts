@@ -1,9 +1,9 @@
 /**
- * Publication-grade colorblind-safe light palettes, binary alert styling, and journal dimension presets.
- * Zero dark/neon heatmap backgrounds; 3 distinct 12-color categorical palettes for adjacent tracks.
+ * Curated publication-grade editorial palettes, typographic presets, binary alert styling,
+ * and journal dimension presets for @viralphy/scene-graph.
  */
 
-import type { ContinuousPaletteName, JournalPresetId } from '@viralphy/core';
+import type { ContinuousPaletteName, EditorialPaletteId, JournalPresetId } from '@viralphy/core';
 import type { JournalPresetSpec } from './types.js';
 
 export const JOURNAL_PRESETS: Readonly<Record<JournalPresetId, JournalPresetSpec>> = {
@@ -12,9 +12,9 @@ export const JOURNAL_PRESETS: Readonly<Record<JournalPresetId, JournalPresetSpec
     label: 'Single Column (85 mm)',
     widthMm: 85,
     heightMm: 110,
-    baseFontSizePt: 6.0,
-    titleFontSizePt: 6.8,
-    axisFontSizePt: 5.8,
+    baseFontSizePt: 5.5,
+    titleFontSizePt: 7.0,
+    axisFontSizePt: 5.5,
     branchStrokePt: 0.6,
   },
   'double-column': {
@@ -22,9 +22,9 @@ export const JOURNAL_PRESETS: Readonly<Record<JournalPresetId, JournalPresetSpec
     label: 'Double Column (174 mm)',
     widthMm: 174,
     heightMm: 125,
-    baseFontSizePt: 6.5,
+    baseFontSizePt: 6.0,
     titleFontSizePt: 7.5,
-    axisFontSizePt: 6.2,
+    axisFontSizePt: 5.5,
     branchStrokePt: 0.65,
   },
   'a4-landscape': {
@@ -32,22 +32,71 @@ export const JOURNAL_PRESETS: Readonly<Record<JournalPresetId, JournalPresetSpec
     label: 'A4 Landscape (297 × 210 mm)',
     widthMm: 297,
     heightMm: 210,
-    baseFontSizePt: 7.5,
-    titleFontSizePt: 8.5,
-    axisFontSizePt: 7.0,
-    branchStrokePt: 0.75,
+    baseFontSizePt: 6.5,
+    titleFontSizePt: 7.5,
+    axisFontSizePt: 5.5,
+    branchStrokePt: 0.72,
   },
   custom: {
     id: 'custom',
     label: 'Custom Size',
     widthMm: 174,
     heightMm: 125,
-    baseFontSizePt: 6.5,
+    baseFontSizePt: 6.0,
     titleFontSizePt: 7.5,
-    axisFontSizePt: 6.2,
+    axisFontSizePt: 5.5,
     branchStrokePt: 0.65,
   },
 };
+
+/**
+ * Default v0.5 Palette: Nature Editorial — refined desaturated mineral tones
+ * for cohesive journal-grade figures across tree, tip nodes, tracks, and genome map.
+ */
+export const NATURE_EDITORIAL_PALETTE: readonly string[] = [
+  '#3B6E8C', // Slate-blue
+  '#C85A32', // Terracotta
+  '#4A8B71', // Sage
+  '#D49A3A', // Ochre
+  '#7B5B8A', // Plum
+  '#2F8A99', // Teal
+  '#B85A77', // Rose
+  '#7C8594', // Warm grey
+  '#6E8450', // Moss olive
+  '#4E6FA3', // Dusty cobalt
+  '#A46648', // Clay sienna
+  '#4D7C7E', // Deep slate-teal
+];
+
+export const NATURE_EDITORIAL_TRACK_B: readonly string[] = [
+  '#5A6E9E', // Mineral indigo
+  '#A85E44', // Rust clay
+  '#598A7A', // Eucalyptus
+  '#C29248', // Raw ochre
+  '#8C5C7C', // Muted mauve
+  '#467D8A', // Sea slate
+  '#8E735B', // Taupe umber
+  '#677B63', // Lichen green
+  '#6E698C', // Heather slate
+  '#B86E5C', // Warm coral-earth
+  '#5C8299', // Steel mist
+  '#737D8A', // Cool stone
+];
+
+export const NATURE_EDITORIAL_TRACK_C: readonly string[] = [
+  '#2E7D6F', // Deep verdigris
+  '#B5634A', // Burnt clay
+  '#646A94', // Slate periwinkle
+  '#BA8B3E', // Antique gold
+  '#9C5873', // Berry rose
+  '#4E7D96', // Nordic blue
+  '#768254', // Dry sage
+  '#856A78', // Dusty plum
+  '#A6724E', // Cinnamon earth
+  '#487A82', // Harbor teal
+  '#7E6D5A', // Driftwood
+  '#6D7A87', // Pewter
+];
 
 /**
  * Palette A: Okabe-Ito colorblind-safe categorical palette (deepened ochre for white-paper contrast)
@@ -104,11 +153,209 @@ export const EDITORIAL_SAFE_PALETTE: readonly string[] = [
   '#78909C', // Blue Gray
 ];
 
-export const CATEGORICAL_PALETTE_SETS: readonly (readonly string[])[] = [
-  OKABE_ITO_PALETTE,
-  TOL_MUTED_PALETTE,
-  EDITORIAL_SAFE_PALETTE,
+/**
+ * Monochrome + Accent: crisp vermilion / cobalt lead accent paired with cool graduated slate greys.
+ */
+export const MONOCHROME_ACCENT_A: readonly string[] = [
+  '#C84B31', // Crisp vermilion accent
+  '#475569',
+  '#64748B',
+  '#94A3B8',
+  '#334155',
+  '#7B8797',
+  '#B0BAC7',
+  '#526071',
+  '#8895A7',
+  '#C2CBD6',
+  '#1E293B',
+  '#A0ABB8',
 ];
+
+export const MONOCHROME_ACCENT_B: readonly string[] = [
+  '#2B6299', // Crisp cobalt accent
+  '#526071',
+  '#7B8797',
+  '#A0ABB8',
+  '#334155',
+  '#64748B',
+  '#B0BAC7',
+  '#475569',
+  '#8895A7',
+  '#C2CBD6',
+  '#1E293B',
+  '#94A3B8',
+];
+
+export const MONOCHROME_ACCENT_C: readonly string[] = [
+  '#2D7A78', // Muted teal accent
+  '#334155',
+  '#64748B',
+  '#94A3B8',
+  '#475569',
+  '#8895A7',
+  '#B0BAC7',
+  '#526071',
+  '#7B8797',
+  '#C2CBD6',
+  '#1E293B',
+  '#A0ABB8',
+];
+
+/**
+ * Viridis Soft categorical/ordered palette sets (perceptual progression readable on white paper).
+ */
+export const VIRIDIS_SOFT_CAT_A: readonly string[] = [
+  '#484D8E',
+  '#3B7EA1',
+  '#2E9E95',
+  '#58B97F',
+  '#A6CE63',
+  '#D4C24C',
+  '#5E4FA2',
+  '#366996',
+  '#2B8C8E',
+  '#43AC8A',
+  '#81C571',
+  '#6E7F91',
+];
+
+export const VIRIDIS_SOFT_CAT_B: readonly string[] = [
+  '#2E9E95',
+  '#484D8E',
+  '#A6CE63',
+  '#3B7EA1',
+  '#D4C24C',
+  '#58B97F',
+  '#366996',
+  '#5E4FA2',
+  '#81C571',
+  '#2B8C8E',
+  '#43AC8A',
+  '#6E7F91',
+];
+
+export const VIRIDIS_SOFT_CAT_C: readonly string[] = [
+  '#3B7EA1',
+  '#58B97F',
+  '#5E4FA2',
+  '#D4C24C',
+  '#2B8C8E',
+  '#81C571',
+  '#484D8E',
+  '#43AC8A',
+  '#366996',
+  '#A6CE63',
+  '#2E9E95',
+  '#6E7F91',
+];
+
+export const CATEGORICAL_PALETTE_SETS: readonly (readonly string[])[] = [
+  NATURE_EDITORIAL_PALETTE,
+  NATURE_EDITORIAL_TRACK_B,
+  NATURE_EDITORIAL_TRACK_C,
+];
+
+export interface EditorialPaletteSpec {
+  readonly id: EditorialPaletteId;
+  readonly label: string;
+  readonly categoricalSets: readonly (readonly string[])[];
+  readonly defaultContinuous: ContinuousPaletteName;
+  readonly accent: string;
+  readonly hpdColor: string;
+  readonly ntColors: Readonly<Record<string, string>>;
+  readonly aaNonSyn: string;
+  readonly aaSyn: string;
+  /** Harmonized low-chroma flat fills for GFF3 viral ORFs (zero rainbow outlines) */
+  readonly orfFills: readonly string[];
+  readonly orfStroke: string;
+}
+
+export const EDITORIAL_PALETTES: Readonly<Record<EditorialPaletteId, EditorialPaletteSpec>> = {
+  'nature-editorial': {
+    id: 'nature-editorial',
+    label: 'Nature Editorial',
+    categoricalSets: [NATURE_EDITORIAL_PALETTE, NATURE_EDITORIAL_TRACK_B, NATURE_EDITORIAL_TRACK_C],
+    defaultContinuous: 'Blues',
+    accent: '#3B6E8C',
+    hpdColor: '#6A9EC0',
+    ntColors: {
+      A: '#4A8B71',
+      C: '#3B6E8C',
+      G: '#D49A3A',
+      T: '#C85A32',
+      '-': '#94A3B8',
+      N: '#CBD5E1',
+    },
+    aaNonSyn: '#C85A32',
+    aaSyn: '#3B6E8C',
+    orfFills: ['#DCE7EE', '#DFECE7', '#EFE6D6', '#E6E1EC'],
+    orfStroke: '#94A3B8',
+  },
+  'okabe-ito': {
+    id: 'okabe-ito',
+    label: 'Okabe-Ito',
+    categoricalSets: [OKABE_ITO_PALETTE, TOL_MUTED_PALETTE, EDITORIAL_SAFE_PALETTE],
+    defaultContinuous: 'YlGnBu',
+    accent: '#0072B2',
+    hpdColor: '#56B4E9',
+    ntColors: {
+      A: '#009E73',
+      C: '#0072B2',
+      G: '#E69F00',
+      T: '#D55E00',
+      '-': '#94A3B8',
+      N: '#CBD5E1',
+    },
+    aaNonSyn: '#D55E00',
+    aaSyn: '#56B4E9',
+    orfFills: ['#DBEAF4', '#DCEFE8', '#F4EAD4', '#EFE0E9'],
+    orfStroke: '#94A3B8',
+  },
+  'monochrome-accent': {
+    id: 'monochrome-accent',
+    label: 'Monochrome + Accent',
+    categoricalSets: [MONOCHROME_ACCENT_A, MONOCHROME_ACCENT_B, MONOCHROME_ACCENT_C],
+    defaultContinuous: 'Blues',
+    accent: '#C84B31',
+    hpdColor: '#94A3B8',
+    ntColors: {
+      A: '#475569',
+      C: '#2B6299',
+      G: '#94A3B8',
+      T: '#C84B31',
+      '-': '#CBD5E1',
+      N: '#E2E8F0',
+    },
+    aaNonSyn: '#C84B31',
+    aaSyn: '#64748B',
+    orfFills: ['#E2E8F0', '#EDF2F7', '#D8E0EA', '#F1F5F9'],
+    orfStroke: '#94A3B8',
+  },
+  'viridis-soft': {
+    id: 'viridis-soft',
+    label: 'Viridis Soft',
+    categoricalSets: [VIRIDIS_SOFT_CAT_A, VIRIDIS_SOFT_CAT_B, VIRIDIS_SOFT_CAT_C],
+    defaultContinuous: 'ViridisSoft',
+    accent: '#3B7EA1',
+    hpdColor: '#6BC5A8',
+    ntColors: {
+      A: '#35B779',
+      C: '#31688E',
+      G: '#D4B43A',
+      T: '#484D8E',
+      '-': '#94A3B8',
+      N: '#CBD5E1',
+    },
+    aaNonSyn: '#484D8E',
+    aaSyn: '#2E9E95',
+    orfFills: ['#E2E4EE', '#DCECEB', '#E5EFE2', '#EFECE0'],
+    orfStroke: '#94A3B8',
+  },
+};
+
+export function getEditorialPalette(paletteId?: EditorialPaletteId): EditorialPaletteSpec {
+  return EDITORIAL_PALETTES[paletteId ?? 'nature-editorial'] ?? EDITORIAL_PALETTES['nature-editorial'];
+}
 
 export const NA_CELL_FILL = '#F1F5F9';
 export const NA_CELL_STROKE = '#CBD5E1';
@@ -210,18 +457,20 @@ export function sampleContinuousPalette(palette: ContinuousPaletteName, tRaw: nu
 }
 
 /**
- * Assign up to 12 distinct colors from a selected categorical palette set (or automatic binary alert styling).
+ * Assign up to 12 distinct colors from the active editorial palette set (or automatic binary alert styling).
  */
 export function buildCategoryColorMap(
   values: readonly string[],
   overrides?: Readonly<Record<string, string>>,
   paletteSetIndex = 0,
-  columnName?: string
+  columnName?: string,
+  paletteId: EditorialPaletteId = 'nature-editorial'
 ): Record<string, string> {
   if (columnName && isBinaryFlagColumn(columnName, values)) {
     return buildBinaryFlagColorMap(columnName, values, overrides);
   }
-  const palette = CATEGORICAL_PALETTE_SETS[paletteSetIndex % CATEGORICAL_PALETTE_SETS.length]!;
+  const sets = getEditorialPalette(paletteId).categoricalSets;
+  const palette = sets[paletteSetIndex % sets.length]!;
   const map: Record<string, string> = {};
   for (let i = 0; i < values.length; i++) {
     const v = values[i]!;
@@ -230,35 +479,15 @@ export function buildCategoryColorMap(
   return map;
 }
 
-/** Publication nucleotide colors (clear on crisp white paper) */
-export const NT_COLORS: Readonly<Record<string, string>> = {
-  A: '#009E73', // Okabe-Ito green
-  C: '#0072B2', // Okabe-Ito blue
-  G: '#E69F00', // Okabe-Ito amber
-  T: '#D55E00', // Okabe-Ito vermilion
-  '-': '#94A3B8', // Slate gap
-  N: '#CBD5E1', // Light slate ambiguity
-};
+/** Default publication nucleotide colors (Nature Editorial) */
+export const NT_COLORS: Readonly<Record<string, string>> = EDITORIAL_PALETTES['nature-editorial'].ntColors;
 
-/** Soft pastel fills for GFF3 viral ORFs with crisp dark text legibility */
-export const ORF_FILLS: readonly string[] = [
-  '#DBEAFE',
-  '#FEF3C7',
-  '#D1FAE5',
-  '#FCE7F3',
-  '#E0E7FF',
-  '#FFEDD5',
-  '#CCFBF1',
-  '#F3E8FF',
-];
+/** Harmonized low-chroma flat fills for GFF3 viral ORFs with crisp dark text legibility */
+export const ORF_FILLS: readonly string[] = EDITORIAL_PALETTES['nature-editorial'].orfFills;
 
 export const ORF_STROKES: readonly string[] = [
-  '#2563EB',
-  '#D97706',
-  '#059669',
-  '#DB2777',
-  '#4F46E5',
-  '#EA580C',
-  '#0D9488',
-  '#7C3AED',
+  '#94A3B8',
+  '#94A3B8',
+  '#94A3B8',
+  '#94A3B8',
 ];

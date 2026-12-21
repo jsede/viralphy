@@ -256,6 +256,31 @@ export type TreeLayoutMode = 'rectangular' | 'cladogram' | 'time-scaled' | 'circ
 export type JournalPresetId = 'single-column' | 'double-column' | 'a4-landscape' | 'custom';
 export type ContinuousPaletteName = 'Blues' | 'YlGnBu' | 'ViridisSoft';
 export type SnpTrackMode = 'nt' | 'aa';
+export type EditorialPaletteId = 'nature-editorial' | 'okabe-ito' | 'monochrome-accent' | 'viridis-soft';
+export type TipAlignment = 'aligned' | 'at-tips';
+export type TipFontSizePreset = 'auto' | 'xs' | 's' | 'm' | 'l';
+export type BranchGeometryStyle = 'orthogonal' | 'curved' | 'slanted';
+export type BranchColorMode = 'clade-consensus' | 'fitch-ancestral';
+export type TipNodeShapeKind =
+  | 'circle'
+  | 'diamond'
+  | 'triangle'
+  | 'square'
+  | 'inverted-triangle'
+  | 'pentagon';
+export type SupportLabelDisplay = 'off' | 'thresholded';
+export type SpotlightMode = 'off' | 'metadata' | 'selection';
+export type EditorialPresetId =
+  | 'editorial-minimal'
+  | 'spotlight-focus'
+  | 'surveillance-matrix'
+  | 'custom';
+
+export interface SpotlightFilter {
+  readonly mode: SpotlightMode;
+  readonly column?: string;
+  readonly values?: readonly string[];
+}
 
 export interface VphyTrackConfig {
   readonly column: string;
@@ -282,6 +307,17 @@ export interface VphyViewState {
   readonly widthMm: number;
   readonly heightMm: number;
   readonly autoFitHeight?: boolean;
+  readonly editorialPreset?: EditorialPresetId;
+  readonly palette?: EditorialPaletteId;
+  readonly tipAlignment?: TipAlignment;
+  readonly tipFontSize?: TipFontSizePreset;
+  readonly branchGeometry?: BranchGeometryStyle;
+  readonly branchColorMode?: BranchColorMode;
+  readonly tipNodeColorBy?: string | null;
+  readonly tipNodeShapeBy?: string | null;
+  readonly spotlight?: SpotlightFilter | null;
+  readonly supportLabelDisplay?: SupportLabelDisplay;
+  readonly showCladeWashes?: boolean;
   readonly ladderize: 'none' | 'up' | 'down';
   readonly collapsedNodeIds: readonly number[];
   readonly showTipLabels: boolean;

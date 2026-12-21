@@ -17,6 +17,17 @@ export const App: React.FC = () => {
   const loadDemo = useWorkbenchStore((s) => s.loadDemo);
   const ingestFiles = useWorkbenchStore((s) => s.ingestFiles);
   const clearError = useWorkbenchStore((s) => s.clearError);
+  const clearSelections = useWorkbenchStore((s) => s.clearSelections);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) {
+        clearSelections();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [clearSelections]);
 
   useEffect(() => {
     let cancelled = false;

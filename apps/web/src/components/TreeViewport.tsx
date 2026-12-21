@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ZoomIn, ZoomOut, Maximize, MoveHorizontal } from 'lucide-react';
+import { ZoomIn, ZoomOut, Maximize, MoveHorizontal, X } from 'lucide-react';
 import { resolveNodeSupport, supportTypeDisplayLabel } from '@viralphy/core';
 import type { BBox } from '@viralphy/scene-graph';
 import {
@@ -64,6 +64,7 @@ export const TreeViewport: React.FC = () => {
   const tree = useWorkbenchStore((s) => s.tree);
   const features = useWorkbenchStore((s) => s.features);
   const parsimony = useWorkbenchStore((s) => s.parsimony);
+  const searchMatches = useWorkbenchStore((s) => s.searchMatches);
   const clickMode = useWorkbenchStore((s) => s.clickMode);
   const viewportFitMode = useWorkbenchStore((s) => s.viewportFitMode);
   const viewState = useWorkbenchStore((s) => s.viewState);
@@ -72,10 +73,16 @@ export const TreeViewport: React.FC = () => {
   const cameraResetNonce = useWorkbenchStore((s) => s.cameraResetNonce);
   const setViewportFitMode = useWorkbenchStore((s) => s.setViewportFitMode);
   const selectNode = useWorkbenchStore((s) => s.selectNode);
+  const clearSelections = useWorkbenchStore((s) => s.clearSelections);
   const runRerootAtBranch = useWorkbenchStore((s) => s.runRerootAtBranch);
   const toggleCollapseNode = useWorkbenchStore((s) => s.toggleCollapseNode);
   const setHighlightedTips = useWorkbenchStore((s) => s.setHighlightedTips);
   const zoomGenomeWindow = useWorkbenchStore((s) => s.zoomGenomeWindow);
+
+  const hasActiveSelections =
+    viewState.selectedNodeId !== null ||
+    viewState.highlightedTipIds.length > 0 ||
+    searchMatches.length > 0;
 
   const sceneRef = useRef(scene);
   sceneRef.current = scene;
@@ -104,7 +111,7 @@ export const TreeViewport: React.FC = () => {
       dpr,
       showPageFrame: true,
       useBackingCache: isLarge && interactingRef.current,
-      enableZoomRevealLabels: tipLabelModeRef.current === 'auto',
+      enableZoomRevealLabels: tipLabelModeRef.current === 'auto' && !sc.spotlightActive,
       hoveredNodeIndex: hoveredNodeRef.current,
       brushRectPt: brushRectRef.current,
     });
@@ -223,26 +230,45 @@ export const TreeViewport: React.FC = () => {
     };
   }, [applyFitPage, applyFitWidth, schedulePaint]);
 
-  // Native non-passive wheel listener for smooth cursor-anchored zoom
+  // Design-tool wheel conventions:
+  //   Wheel = vertical scroll (+ 2D trackpad deltaX)
+  //   Shift + Wheel = horizontal scroll
+  //   Cmd/Ctrl + Wheel (or trackpad pinch) = cursor-anchored zoom
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       markInteracting();
-      const rect = canvas.getBoundingClientRect();
-      const mx = e.clientX - rect.left;
-      const my = e.clientY - rect.top;
       const cam = cameraRef.current;
-      const factor = e.deltaY < 0 ? 1.14 : 1 / 1.14;
-      const nextScale = Math.max(0.25, Math.min(28, cam.scale * factor));
-      const ratio = nextScale / cam.scale;
-      cameraRef.current = {
-        scale: nextScale,
-        offsetX: mx - (mx - cam.offsetX) * ratio,
-        offsetY: my - (my - cam.offsetY) * ratio,
-      };
-      updateZoomBadge(nextScale);
+
+      if (e.ctrlKey || e.metaKey) {
+        const rect = canvas.getBoundingClientRect();
+        const mx = e.clientX - rect.left;
+        const my = e.clientY - rect.top;
+        const clamped = Math.max(-120, Math.min(120, e.deltaY));
+        const factor = clamped === 0 ? 1 : Math.pow(1.0018, -clamped);
+        const nextScale = Math.max(0.25, Math.min(28, cam.scale * factor));
+        const ratio = nextScale / cam.scale;
+        cameraRef.current = {
+          scale: nextScale,
+          offsetX: mx - (mx - cam.offsetX) * ratio,
+          offsetY: my - (my - cam.offsetY) * ratio,
+        };
+        updateZoomBadge(nextScale);
+      } else if (e.shiftKey) {
+        const dx = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+        cameraRef.current = {
+          ...cam,
+          offsetX: cam.offsetX - dx,
+        };
+      } else {
+        cameraRef.current = {
+          ...cam,
+          offsetX: cam.offsetX - e.deltaX,
+          offsetY: cam.offsetY - e.deltaY,
+        };
+      }
       schedulePaint();
     };
     canvas.addEventListener('wheel', onWheel, { passive: false });
@@ -419,7 +445,7 @@ export const TreeViewport: React.FC = () => {
       brushRectRef.current = null;
       schedulePaint();
     } else if (ds.mode === 'pan' && !ds.moved) {
-      // Crisp click interaction (including direct GFF3 ORF click-to-zoom!)
+      // Crisp click interaction (including direct GFF3 ORF click-to-zoom & background clear!)
       const { xPt, yPt } = screenToScenePt(x, y, cameraRef.current);
       const tol = Math.max(2, 5 / cameraRef.current.scale);
       const hit = spatialRef.current.hitTestPoint(xPt, yPt, tol);
@@ -437,7 +463,7 @@ export const TreeViewport: React.FC = () => {
             selectNode(nid, true);
           }
         } else {
-          selectNode(null, false);
+          clearSelections();
         }
       }
     }
@@ -478,6 +504,19 @@ export const TreeViewport: React.FC = () => {
         }}
         onDoubleClick={handleDoubleClick}
       />
+
+      {hasActiveSelections && (
+        <button
+          type="button"
+          className="floating-clear-pill"
+          data-testid="btn-clear-selection"
+          onClick={clearSelections}
+          title="Clear active branch inspection, search highlights, and TempEst brush (Esc)"
+        >
+          <span>Clear selection</span>
+          <X size={12} />
+        </button>
+      )}
 
       {toast && (
         <div className="toast-banner" role="status" data-testid="toast-banner">
@@ -540,12 +579,12 @@ export const TreeViewport: React.FC = () => {
             {scene.resolvedTipLabelMode === 'clade-brackets' && scene.bracketSummary
               ? scene.bracketSummary.captionText
               : scene.resolvedTipLabelMode === 'focal'
-                ? `${scene.stats.visibleTipLabels} focal callouts`
+                ? `${scene.stats.visibleTipLabels}/${scene.stats.totalFocalCandidates} focal callouts`
                 : scene.resolvedTipLabelMode === 'off'
                   ? 'labels off'
                   : `${scene.stats.visibleTipLabels}/${scene.stats.renderedTips} labels`}
           </span>
-          <span>Shift+Drag to brush</span>
+          <span>Scroll pan · Ctrl+Wheel zoom · Shift+Drag brush</span>
         </div>
       )}
     </div>

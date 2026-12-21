@@ -176,6 +176,31 @@ function assertGeometryInvariants(
     }
   }
 
+  // 5. Dedicated right-hand bracket lane never overlaps tree, metadata tracks, SNP track, or legend
+  let bracketOverlaps = 0;
+  if (snap.regions.brackets && snap.bracketBoxes.length > 0) {
+    const brkRegion = snap.regions.brackets;
+    if (boxesOverlapStrict(brkRegion, snap.regions.tree)) bracketOverlaps++;
+    if (snap.regions.metadataTracks && boxesOverlapStrict(brkRegion, snap.regions.metadataTracks)) {
+      bracketOverlaps++;
+    }
+    if (snap.regions.snpHighlighter && boxesOverlapStrict(brkRegion, snap.regions.snpHighlighter)) {
+      bracketOverlaps++;
+    }
+    if (snap.regions.legend && boxesOverlapStrict(brkRegion, snap.regions.legend)) {
+      bracketOverlaps++;
+    }
+    for (const brk of snap.bracketBoxes) {
+      if (boxesOverlapStrict(brk.bbox, snap.regions.tree)) bracketOverlaps++;
+      if (snap.regions.metadataTracks && boxesOverlapStrict(brk.bbox, snap.regions.metadataTracks)) {
+        bracketOverlaps++;
+      }
+      if (snap.regions.snpHighlighter && boxesOverlapStrict(brk.bbox, snap.regions.snpHighlighter)) {
+        bracketOverlaps++;
+      }
+    }
+  }
+
   expect(tipLabelOverlaps, `${label}: overlapping visible tip labels`).toBe(0);
   expect(trackHeaderOverlaps, `${label}: overlapping track headers`).toBe(0);
   expect(clippedTrackHeaders, `${label}: clipped rotated track headers outside [0, widthPt] × [0, heightPt] or margins`).toBe(0);
@@ -183,6 +208,7 @@ function assertGeometryInvariants(
   expect(clippedHpds, `${label}: clipped HPD bars outside margins`).toBe(0);
   expect(maxTrackYErrorPt, `${label}: track row y-alignment error > 0.01 pt`).toBeLessThanOrEqual(0.01);
   expect(legendOverlaps, `${label}: legend overlaps tree/tracks`).toBe(0);
+  expect(bracketOverlaps, `${label}: clade bracket lane overlaps tree/tracks/legend`).toBe(0);
 
   return {
     tipLabelOverlaps,
@@ -427,10 +453,11 @@ test.describe('viralphy Milestone 4 & v0.4 Autonomous E2E, Zero-Egress, Perf & V
       expect(demo1Years[i]!).toBeGreaterThan(demo1Years[i - 1]!);
     }
 
-    // Verify TempEst time-scaled tree notice badge appears cleanly
+    // Verify TempEst time-scaled tree notice badge and explicit yr/yr unit appear cleanly
     const timeNotice = page.locator('[data-testid="tempest-timescaled-notice"]');
     await expect(timeNotice).toBeVisible();
     await expect(timeNotice).toContainText('Time-scaled tree detected');
+    await expect(page.locator('[data-testid="tempest-rate"]')).toContainText('yr/yr');
 
     // Click 1-click Best-Fit Root (Max R²) on TempEst panel & verify top-right toast does NOT overlap bottom status bar
     await page.click('[data-testid="btn-best-fit-r2"]');
@@ -555,7 +582,7 @@ test.describe('viralphy Milestone 4 & v0.4 Autonomous E2E, Zero-Egress, Perf & V
     // Performance Gate: Web Worker parse time < 1.5 s (1500 ms)
     expect(parseStats5000.metrics.lastWorkerParseMs).toBeLessThan(1500);
 
-    // Performance Gate: Pan/zoom frame budget (< 16.7 ms median) on 5,000-tip tree
+    // Performance Gate: Pan/scroll/Ctrl+Wheel zoom frame budget (< 16.7 ms median) on 5,000-tip tree
     const canvasBox = await page.locator('[data-testid="tree-canvas"]').boundingBox();
     expect(canvasBox).toBeTruthy();
 
@@ -564,12 +591,13 @@ test.describe('viralphy Milestone 4 & v0.4 Autonomous E2E, Zero-Egress, Perf & V
         const canvas = document.getElementById('tree-canvas')!;
         const frameDeltas: number[] = [];
 
-        // Warm up interactive cache on first wheel tick
+        // Warm up interactive cache on first Ctrl+Wheel zoom tick
         canvas.dispatchEvent(
           new WheelEvent('wheel', {
             clientX: cx,
             clientY: cy,
             deltaY: -100,
+            ctrlKey: true,
             bubbles: true,
             cancelable: true,
           })
@@ -577,14 +605,16 @@ test.describe('viralphy Milestone 4 & v0.4 Autonomous E2E, Zero-Egress, Perf & V
         await new Promise<void>((res) => requestAnimationFrame(() => res()));
         await new Promise<void>((res) => requestAnimationFrame(() => res()));
 
-        // Measure 12 wheel zoom frames
+        // Measure 12 Ctrl+Wheel zoom & Wheel/Shift+Wheel scroll frames
         for (let i = 0; i < 12; i++) {
           const t0 = performance.now();
           canvas.dispatchEvent(
             new WheelEvent('wheel', {
               clientX: cx,
               clientY: cy,
-              deltaY: i < 6 ? -120 : 120,
+              deltaY: i < 6 ? -100 : 100,
+              ctrlKey: i < 8,
+              shiftKey: i >= 10,
               bubbles: true,
               cancelable: true,
             })
@@ -762,11 +792,67 @@ test.describe('viralphy Milestone 4 & v0.4 Autonomous E2E, Zero-Egress, Perf & V
     expect(mlSnapDefault.visibleLegendTexts).toContain('Support:');
     expect(mlSnapDefault.visibleLegendTexts).not.toContain('Posterior:');
 
-    // 6c. All 11 GFF3 ORFs reachable + Zoom ×2 / Zoom ÷2 / Pan ◀ ▶ / Full Genome
+    // 6c. All 11 GFF3 ORFs reachable + universal Full / ◀ / ▶ / − / + genome zoom buttons
     const expectedOrfs = ['C', 'prM', 'E', 'NS1', 'NS2A', 'NS2B', 'NS3', 'NS4A', '2K', 'NS4B', 'NS5'];
     for (const orf of expectedOrfs) {
       await expect(page.locator(`[data-testid="orf-btn-${orf}"]`)).toBeVisible();
     }
+    await expect(page.locator('[data-testid="genome-full"]')).toHaveText('Full');
+    await expect(page.locator('[data-testid="genome-zoom-out"]')).toHaveText('−');
+    await expect(page.locator('[data-testid="genome-zoom-in"]')).toHaveText('+');
+
+    // Verify DEMO DATASETS accordion auto-collapsed after user upload while import diagnostics stay pinned
+    const demoToggle = page.locator('[data-testid="demo-accordion-toggle"]');
+    await expect(demoToggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(demoToggle).toContainText('DEMO DATASETS (3) ▸');
+    await expect(page.locator('[data-testid="demo-accordion-body"]')).toHaveCount(0);
+    const importDiag = page.locator('[data-testid="import-diagnostics-bar"]');
+    await expect(importDiag).toBeVisible();
+    await expect(importDiag).toContainText('205/205 matched');
+    await expect(importDiag).toContainText('zero-len');
+
+    // Verify invalid regex syntax error vs valid zero-hit query + floating Clear selection pill + Esc reset
+    await page.fill('[data-testid="search-tips-input"]', 'SYN_G6_');
+    await waitForIdle(page);
+    const validMatchCount = await page.evaluate(() =>
+      (window as unknown as { __VIRALPHY_QA__: { getStateSummary: () => { searchMatchCount: number } } })
+        .__VIRALPHY_QA__.getStateSummary().searchMatchCount
+    );
+    expect(validMatchCount).toBeGreaterThan(5);
+    await expect(page.locator('[data-testid="btn-clear-selection"]')).toBeVisible();
+
+    await page.fill('[data-testid="search-tips-input"]', '[');
+    await waitForIdle(page);
+    await expect(page.locator('[data-testid="search-regex-error"]')).toBeVisible();
+    await expect(page.locator('[data-testid="search-status-badge"]')).toHaveText('Invalid regex');
+    const retainedMatchCount = await page.evaluate(() =>
+      (window as unknown as { __VIRALPHY_QA__: { getStateSummary: () => { searchMatchCount: number } } })
+        .__VIRALPHY_QA__.getStateSummary().searchMatchCount
+    );
+    expect(retainedMatchCount).toBe(validMatchCount);
+
+    await page.fill('[data-testid="search-tips-input"]', 'ZZZ_NONEXISTENT_TAXON');
+    await waitForIdle(page);
+    await expect(page.locator('[data-testid="search-regex-error"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="search-status-badge"]')).toHaveText('0 hits');
+
+    await page.fill('[data-testid="search-tips-input"]', 'SYN_G6_');
+    await waitForIdle(page);
+    await page.click('[data-testid="btn-clear-selection"]');
+    await waitForIdle(page);
+    await expect(page.locator('[data-testid="btn-clear-selection"]')).toHaveCount(0);
+
+    // Verify Esc clears active node selection too
+    await page.evaluate(() => {
+      (window as unknown as { __VIRALPHY_QA__: { selectNode: (nid: number | null, open?: boolean) => void } })
+        .__VIRALPHY_QA__.selectNode(1, false);
+    });
+    await waitForIdle(page);
+    await expect(page.locator('[data-testid="btn-clear-selection"]')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await waitForIdle(page);
+    await expect(page.locator('[data-testid="btn-clear-selection"]')).toHaveCount(0);
+
     await page.click('[data-testid="orf-btn-NS5"]');
     await waitForIdle(page);
     const winAfterOrf = await page.evaluate(() =>
@@ -840,13 +926,14 @@ test.describe('viralphy Milestone 4 & v0.4 Autonomous E2E, Zero-Egress, Perf & V
     expect(foundBadges.sawAutapWithoutSynap).toBe(true);
     expect(foundBadges.sawSynapInternal).toBe(true);
 
-    // 6e. Open TempEst, select outliers -> orange highlights active in workspace,
+    // 6e. Open TempEst, verify explicit subs/site/yr unit on ML tree, select outliers -> orange highlights active in workspace,
     //     Clean Figure export (default) omits orange selections while Current View adds Selected / Outliers legend key!
     await page.selectOption('[data-testid="journal-preset-select"]', 'double-column');
     await waitForSceneSpec(page, { preset: 'double-column' });
     await page.click('[data-testid="btn-toggle-tempest"]');
     await waitForIdle(page);
     await expect(page.locator('[data-testid="tempest-timescaled-notice"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="tempest-rate"]')).toContainText('subs/site/yr');
     await page.click('[data-testid="btn-select-outliers"]');
     await waitForIdle(page);
 
@@ -905,14 +992,13 @@ test.describe('viralphy Milestone 4 & v0.4 Autonomous E2E, Zero-Egress, Perf & V
     await page.uncheck('[data-testid="toggle-export-current-view"]');
     await page.click('[data-testid="btn-export-more"]');
     await page.click('[data-testid="btn-toggle-tempest"]'); // close TempEst panel
+    await page.click('[data-testid="btn-clear-selection"]');
     await waitForIdle(page);
 
     // 6f. Collapse the 203-tip major clade (labeled "1" in Newick) -> verify non-numeric naming,
     //     unified [yTop, yBottom] row alignment across tree/tracks/SNP, UI screenshot, and PDF + SVG export!
     const majorCladeId = await page.evaluate(() => {
-      // Find the direct non-tip child of root (in preorder right after root + 2 outgroup tips, or first internal node with > 150 tips)
       const sc = (window as unknown as { __DEBUG_SCENE__: DebugSceneSnapshot }).__DEBUG_SCENE__;
-      // Root is 0; node 1 or 3 is the 203-tip sister clade. Pick whichever internal branch is NOT in tipRows and collapses to 3 rows!
       const tipSet = new Set(sc.tipRows.map((r) => r.nodeIndex));
       const qa = (window as unknown as {
         __VIRALPHY_QA__: { toggleCollapseNode: (id: number) => void };
@@ -980,6 +1066,8 @@ test.describe('viralphy Milestone 4 & v0.4 Autonomous E2E, Zero-Egress, Perf & V
     const nodeIdSnap = await getDebugScene(page);
     expect(nodeIdSnap.visibleLegendTexts).not.toContain('SH-aLRT:');
     expect(nodeIdSnap.visibleLegendTexts).not.toContain('Support:');
+    await page.selectOption('[data-testid="support-type-select"]', 'support');
+    await waitForIdle(page);
 
     await page.selectOption('[data-testid="bracket-rule-select"]', 'contiguous-runs');
     await waitForIdle(page);
@@ -989,6 +1077,122 @@ test.describe('viralphy Milestone 4 & v0.4 Autonomous E2E, Zero-Egress, Perf & V
     await waitForIdle(page);
     const monoSummary = (await page.locator('[data-testid="bracket-summary"]').textContent()) ?? '';
     expect(monoSummary).toContain('monophyletic clade');
+
+    // 6i. Reversible Legend Expansion toggle (Show all categories <-> Compact legend)
+    await page.check('[data-testid="track-toggle-division"]');
+    await waitForIdle(page);
+    await expect(page.locator('[data-testid="sidebar-legend-overflow"]')).toBeVisible();
+    const legToggle = page.locator('[data-testid="btn-toggle-legend-expand"]');
+    await expect(legToggle).toHaveText('Show all categories');
+    await legToggle.click();
+    await waitForIdle(page);
+    await expect(legToggle).toHaveText('Compact legend');
+    const expandedOvCount = await page.evaluate(() =>
+      (window as unknown as { __VIRALPHY_QA__: { getStateSummary: () => { legendOverflowCount: number } } })
+        .__VIRALPHY_QA__.getStateSummary().legendOverflowCount
+    );
+    expect(expandedOvCount).toBe(0);
+    await legToggle.click();
+    await waitForIdle(page);
+    await expect(legToggle).toHaveText('Show all categories');
+    await page.uncheck('[data-testid="track-toggle-division"]');
+    await waitForIdle(page);
+
+    // 6j. v0.5 Editorial Minimal Preset (Curved branches + At Tips + Tip Colour/Shape + zero side heatmaps)
+    //     + Top-bar Save .vphy download & full round-trip restore!
+    await page.click('[data-testid="preset-editorial-minimal"]');
+    await waitForIdle(page);
+    const edMinSnap = await getDebugScene(page);
+    expect(edMinSnap.branchGeometry).toBe('curved');
+    expect(edMinSnap.tipAlignment).toBe('at-tips');
+    expect(edMinSnap.palette).toBe('nature-editorial');
+    expect(edMinSnap.tipMarkerBoxes).toHaveLength(205);
+    expect(edMinSnap.regions.metadataTracks).toBeNull();
+    expect(edMinSnap.visibleLegendTexts).toContain('clade:');
+    expect(edMinSnap.visibleLegendTexts).toContain('state (shape):');
+    await page.screenshot({ path: resolve(OUT_DIR, 'ui_ml_205_editorial_minimal.png') });
+    exportRecords.push(
+      await captureAndExportPdf(page, 'ml_outbreak_205_editorial_minimal_174mm', {
+        exportSvg: true,
+        requiredTrackHeaders: [],
+      })
+    );
+
+    // Trigger top-bar Save .vphy button right beside Export PDF, switch away, then re-load .vphy!
+    const saveVphyBtn = page.locator('[data-testid="btn-save-vphy"]');
+    await expect(saveVphyBtn).toBeVisible();
+    const [vphyDownload] = await Promise.all([
+      page.waitForEvent('download', { timeout: 20_000 }),
+      saveVphyBtn.click(),
+    ]);
+    const vphyPath = resolve(OUT_DIR, 'ml_editorial_minimal_roundtrip.vphy');
+    await vphyDownload.saveAs(vphyPath);
+    expect(existsSync(vphyPath)).toBe(true);
+
+    // Switch to Spotlight Focus preset (highlights focal clade G6 while dimming background)
+    await page.click('[data-testid="preset-spotlight-focus"]');
+    await waitForIdle(page);
+    const spotSnap = await getDebugScene(page);
+    expect(spotSnap.spotlightActive).toBe(true);
+    expect(spotSnap.spotlightCount).toBeGreaterThan(10);
+    expect(spotSnap.visibleTipLabelTexts.length).toBeGreaterThan(0);
+    expect(spotSnap.visibleLegendTexts).toContain('Spotlight:');
+    await page.screenshot({ path: resolve(OUT_DIR, 'ui_ml_205_spotlight_focus.png') });
+    exportRecords.push(
+      await captureAndExportPdf(page, 'ml_outbreak_205_spotlight_focus_174mm', {
+        exportSvg: true,
+        requiredTrackHeaders: ['clade', 'state'],
+      })
+    );
+
+    // Re-upload the saved .vphy and confirm Editorial Minimal v0.5 settings restore verbatim!
+    await page.setInputFiles('[data-testid="file-input"]', vphyPath);
+    await page.waitForFunction(
+      () => {
+        const qa = (
+          window as unknown as {
+            __VIRALPHY_QA__?: { getStateSummary: () => { editorialPreset: string; tipCount: number } };
+          }
+        ).__VIRALPHY_QA__;
+        return (
+          document.querySelector('.busy-bar') === null &&
+          qa?.getStateSummary().tipCount === 205 &&
+          qa?.getStateSummary().editorialPreset === 'editorial-minimal'
+        );
+      },
+      { timeout: 30_000 }
+    );
+    await waitForIdle(page);
+    const restoredSummary = await page.evaluate(() =>
+      (
+        window as unknown as {
+          __VIRALPHY_QA__: {
+            getStateSummary: () => {
+              editorialPreset: string;
+              palette: string;
+              branchGeometry: string;
+              tipAlignment: string;
+              branchColorMode: string;
+              spotlightActive: boolean;
+            };
+          };
+        }
+      ).__VIRALPHY_QA__.getStateSummary()
+    );
+    expect(restoredSummary.editorialPreset).toBe('editorial-minimal');
+    expect(restoredSummary.palette).toBe('nature-editorial');
+    expect(restoredSummary.branchGeometry).toBe('curved');
+    expect(restoredSummary.tipAlignment).toBe('at-tips');
+    expect(restoredSummary.branchColorMode).toBe('fitch-ancestral');
+    expect(restoredSummary.spotlightActive).toBe(false);
+
+    // Restore Surveillance Matrix preset and verify clean switch back
+    await page.click('[data-testid="preset-surveillance-matrix"]');
+    await waitForIdle(page);
+    const matrixSnap = await getDebugScene(page);
+    expect(matrixSnap.branchGeometry).toBe('orthogonal');
+    expect(matrixSnap.tipAlignment).toBe('aligned');
+    expect(matrixSnap.regions.snpHighlighter).not.toBeNull();
 
     // -----------------------------------------------------------------------
     // Final strict Zero-Egress & Zero-Error Assertions

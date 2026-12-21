@@ -630,6 +630,328 @@ def generate_recomb_viral_30kb() -> None:
     (sub / "metadata.tsv").write_text("\n".join(meta_lines) + "\n", encoding="utf-8")
 
 
+def generate_ml_outbreak_205_11orf() -> None:
+    """
+    Synthetic 205-tip substitution-rate ML regression fixture under qa/fixtures/ml_outbreak_205_11orf/.
+    Mirrors a real-world flavivirus stress profile without using any real surveillance sequences:
+      - 205-tip Newick ML tree (2 outgroup tips + 203-tip major sister clade labeled numeric '1')
+      - Numeric internal node supports on 0..1 scale including exact 0, 0.732, 0.924, 1 + unlabeled nodes
+      - Explicit zero-length (0.0) branches & realistic 0.0001-0.006 subs/site ML branch lengths
+      - 2021-2025 sampling dates (~8.5e-4 subs/site/yr clock signal + 3 clock outliers + missing dates)
+      - 11-kb aligned FASTA with zero internal stop codons, synapomorphies, autapomorphies & homoplasies
+      - 11-gene GFF3 (C, prM, E, NS1, NS2A, NS2B, NS3, NS4A, 2K, NS4B, NS5)
+      - Metadata TSV with 6 clades, 5 states, 4 hosts, 22-category division column, dates, and ct_value
+    """
+    rng = random.Random(202604205)
+    sub = Path(__file__).resolve().parent / "ml_outbreak_205_11orf"
+    sub.mkdir(parents=True, exist_ok=True)
+
+    genome_len = 11000
+    orfs: List[Tuple[str, str, int, int, str]] = [
+        ("CDS_C", "C", 97, 438, "Capsid protein"),
+        ("CDS_prM", "prM", 439, 939, "Pre-membrane protein"),
+        ("CDS_E", "E", 940, 2442, "Envelope glycoprotein"),
+        ("CDS_NS1", "NS1", 2443, 3498, "Non-structural protein 1"),
+        ("CDS_NS2A", "NS2A", 3499, 4179, "Non-structural protein 2A"),
+        ("CDS_NS2B", "NS2B", 4180, 4572, "Non-structural protein 2B"),
+        ("CDS_NS3", "NS3", 4573, 6429, "Serine protease / helicase NS3"),
+        ("CDS_NS4A", "NS4A", 6430, 6810, "Non-structural protein 4A"),
+        ("CDS_2K", "2K", 6811, 6879, "Peptide 2K"),
+        ("CDS_NS4B", "NS4B", 6880, 7644, "Non-structural protein 4B"),
+        ("CDS_NS5", "NS5", 7645, 10359, "RNA-dependent RNA polymerase NS5"),
+    ]
+    cds_ranges: List[Tuple[int, int]] = [(s - 1, e - 1) for _, _, s, e, _ in orfs]
+
+    def find_cds(pos0: int) -> Optional[Tuple[int, int]]:
+        for s0, e0 in cds_ranges:
+            if s0 <= pos0 <= e0:
+                return (s0, e0)
+        return None
+
+    def pick_safe_alt(seq: List[str], pos0: int) -> str:
+        orig = seq[pos0]
+        alts = [b for b in ("A", "C", "G", "T") if b != orig]
+        rng.shuffle(alts)
+        cds = find_cds(pos0)
+        if cds is None:
+            return alts[0]
+        s0, e0 = cds
+        c_start = s0 + ((pos0 - s0) // 3) * 3
+        if c_start + 2 > e0:
+            return alts[0]
+        offset = pos0 - c_start
+        codon = [seq[c_start], seq[c_start + 1], seq[c_start + 2]]
+        for cand in alts:
+            codon[offset] = cand
+            if CODON_TABLE.get("".join(codon), "*") != "*":
+                return cand
+        return orig
+
+    # Construct stop-free synthetic root sequence (11,000 bp)
+    root_seq: List[str] = [rng.choice("ACGT") for _ in range(genome_len)]
+    for s0, e0 in cds_ranges:
+        for c_start in range(s0, e0 - 1, 3):
+            cod = rng.choice(SENSE_CODONS)
+            root_seq[c_start] = cod[0]
+            root_seq[c_start + 1] = cod[1]
+            root_seq[c_start + 2] = cod[2]
+
+    # 2 outgroup tips + 203-tip ingroup across 6 monophyletic genotypes (G1..G6)
+    clade_sizes = [
+        ("Outgroup", 2),
+        ("G1", 34),
+        ("G2", 38),
+        ("G3", 31),
+        ("G4", 36),
+        ("G5", 33),
+        ("G6", 31),
+    ]
+    assert sum(sz for _, sz in clade_sizes) == 205
+
+    states = ["NSW", "VIC", "QLD", "WA", "SA"]
+    hosts = ["Human", "Mosquito", "Avian", "Swine"]
+    divisions = [f"Div_{i:02d}" for i in range(1, 23)]  # 22 high-cardinality categories
+
+    # Build explicit tree structure so branch lengths, supports, dates & sequence evolution stay 100% consistent
+    class SynNode:
+        def __init__(self, name: str = "", support: str = "", bl: float = 0.0, clade: str = "") -> None:
+            self.name = name
+            self.support = support
+            self.bl = bl
+            self.clade = clade
+            self.children: List[SynNode] = []
+            self.date: Optional[float] = None
+            self.date_str: str = "NA"
+            self.state: str = "NSW"
+            self.host: str = "Mosquito"
+            self.division: str = "Div_01"
+            self.ct_val: str = "NA"
+            self.is_outlier: bool = False
+            self.seq: List[str] = []
+
+    required_supports = ["0", "0.732", "0.924", "1", "", "0.518", "0.845", "0.976", "0.992", "1"]
+    sup_cursor = [0]
+
+    def next_support(is_major: bool = False) -> str:
+        if is_major:
+            return "1"
+        idx = sup_cursor[0]
+        sup_cursor[0] += 1
+        if idx < len(required_supports):
+            return required_supports[idx]
+        r = rng.random()
+        if r < 0.08:
+            return "0"
+        if r < 0.14:
+            return ""
+        if r < 0.30:
+            return f"{rng.uniform(0.45, 0.78):.3f}"
+        if r < 0.62:
+            return f"{rng.uniform(0.78, 0.949):.3f}"
+        if r < 0.84:
+            return f"{rng.uniform(0.95, 0.999):.3f}"
+        return "1"
+
+    all_tips: List[SynNode] = []
+    tip_counter = [0]
+    clock_rate = 0.00085  # realistic ~8.5e-4 subs/site/year
+
+    def make_tip(clade: str, base_year: float, state_bias: int, div_base: int) -> SynNode:
+        tip_counter[0] += 1
+        idx = tip_counter[0]
+        if clade == "Outgroup":
+            t_date = 2021.05 + (idx - 1) * 0.12
+            name = f"SYN_OUT_{idx:03d}"
+            st = states[0]
+            host = "Mosquito"
+            div = divisions[0]
+        else:
+            t_date = min(2025.82, max(2021.25, base_year + rng.uniform(-0.18, 0.45)))
+            st = states[state_bias] if rng.random() < 0.68 else states[(state_bias + rng.randint(1, 4)) % 5]
+            host = hosts[0] if rng.random() < 0.42 else hosts[rng.randint(1, 3)]
+            div = divisions[(div_base + (idx % 4) + (1 if rng.random() < 0.25 else 0)) % len(divisions)]
+            name = f"SYN_{clade}_{idx:03d}"
+        nd = SynNode(name=name, clade=clade)
+        if clade != "Outgroup" and idx in (25, 97, 168):
+            nd.is_outlier = True
+        if clade != "Outgroup" and rng.random() < 0.05 and not nd.is_outlier:
+            nd.date = None
+            nd.date_str = "NA"
+        else:
+            nd.date = t_date
+            nd.date_str = decimal_to_iso(t_date)
+        nd.state = st
+        nd.host = host
+        nd.division = div
+        nd.ct_val = "NA" if rng.random() < 0.07 else f"{rng.uniform(16.2, 35.4):.1f}"
+        all_tips.append(nd)
+        return nd
+
+    def build_balanced_clade(
+        tips_list: List[SynNode],
+        clade: str,
+        parent_date: float,
+        zero_budget: List[int],
+    ) -> SynNode:
+        if len(tips_list) == 1:
+            t = tips_list[0]
+            eff_date = t.date if t.date is not None else parent_date + 0.35
+            dt_yr = max(0.02, eff_date - parent_date)
+            if zero_budget[0] > 0 and not t.is_outlier and rng.random() < 0.14:
+                t.bl = 0.0
+                zero_budget[0] -= 1
+            else:
+                bl = dt_yr * clock_rate * rng.uniform(0.82, 1.18)
+                if t.is_outlier:
+                    bl += 0.0042  # clear TempEst clock outlier
+                t.bl = max(0.00009, bl)
+            return t
+        split = max(1, min(len(tips_list) - 1, len(tips_list) // 2 + rng.randint(-1, 1)))
+        left_tips = tips_list[:split]
+        right_tips = tips_list[split:]
+        left_min = min((x.date for x in left_tips if x.date is not None), default=parent_date + 0.5)
+        right_min = min((x.date for x in right_tips if x.date is not None), default=parent_date + 0.5)
+        node_date = max(parent_date + 0.05, min(left_min, right_min) - rng.uniform(0.08, 0.28))
+        internal = SynNode(support=next_support(), clade=clade)
+        internal.date = node_date
+        if zero_budget[0] > 0 and len(tips_list) <= 5 and rng.random() < 0.18:
+            internal.bl = 0.0
+            zero_budget[0] -= 1
+        else:
+            internal.bl = max(0.00008, (node_date - parent_date) * clock_rate * rng.uniform(0.85, 1.15))
+        internal.children = [
+            build_balanced_clade(left_tips, clade, node_date, zero_budget),
+            build_balanced_clade(right_tips, clade, node_date, zero_budget),
+        ]
+        return internal
+
+    zero_budget = [14]
+    outgroup_tips = [make_tip("Outgroup", 2021.05, 0, 0) for _ in range(2)]
+    outgroup_node = SynNode(support="0.998", bl=0.00045, clade="Outgroup")
+    outgroup_node.date = 2020.6
+    outgroup_tips[0].bl = 0.00038
+    outgroup_tips[1].bl = 0.00049
+    outgroup_node.children = outgroup_tips
+
+    # Major 203-tip ingroup node intentionally has numeric label "1" (tests non-numeric collapsed clade naming!)
+    ingroup_root = SynNode(support="1", bl=0.00092, clade="Ingroup")
+    ingroup_root.date = 2021.0
+
+    clade_nodes: List[SynNode] = []
+    clade_start_years = [2021.6, 2022.1, 2022.8, 2023.4, 2024.1, 2024.8]
+    for ci, (cname, sz) in enumerate(clade_sizes[1:]):
+        by = clade_start_years[ci]
+        ctips = [make_tip(cname, by + (k / max(1, sz - 1)) * 0.95, ci % 5, (ci * 4) % 22) for k in range(sz)]
+        c_root = build_balanced_clade(ctips, cname, by - 0.35, zero_budget)
+        c_root.support = next_support(is_major=(ci % 2 == 0))
+        c_root.bl = max(0.00045, (by - 0.35 - 2021.0) * clock_rate * 0.45 + 0.00045)
+        clade_nodes.append(c_root)
+
+    # Nest the 6 clades cleanly inside ingroup_root: ((G1, G2), ((G3, G4), (G5, G6)))
+    n12 = SynNode(support="0.924", bl=0.00036)
+    n12.children = [clade_nodes[0], clade_nodes[1]]
+    n34 = SynNode(support="0.732", bl=0.00042)
+    n34.children = [clade_nodes[2], clade_nodes[3]]
+    n56 = SynNode(support="1", bl=0.00055)
+    n56.children = [clade_nodes[4], clade_nodes[5]]
+    n3456 = SynNode(support="0.964", bl=0.00048)
+    n3456.children = [n34, n56]
+    ingroup_root.children = [n12, n3456]
+
+    root = SynNode()
+    root.children = [outgroup_node, ingroup_root]
+
+    # Evolve stop-free nucleotide substitutions down the tree so internal branches carry synapomorphies,
+    # terminal branches carry autapomorphies, and 4 recurrent sites create genuine homoplasies
+    used_sites: set[int] = set()
+    homoplasy_sites = [1203, 2890, 5112, 8421]
+    for hs in homoplasy_sites:
+        used_sites.add(hs)
+
+    def pick_fresh_sites(count: int) -> List[int]:
+        out_s: List[int] = []
+        tries = 0
+        while len(out_s) < count and tries < count * 20:
+            tries += 1
+            pos0 = rng.randint(120, 10200)
+            if pos0 not in used_sites:
+                used_sites.add(pos0)
+                out_s.append(pos0)
+        return out_s
+
+    def evolve_node(nd: SynNode, parent_seq: List[str], depth: int) -> None:
+        seq = list(parent_seq)
+        if depth > 0 and nd.bl > 0:
+            # Map branch length to clean discrete substitution count (1..8)
+            n_mut = max(1, min(8, int(round(nd.bl * 3200))))
+            if not nd.children:
+                # Guarantee terminal tips with bl > 0 have at least 1 autapomorphy
+                n_mut = max(1, min(3, n_mut))
+            for pos0 in pick_fresh_sites(n_mut):
+                seq[pos0] = pick_safe_alt(seq, pos0)
+        # Inject clean homoplasy on 2 clade roots (G2 and G5) at the same site
+        if nd is clade_nodes[1]:
+            seq[homoplasy_sites[0]] = pick_safe_alt(root_seq, homoplasy_sites[0])
+            seq[homoplasy_sites[1]] = pick_safe_alt(root_seq, homoplasy_sites[1])
+        elif nd is clade_nodes[4]:
+            seq[homoplasy_sites[0]] = clade_nodes[1].seq[homoplasy_sites[0]] if clade_nodes[1].seq else pick_safe_alt(root_seq, homoplasy_sites[0])
+        elif nd is clade_nodes[2]:
+            seq[homoplasy_sites[2]] = pick_safe_alt(root_seq, homoplasy_sites[2])
+        elif nd is clade_nodes[5]:
+            seq[homoplasy_sites[2]] = clade_nodes[2].seq[homoplasy_sites[2]] if clade_nodes[2].seq else pick_safe_alt(root_seq, homoplasy_sites[2])
+        nd.seq = seq
+        for ch in nd.children:
+            evolve_node(ch, seq, depth + 1)
+
+    evolve_node(root, root_seq, 0)
+
+    # Add a few realistic N / gap masks on non-defining UTR/edge sites on 5 tips
+    for t_idx in (5, 42, 88, 134, 190):
+        t = all_tips[t_idx]
+        for p in range(0, 18):
+            t.seq[p] = "N"
+        t.seq[10980] = "-"
+        t.seq[10981] = "-"
+
+    # Serialize Newick iteratively
+    def to_nwk(nd: SynNode, is_root: bool = False) -> str:
+        if not nd.children:
+            return f"{nd.name}:{nd.bl:.6f}"
+        inner = ",".join(to_nwk(ch, False) for ch in nd.children)
+        if is_root:
+            return f"({inner})"
+        lbl = nd.support
+        return f"({inner}){lbl}:{nd.bl:.6f}"
+
+    (sub / "tree.nwk").write_text(to_nwk(root, True) + ";\n", encoding="utf-8")
+
+    # Write metadata.tsv
+    meta_lines = ["taxon\tclade\tstate\thost\tdivision\tdate\tct_value"]
+    for t in all_tips:
+        meta_lines.append(f"{t.name}\t{t.clade}\t{t.state}\t{t.host}\t{t.division}\t{t.date_str}\t{t.ct_val}")
+    (sub / "metadata.tsv").write_text("\n".join(meta_lines) + "\n", encoding="utf-8")
+
+    # Write 11-kb aligned FASTA (80-char wrapped)
+    fasta_lines: List[str] = []
+    for t in all_tips:
+        fasta_lines.append(f">{t.name}")
+        s = "".join(t.seq)
+        for k in range(0, len(s), 80):
+            fasta_lines.append(s[k : k + 80])
+    (sub / "alignment.fasta").write_text("\n".join(fasta_lines) + "\n", encoding="utf-8")
+
+    # Write 11-gene GFF3
+    gff_lines = [
+        "##gff-version 3",
+        f"##sequence-region VPHY_FLAVI11K 1 {genome_len}",
+    ]
+    for fid, name, start, end, prod in orfs:
+        gff_lines.append(
+            f"VPHY_FLAVI11K\tviralphy\tCDS\t{start}\t{end}\t.\t+\t0\tID={fid};Name={name};gene={name};product={prod}"
+        )
+    (sub / "genome.gff3").write_text("\n".join(gff_lines) + "\n", encoding="utf-8")
+
+
 def compute_manifest(root: Path) -> Dict[str, str]:
     manifest: Dict[str, str] = {}
     for p in sorted(root.rglob("*")):
@@ -645,10 +967,17 @@ def main() -> None:
     generate_outbreak_5000()
     generate_polytomy_edge()
     generate_recomb_viral_30kb()
+    generate_ml_outbreak_205_11orf()
     manifest = compute_manifest(OUT_DIR)
     print(f"Generated {len(manifest)} fixture files under {OUT_DIR}:")
     for rel, digest in manifest.items():
         size = (OUT_DIR / rel).stat().st_size
+        print(f"  {rel:42s} {size:10d} B  sha256:{digest[:16]}")
+    reg_dir = Path(__file__).resolve().parent / "ml_outbreak_205_11orf"
+    reg_manifest = compute_manifest(reg_dir)
+    print(f"Generated {len(reg_manifest)} synthetic regression fixture files under {reg_dir}:")
+    for rel, digest in reg_manifest.items():
+        size = (reg_dir / rel).stat().st_size
         print(f"  {rel:42s} {size:10d} B  sha256:{digest[:16]}")
 
 

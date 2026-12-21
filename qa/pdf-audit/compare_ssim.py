@@ -95,6 +95,9 @@ def main() -> None:
         "recomb_viral_30kb_a4.svg",
         "outbreak_5000_174mm.pdf",
         "outbreak_5000_focal_174mm.pdf",
+        "ml_outbreak_205_11orf_174mm.pdf",
+        "ml_outbreak_205_11orf_collapsed_174mm.pdf",
+        "ml_outbreak_205_11orf_collapsed_174mm.svg",
     ]
 
     for pdf_path in pdfs:

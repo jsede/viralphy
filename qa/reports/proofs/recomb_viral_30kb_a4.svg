@@ -1619,11 +1619,11 @@
     <text x="658.757" y="564.546" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6.3" font-weight="400" fill="#475569" text-anchor="start">T</text>
     <rect x="668.105" y="560.579" width="4.788" height="4.788" rx="0.8" ry="0.8" fill="#94A3B8"/>
     <text x="675.393" y="564.546" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6.3" font-weight="400" fill="#475569" text-anchor="start">Gap</text>
-    <text x="696.801" y="564.658" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6.75" font-weight="700" fill="#1E293B" text-anchor="start">Bootstrap:</text>
-    <circle cx="736.926" cy="562.973" r="2.202" fill="#1E293B" stroke="#1E293B" stroke-width="0.6"/>
-    <text x="741.928" y="564.546" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6.3" font-weight="400" fill="#475569" text-anchor="start">≥95%</text>
-    <circle cx="765.781" cy="562.973" r="2.202" fill="#FFFFFF" stroke="#1E293B" stroke-width="0.6"/>
-    <text x="770.783" y="564.546" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6.3" font-weight="400" fill="#475569" text-anchor="start">70–95%</text>
+    <text x="696.801" y="564.658" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6.75" font-weight="700" fill="#1E293B" text-anchor="start">Support:</text>
+    <circle cx="730.921" cy="562.973" r="2.202" fill="#1E293B" stroke="#1E293B" stroke-width="0.6"/>
+    <text x="735.923" y="564.546" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6.3" font-weight="400" fill="#475569" text-anchor="start">≥95</text>
+    <circle cx="754.174" cy="562.973" r="2.202" fill="#FFFFFF" stroke="#1E293B" stroke-width="0.6"/>
+    <text x="759.176" y="564.546" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6.3" font-weight="400" fill="#475569" text-anchor="start">70–95</text>
     <text x="11" y="576.193" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6.75" font-weight="700" fill="#1E293B" text-anchor="start">Recomb:</text>
     <rect x="43.379" y="572.114" width="4.788" height="4.788" rx="0.8" ry="0.8" fill="#DC2626"/>
     <text x="50.667" y="576.081" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="6.3" font-weight="400" fill="#475569" text-anchor="start">Breakpoint</text>

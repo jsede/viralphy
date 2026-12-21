@@ -1,6 +1,12 @@
 import React from 'react';
 import { Dna, GitBranch, Minimize2, Maximize2, Crosshair, X, Sparkles, Pin } from 'lucide-react';
-import { getSubtreeTips } from '@viralphy/core';
+import {
+  classifyBranchMutation,
+  getSubtreeTips,
+  isNumericSupportLikeLabel,
+  resolveNodeSupport,
+  supportTypeDisplayLabel,
+} from '@viralphy/core';
 import { useWorkbenchStore } from '../store/workbenchStore.js';
 
 export const CladeInspector: React.FC = () => {
@@ -31,6 +37,17 @@ export const CladeInspector: React.FC = () => {
   const tipName = isTip ? tree!.names[nodeId!] ?? '' : '';
   const tipMetaRow = tipName && metadata ? metadata.rowsByTipName[tipName] : undefined;
 
+  const rawInternalName = !isTip && isSelected ? (tree!.names[nodeId!] ?? '').trim() : '';
+  const internalTitle =
+    rawInternalName && !isNumericSupportLikeLabel(rawInternalName)
+      ? rawInternalName
+      : `Internal Clade #${nodeId}`;
+
+  const resolvedSupport =
+    isSelected && !isTip && tree
+      ? resolveNodeSupport(tree, nodeId!, viewState.supportType, viewState.supportScale)
+      : null;
+
   return (
     <aside className="inspector" data-testid="clade-inspector" aria-label="Clade and Mutations Inspector">
       <div className="panel-header">
@@ -52,7 +69,7 @@ export const CladeInspector: React.FC = () => {
           <div className="diag-box">
             <div style={{ fontWeight: 600, color: 'var(--ink-primary)' }}>Select any branch or tip</div>
             <div>
-              Click an internal branch or tip on the phylogeny to inspect posterior/HPD support,
+              Click an internal branch or tip on the phylogeny to inspect branch support/HPD intervals,
               collapse or reroot on that clade, and reveal Fitch parsimony defining nucleotide &amp;
               amino-acid substitutions.
             </div>
@@ -67,22 +84,31 @@ export const CladeInspector: React.FC = () => {
             <div className="diag-box">
               <div style={{ fontWeight: 700, color: 'var(--ink-primary)', wordBreak: 'break-all' }}>
                 <GitBranch size={12} style={{ verticalAlign: '-1.5px', marginRight: 4 }} />
-                {isTip ? tipName : tree!.names[nodeId!] || `Internal Clade #${nodeId}`}
+                {isTip ? tipName : internalTitle}
               </div>
               <div className="mono" style={{ fontSize: 11 }}>
                 {isTip ? 'Terminal tip' : `${subTips.length} descendant tips`} · Length:{' '}
                 {Number.isFinite(bl) ? bl.toFixed(5) : 'NA'}
               </div>
-              {ann?.posterior !== undefined && (
-                <div className="mono" style={{ fontSize: 11 }}>
-                  Posterior: <strong>{ann.posterior.toFixed(3)}</strong>
+              {resolvedSupport && resolvedSupport.type === 'node-id' && resolvedSupport.rawLabel && (
+                <div className="mono" style={{ fontSize: 11 }} data-testid="inspector-support-line">
+                  Node ID: <strong>{resolvedSupport.rawLabel}</strong>
                 </div>
               )}
-              {ann?.bootstrap !== undefined && (
-                <div className="mono" style={{ fontSize: 11 }}>
-                  Bootstrap: <strong>{ann.bootstrap}</strong>
+              {resolvedSupport && resolvedSupport.type !== 'node-id' && resolvedSupport.numericValue !== null && (
+                <div className="mono" style={{ fontSize: 11 }} data-testid="inspector-support-line">
+                  {supportTypeDisplayLabel(resolvedSupport.type)}:{' '}
+                  <strong>{resolvedSupport.displayDetail}</strong>
                 </div>
               )}
+              {resolvedSupport &&
+                resolvedSupport.type !== 'node-id' &&
+                resolvedSupport.numericValue === null &&
+                resolvedSupport.isNonNumericId && (
+                  <div className="mono" style={{ fontSize: 11 }} data-testid="inspector-support-line">
+                    Node ID: <strong>{resolvedSupport.rawLabel}</strong>
+                  </div>
+                )}
               {ann?.height95Hpd && (
                 <div className="mono" style={{ fontSize: 11 }}>
                   95% HPD: [{ann.height95Hpd[0].toFixed(3)}, {ann.height95Hpd[1].toFixed(3)}]
@@ -100,6 +126,7 @@ export const CladeInspector: React.FC = () => {
                 )}
                 {!isTip && nodeId !== tree!.rootIndex && (
                   <button
+                    data-testid="btn-collapse-clade"
                     className="btn btn-xs"
                     onClick={() => toggleCollapseNode(nodeId!)}
                   >
@@ -157,41 +184,52 @@ export const CladeInspector: React.FC = () => {
                 <div className="diag-box">No reconstructed nucleotide substitutions on this branch.</div>
               ) : (
                 <div className="mut-list">
-                  {muts.map((m, idx) => (
-                    <button
-                      key={`${m.site}-${idx}`}
-                      className={`mut-row ${m.isHomoplasy ? 'homoplasy' : ''}`}
-                      onClick={() => {
-                        const lo = Math.max(1, m.site - 30);
-                        const hi = Math.min(alignment.length, m.site + 30);
-                        updateViewState({ showSnpTrack: true, genomeWindow: [lo, hi] });
-                        zoomGenomeWindow([lo, hi]);
-                      }}
-                      title="Click to zoom SNP/Codon track directly to this site"
-                    >
-                      <div>
-                        <div className="mono" style={{ fontWeight: 700, fontSize: 11.5 }}>
-                          {m.aaLabel && !m.isSynonymous ? m.aaLabel : m.ntLabel}
+                  {muts.map((m, idx) => {
+                    const cls = classifyBranchMutation(m, subTips.length);
+                    return (
+                      <button
+                        key={`${m.site}-${idx}`}
+                        className={`mut-row ${cls === 'homoplasy' ? 'homoplasy' : ''}`}
+                        onClick={() => {
+                          const lo = Math.max(1, m.site - 30);
+                          const hi = Math.min(alignment.length, m.site + 30);
+                          updateViewState({ showSnpTrack: true, genomeWindow: [lo, hi] });
+                          zoomGenomeWindow([lo, hi]);
+                        }}
+                        title="Click to zoom SNP/Codon track directly to this site"
+                      >
+                        <div>
+                          <div className="mono" style={{ fontWeight: 700, fontSize: 11.5 }}>
+                            {m.aaLabel && !m.isSynonymous ? m.aaLabel : m.ntLabel}
+                          </div>
+                          <div className="mono" style={{ fontSize: 10, color: 'var(--ink-muted)' }}>
+                            {m.ntLabel}
+                            {m.gene ? ` · ${m.gene}` : ''} · CI={m.consistencyIndex.toFixed(2)}
+                          </div>
                         </div>
-                        <div className="mono" style={{ fontSize: 10, color: 'var(--ink-muted)' }}>
-                          {m.ntLabel}
-                          {m.gene ? ` · ${m.gene}` : ''} · CI={m.consistencyIndex.toFixed(2)}
+                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 2 }}>
+                          {cls === 'homoplasy' ? (
+                            <span className="badge badge-homo" data-testid="mut-badge-homoplasy">
+                              Homoplasy ×{m.occurrenceCount}
+                            </span>
+                          ) : cls === 'autapomorphy' ? (
+                            <span className="badge badge-autap" data-testid="mut-badge-autapomorphy">
+                              Autapomorphy
+                            </span>
+                          ) : (
+                            <span className="badge badge-synap" data-testid="mut-badge-synapomorphy">
+                              Synapomorphy
+                            </span>
+                          )}
+                          {m.aaLabel && (
+                            <span className={`badge ${m.isSynonymous ? 'badge-syn' : 'badge-nonsyn'}`}>
+                              {m.isSynonymous ? 'Syn' : 'Non-syn'}
+                            </span>
+                          )}
                         </div>
-                      </div>
-                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 2 }}>
-                        {m.isHomoplasy ? (
-                          <span className="badge badge-homo">Homoplasy ×{m.occurrenceCount}</span>
-                        ) : (
-                          <span className="badge badge-synap">Synapomorphy</span>
-                        )}
-                        {m.aaLabel && (
-                          <span className={`badge ${m.isSynonymous ? 'badge-syn' : 'badge-nonsyn'}`}>
-                            {m.isSynonymous ? 'Syn' : 'Non-syn'}
-                          </span>
-                        )}
-                      </div>
-                    </button>
-                  ))}
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </div>

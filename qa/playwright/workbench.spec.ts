@@ -264,6 +264,17 @@ async function getDebugScene(page: Page): Promise<DebugSceneSnapshot> {
   return snap;
 }
 
+async function getExportDebugScene(page: Page): Promise<DebugSceneSnapshot> {
+  const snap = await page.evaluate(() => {
+    const qa = (window as unknown as {
+      __VIRALPHY_QA__: { getExportSceneSnapshot: () => DebugSceneSnapshot | null };
+    }).__VIRALPHY_QA__;
+    return qa.getExportSceneSnapshot();
+  });
+  expect(snap).toBeTruthy();
+  return snap!;
+}
+
 async function captureAndExportPdf(
   page: Page,
   slug: string,
@@ -284,11 +295,11 @@ async function captureAndExportPdf(
   visibleLegendTexts: number;
 }> {
   await waitForIdle(page);
-  const snap = await getDebugScene(page);
+  const snap = await getExportDebugScene(page);
   const reqHeaders = opts.requiredTrackHeaders ?? snap.visibleTrackHeaderTexts;
   const geometry = assertGeometryInvariants(snap, slug, reqHeaders);
 
-  // Capture exact 300 DPI Canvas page image matching the PDF framing 1:1
+  // Capture exact 300 DPI Canvas page image matching the exported PDF framing 1:1
   const dataUrl = await page.evaluate(() => {
     const qa = (window as unknown as {
       __VIRALPHY_QA__: { renderExactPageDataUrl: (dpi?: number) => string | null };
@@ -320,7 +331,7 @@ async function captureAndExportPdf(
     expect(existsSync(svgDest)).toBe(true);
   }
 
-  // Hardened v0.2/v0.3 pdftotext expectation: tips/brackets/callouts + axes + ALL enabled track headers + ALL visible legend strings
+  // Hardened pdftotext expectation: tips/brackets/callouts + axes + ALL enabled track headers + ALL visible legend strings
   const expectedTexts = [
     ...snap.visibleTipLabelTexts,
     ...snap.visibleAxisTexts,
@@ -361,8 +372,8 @@ async function captureAndExportPdf(
   };
 }
 
-test.describe('viralphy Milestone 4 & v0.3 Autonomous E2E, Zero-Egress, Perf & Vector QA', () => {
-  test('enforces zero network egress, verifies 3 demos + 4 torture fixtures, autofit, perf budget, geometry & real PDF/SVG export', async ({
+test.describe('viralphy Milestone 4 & v0.4 Autonomous E2E, Zero-Egress, Perf & Vector QA', () => {
+  test('enforces zero network egress, verifies 3 demos + 5 torture/regression fixtures, autofit, perf budget, geometry & real PDF/SVG export', async ({
     page,
   }) => {
     mkdirSync(OUT_DIR, { recursive: true });
@@ -401,11 +412,21 @@ test.describe('viralphy Milestone 4 & v0.3 Autonomous E2E, Zero-Egress, Perf & V
     const exportRecords: Array<Awaited<ReturnType<typeof captureAndExportPdf>>> = [];
 
     // -----------------------------------------------------------------------
-    // 1. Verify all 3 built-in demos (with UI screenshots, TempEst notice & best-fit, zero stop codons, toast placement)
+    // 1. Verify all 3 built-in demos (with UI screenshots, Time-Scaled calendar ticks, TempEst notice & best-fit, zero stop codons, toast placement)
     // -----------------------------------------------------------------------
     // Demo 1: Outbreak Time-Tree (already loaded at boot)
     const demo1Snap = await getDebugScene(page);
     assertGeometryInvariants(demo1Snap, 'demo_outbreak_beast', ['host', 'region', 'ct_value']);
+    await expect(page.locator('[data-testid="layout-time-scaled"]')).toBeEnabled();
+    expect(demo1Snap.effectiveBranchUnit).toBe('years');
+    // Distinct, ordered calendar year ticks (2020-2024), zero duplicates
+    expect(new Set(demo1Snap.visibleAxisTexts).size).toBe(demo1Snap.visibleAxisTexts.length);
+    const demo1Years = demo1Snap.visibleAxisTexts.map(Number).filter((v) => Number.isFinite(v));
+    expect(demo1Years.length).toBeGreaterThanOrEqual(3);
+    for (let i = 1; i < demo1Years.length; i++) {
+      expect(demo1Years[i]!).toBeGreaterThan(demo1Years[i - 1]!);
+    }
+
     // Verify TempEst time-scaled tree notice badge appears cleanly
     const timeNotice = page.locator('[data-testid="tempest-timescaled-notice"]');
     await expect(timeNotice).toBeVisible();
@@ -512,7 +533,7 @@ test.describe('viralphy Milestone 4 & v0.3 Autonomous E2E, Zero-Egress, Perf & V
     );
 
     // -----------------------------------------------------------------------
-    // 3. Fixture 2: outbreak_5000.nwk + outbreak_5000.tsv (Perf Gate + Export)
+    // 3. Fixture 2: outbreak_5000.nwk + outbreak_5000.tsv (Perf Gate + Honest Monophyletic Brackets + Focal Callouts)
     // -----------------------------------------------------------------------
     const outbreakHeaders = ['lineage', 'region', 'host_setting', 'ct_value', 'divergence', 'coverage_pct'];
     await page.setInputFiles('[data-testid="file-input"]', [
@@ -616,18 +637,19 @@ test.describe('viralphy Milestone 4 & v0.3 Autonomous E2E, Zero-Egress, Perf & V
 
     expect(frameStats.medianMs).toBeLessThan(16.7);
 
-    // Export 5,000-tip PDF at 174 mm preset in Auto mode (resolves to Clade Brackets on `lineage` + hairline stroke)
+    // Export 5,000-tip PDF at 174 mm preset in Auto mode (resolves to Monophyletic Clade Brackets on `lineage` + hairline stroke)
     await page.selectOption('[data-testid="journal-preset-select"]', 'double-column');
     await waitForSceneSpec(page, { preset: 'double-column', resolvedTipLabelMode: 'clade-brackets' });
     const outbreakAutoSnap = await getDebugScene(page);
     expect(outbreakAutoSnap.resolvedTipLabelMode).toBe('clade-brackets');
+    expect(outbreakAutoSnap.bracketSummary?.rule).toBe('monophyletic');
     expect(outbreakAutoSnap.effectiveBranchStrokePt).toBeGreaterThanOrEqual(0.14);
     expect(outbreakAutoSnap.effectiveBranchStrokePt).toBeLessThanOrEqual(0.18);
     expect(outbreakAutoSnap.regions.tree.maxX - outbreakAutoSnap.regions.tree.minX).toBeGreaterThan(250);
     for (const lin of ['BA.2.86', 'JN.1.1', 'KP.2.3', 'KP.3.1.1', 'XEC.2']) {
       expect(
         outbreakAutoSnap.visibleCladeBracketTexts.some((t) => t.startsWith(`${lin} (n=`)),
-        `outbreak_5000_174mm: missing clade bracket "${lin}"`
+        `outbreak_5000_174mm: missing monophyletic clade bracket "${lin}"`
       ).toBe(true);
     }
     exportRecords.push(
@@ -708,6 +730,265 @@ test.describe('viralphy Milestone 4 & v0.3 Autonomous E2E, Zero-Egress, Perf & V
         requiredTrackHeaders: recombHeaders,
       })
     );
+
+    // -----------------------------------------------------------------------
+    // 6. Fixture 5 (v0.4 Regression): synthetic ml_outbreak_205_11orf
+    // -----------------------------------------------------------------------
+    const ML_DIR = resolve(REPO_ROOT, 'qa/fixtures/ml_outbreak_205_11orf');
+    await page.setInputFiles('[data-testid="file-input"]', [
+      resolve(ML_DIR, 'tree.nwk'),
+      resolve(ML_DIR, 'metadata.tsv'),
+      resolve(ML_DIR, 'alignment.fasta'),
+      resolve(ML_DIR, 'genome.gff3'),
+    ]);
+    await waitForTipCount(page, 205);
+
+    // 6a. Time-Scaled button disabled on ML substitution tree with exact tooltip
+    const timeScaledBtn = page.locator('[data-testid="layout-time-scaled"]');
+    await expect(timeScaledBtn).toBeDisabled();
+    const tsTitle = (await timeScaledBtn.getAttribute('title')) ?? '';
+    expect(tsTitle).toContain('substitutions/site');
+
+    // 6b. High-cardinality division (22) auto-skipped; unique counts shown; zero default legend overflow!
+    await expect(page.locator('[data-testid="track-row-division"]')).toContainText('22');
+    await expect(page.locator('[data-testid="track-toggle-division"]')).not.toBeChecked();
+    await expect(page.locator('[data-testid="track-row-state"]')).toContainText('5');
+    await expect(page.locator('[data-testid="track-toggle-state"]')).toBeChecked();
+
+    const mlSnapDefault = await getDebugScene(page);
+    expect(mlSnapDefault.effectiveBranchUnit).toBe('substitutions');
+    expect(mlSnapDefault.effectiveSupportType).toBe('support');
+    expect(mlSnapDefault.legendOverflow).toHaveLength(0);
+    expect(mlSnapDefault.visibleLegendTexts).toContain('Support:');
+    expect(mlSnapDefault.visibleLegendTexts).not.toContain('Posterior:');
+
+    // 6c. All 11 GFF3 ORFs reachable + Zoom ×2 / Zoom ÷2 / Pan ◀ ▶ / Full Genome
+    const expectedOrfs = ['C', 'prM', 'E', 'NS1', 'NS2A', 'NS2B', 'NS3', 'NS4A', '2K', 'NS4B', 'NS5'];
+    for (const orf of expectedOrfs) {
+      await expect(page.locator(`[data-testid="orf-btn-${orf}"]`)).toBeVisible();
+    }
+    await page.click('[data-testid="orf-btn-NS5"]');
+    await waitForIdle(page);
+    const winAfterOrf = await page.evaluate(() =>
+      (window as unknown as { __VIRALPHY_QA__: { getStateSummary: () => { genomeWindow: [number, number] | null } } })
+        .__VIRALPHY_QA__.getStateSummary().genomeWindow
+    );
+    expect(winAfterOrf).toEqual([7645, 10359]);
+    await page.click('[data-testid="genome-zoom-in"]');
+    await waitForIdle(page);
+    const winZoomIn = await page.evaluate(() =>
+      (window as unknown as { __VIRALPHY_QA__: { getStateSummary: () => { genomeWindow: [number, number] | null } } })
+        .__VIRALPHY_QA__.getStateSummary().genomeWindow
+    );
+    expect(winZoomIn![1] - winZoomIn![0]).toBeLessThan(winAfterOrf![1] - winAfterOrf![0]);
+    await page.click('[data-testid="genome-pan-left"]');
+    await waitForIdle(page);
+    const winPannedLeft = await page.evaluate(() =>
+      (window as unknown as { __VIRALPHY_QA__: { getStateSummary: () => { genomeWindow: [number, number] | null } } })
+        .__VIRALPHY_QA__.getStateSummary().genomeWindow
+    );
+    expect(winPannedLeft![0]).toBeLessThan(winZoomIn![0]);
+    await page.click('[data-testid="genome-zoom-out"]');
+    await waitForIdle(page);
+    await page.click('[data-testid="genome-full"]');
+    await waitForIdle(page);
+
+    // 6d. Autapomorphy (terminal tip) vs Synapomorphy (internal branch) badges in Clade Inspector
+    // Find a terminal tip with a unique mutation and an internal clade with a synapomorphy via QA helper
+    const mlNodePicks = await page.evaluate(() => {
+      const qa = (window as unknown as {
+        __VIRALPHY_QA__: { selectNode: (nid: number | null, open?: boolean) => void };
+      }).__VIRALPHY_QA__;
+      const sc = (window as unknown as { __DEBUG_SCENE__: DebugSceneSnapshot }).__DEBUG_SCENE__;
+      // First tip row (SYN_OUT_001) and major sister clade node (root's internal child)
+      return { firstTipNode: sc.tipRows[0]?.nodeIndex ?? -1, hasQa: Boolean(qa) };
+    });
+    expect(mlNodePicks.hasQa).toBe(true);
+    // Walk through tips until we find one with an Autapomorphy badge, and an internal node with Synapomorphy badge
+    const foundBadges = await page.evaluate(async () => {
+      const qa = (window as unknown as {
+        __VIRALPHY_QA__: { selectNode: (nid: number | null, open?: boolean) => void };
+      }).__VIRALPHY_QA__;
+      const sc = (window as unknown as { __DEBUG_SCENE__: DebugSceneSnapshot }).__DEBUG_SCENE__;
+      let sawAutap = false;
+      let sawAutapWithoutSynap = false;
+      for (let i = 0; i < Math.min(40, sc.tipRows.length); i++) {
+        qa.selectNode(sc.tipRows[i]!.nodeIndex, true);
+        await new Promise((r) => setTimeout(r, 20));
+        const autaps = document.querySelectorAll('[data-testid="mut-badge-autapomorphy"]').length;
+        const synaps = document.querySelectorAll('[data-testid="mut-badge-synapomorphy"]').length;
+        if (autaps > 0) {
+          sawAutap = true;
+          if (synaps === 0) sawAutapWithoutSynap = true;
+          break;
+        }
+      }
+      let sawSynapInternal = false;
+      for (let nid = 1; nid < 30; nid++) {
+        if (sc.tipRows.some((r) => r.nodeIndex === nid)) continue;
+        qa.selectNode(nid, true);
+        await new Promise((r) => setTimeout(r, 20));
+        if (document.querySelectorAll('[data-testid="mut-badge-synapomorphy"]').length > 0) {
+          sawSynapInternal = true;
+          break;
+        }
+      }
+      qa.selectNode(null, false);
+      return { sawAutap, sawAutapWithoutSynap, sawSynapInternal };
+    });
+    expect(foundBadges.sawAutap).toBe(true);
+    expect(foundBadges.sawAutapWithoutSynap).toBe(true);
+    expect(foundBadges.sawSynapInternal).toBe(true);
+
+    // 6e. Open TempEst, select outliers -> orange highlights active in workspace,
+    //     Clean Figure export (default) omits orange selections while Current View adds Selected / Outliers legend key!
+    await page.selectOption('[data-testid="journal-preset-select"]', 'double-column');
+    await waitForSceneSpec(page, { preset: 'double-column' });
+    await page.click('[data-testid="btn-toggle-tempest"]');
+    await waitForIdle(page);
+    await expect(page.locator('[data-testid="tempest-timescaled-notice"]')).toHaveCount(0);
+    await page.click('[data-testid="btn-select-outliers"]');
+    await waitForIdle(page);
+
+    const mlWithOutliersState = await page.evaluate(() =>
+      (window as unknown as {
+        __VIRALPHY_QA__: {
+          getStateSummary: () => { highlightedCount: number; exportIncludeSelections: boolean };
+          getExportSceneSnapshot: () => DebugSceneSnapshot | null;
+        };
+      }).__VIRALPHY_QA__
+    );
+    expect(mlWithOutliersState).toBeTruthy();
+    const outlierExportCheck = await page.evaluate(() => {
+      const qa = (window as unknown as {
+        __VIRALPHY_QA__: {
+          getStateSummary: () => { highlightedCount: number; exportIncludeSelections: boolean };
+          getExportSceneSnapshot: () => DebugSceneSnapshot | null;
+        };
+      }).__VIRALPHY_QA__;
+      const interactive = (window as unknown as { __DEBUG_SCENE__: DebugSceneSnapshot }).__DEBUG_SCENE__;
+      const cleanExport = qa.getExportSceneSnapshot()!;
+      const interactiveHighlights = interactive.treeAndTrackBoxes.filter((b) =>
+        b.id.startsWith('tip-highlight-')
+      ).length;
+      const cleanExportHighlights = cleanExport.treeAndTrackBoxes.filter((b) =>
+        b.id.startsWith('tip-highlight-')
+      ).length;
+      return {
+        summary: qa.getStateSummary(),
+        interactiveHighlights,
+        cleanExportHighlights,
+        cleanLegendTexts: cleanExport.visibleLegendTexts,
+      };
+    });
+    expect(outlierExportCheck.summary.highlightedCount).toBeGreaterThan(0);
+    expect(outlierExportCheck.summary.exportIncludeSelections).toBe(false);
+    expect(outlierExportCheck.interactiveHighlights).toBeGreaterThan(0);
+    expect(outlierExportCheck.cleanExportHighlights).toBe(0);
+    expect(outlierExportCheck.cleanLegendTexts).not.toContain('Selected / Outliers');
+
+    // Export Clean Figure PDF at 174 mm (while TempEst orange outliers remain active in workspace!)
+    const mlDefaultHeaders = ['clade', 'state', 'host', 'ct_value'];
+    exportRecords.push(
+      await captureAndExportPdf(page, 'ml_outbreak_205_11orf_174mm', {
+        requiredTrackHeaders: mlDefaultHeaders,
+      })
+    );
+
+    // Toggle Current View in Export Popover -> verify Selected / Outliers legend appears, then restore Clean Figure
+    await page.click('[data-testid="btn-export-more"]');
+    await expect(page.locator('[data-testid="export-summary"]')).toBeVisible();
+    await page.check('[data-testid="toggle-export-current-view"]');
+    await waitForIdle(page);
+    const currentViewExportSnap = await getExportDebugScene(page);
+    expect(currentViewExportSnap.visibleLegendTexts).toContain('Selected / Outliers');
+    await page.uncheck('[data-testid="toggle-export-current-view"]');
+    await page.click('[data-testid="btn-export-more"]');
+    await page.click('[data-testid="btn-toggle-tempest"]'); // close TempEst panel
+    await waitForIdle(page);
+
+    // 6f. Collapse the 203-tip major clade (labeled "1" in Newick) -> verify non-numeric naming,
+    //     unified [yTop, yBottom] row alignment across tree/tracks/SNP, UI screenshot, and PDF + SVG export!
+    const majorCladeId = await page.evaluate(() => {
+      // Find the direct non-tip child of root (in preorder right after root + 2 outgroup tips, or first internal node with > 150 tips)
+      const sc = (window as unknown as { __DEBUG_SCENE__: DebugSceneSnapshot }).__DEBUG_SCENE__;
+      // Root is 0; node 1 or 3 is the 203-tip sister clade. Pick whichever internal branch is NOT in tipRows and collapses to 3 rows!
+      const tipSet = new Set(sc.tipRows.map((r) => r.nodeIndex));
+      const qa = (window as unknown as {
+        __VIRALPHY_QA__: { toggleCollapseNode: (id: number) => void };
+      }).__VIRALPHY_QA__;
+      for (let cand = 1; cand < 10; cand++) {
+        if (tipSet.has(cand)) continue;
+        qa.toggleCollapseNode(cand);
+        const after = (window as unknown as { __DEBUG_SCENE__: DebugSceneSnapshot }).__DEBUG_SCENE__;
+        if (after.tipRows.length === 3) return cand;
+        qa.toggleCollapseNode(cand); // undo
+      }
+      return -1;
+    });
+    expect(majorCladeId).toBeGreaterThan(0);
+    await waitForIdle(page);
+
+    const mlCollapsedSnap = await getDebugScene(page);
+    expect(mlCollapsedSnap.tipRows).toHaveLength(3);
+    expect(mlCollapsedSnap.visibleTipLabelTexts).toContain('Collapsed clade (203 tips)');
+    expect(mlCollapsedSnap.visibleTipLabelTexts.some((t) => /^1\s*\(203/.test(t))).toBe(false);
+    const collapsedRow = mlCollapsedSnap.tipRows.find((r) => r.isCollapsedClade)!;
+    expect(collapsedRow.collapsedTipCount).toBe(203);
+    for (const col of mlDefaultHeaders) {
+      const colRows = mlCollapsedSnap.trackRows.filter((tr) => tr.column === col);
+      expect(colRows).toHaveLength(3);
+      const trC = colRows.find((tr) => tr.nodeIndex === majorCladeId)!;
+      expect(Math.abs(trC.y - collapsedRow.yTop!)).toBeLessThanOrEqual(0.01);
+      expect(Math.abs(trC.y + trC.height - collapsedRow.yBottom!)).toBeLessThanOrEqual(0.01);
+    }
+    await page.screenshot({ path: resolve(OUT_DIR, 'ui_ml_205_collapsed.png') });
+    exportRecords.push(
+      await captureAndExportPdf(page, 'ml_outbreak_205_11orf_collapsed_174mm', {
+        exportSvg: true,
+        requiredTrackHeaders: mlDefaultHeaders,
+      })
+    );
+
+    // 6g. Expand all clades & enable Auto-Fit Height -> verify viewport auto-switches to Fit Width
+    //     while export page width stays 174 mm!
+    await page.click('[data-testid="btn-expand-all"]');
+    await waitForIdle(page);
+    await page.check('[data-testid="toggle-autofit-height"]');
+    await waitForSceneSpec(page, { preset: 'double-column', minHeightMm: 450 });
+    const fitWidthCheck = await page.evaluate(() => {
+      const qa = (window as unknown as {
+        __VIRALPHY_QA__: { getStateSummary: () => { viewportFitMode: string } };
+      }).__VIRALPHY_QA__;
+      const sc = (window as unknown as { __DEBUG_SCENE__: DebugSceneSnapshot }).__DEBUG_SCENE__;
+      return { viewportFitMode: qa.getStateSummary().viewportFitMode, widthMm: sc.widthMm, heightMm: sc.heightMm };
+    });
+    expect(fitWidthCheck.viewportFitMode).toBe('fit-width');
+    expect(Math.round(fitWidthCheck.widthMm)).toBe(174);
+    expect(fitWidthCheck.heightMm).toBeGreaterThan(450);
+
+    // 6h. Support Type propagation (SH-aLRT & Node ID) and Bracket Rule switching (Monophyletic vs Contiguous Runs)
+    await page.uncheck('[data-testid="toggle-autofit-height"]');
+    await waitForIdle(page);
+    await page.selectOption('[data-testid="support-type-select"]', 'sh-alrt');
+    await waitForIdle(page);
+    const shSnap = await getDebugScene(page);
+    expect(shSnap.visibleLegendTexts).toContain('SH-aLRT:');
+
+    await page.selectOption('[data-testid="support-type-select"]', 'node-id');
+    await waitForIdle(page);
+    const nodeIdSnap = await getDebugScene(page);
+    expect(nodeIdSnap.visibleLegendTexts).not.toContain('SH-aLRT:');
+    expect(nodeIdSnap.visibleLegendTexts).not.toContain('Support:');
+
+    await page.selectOption('[data-testid="bracket-rule-select"]', 'contiguous-runs');
+    await waitForIdle(page);
+    const contigSummary = (await page.locator('[data-testid="bracket-summary"]').textContent()) ?? '';
+    expect(contigSummary).toContain('contiguous run');
+    await page.selectOption('[data-testid="bracket-rule-select"]', 'monophyletic');
+    await waitForIdle(page);
+    const monoSummary = (await page.locator('[data-testid="bracket-summary"]').textContent()) ?? '';
+    expect(monoSummary).toContain('monophyletic clade');
 
     // -----------------------------------------------------------------------
     // Final strict Zero-Egress & Zero-Error Assertions

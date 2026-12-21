@@ -6,6 +6,8 @@
 
 import type {
   AlignmentData,
+  BracketGroupingRule,
+  BranchUnit,
   ContinuousPaletteName,
   FocalCategoryFilter,
   GenomeFeature,
@@ -14,7 +16,10 @@ import type {
   ParsimonyResult,
   PhyloTree,
   RecombinationInterval,
+  ResolvedSupportScale,
   SnpTrackMode,
+  SupportScale,
+  SupportType,
   TipLabelMode,
   TreeLayoutMode,
   VphyTrackConfig,
@@ -172,9 +177,13 @@ export interface TipRowCoordinate {
   readonly tipName: string;
   readonly x: number;
   readonly y: number;
+  readonly yTop?: number;
+  readonly yBottom?: number;
   readonly angleRad?: number;
   readonly rowHeight: number;
   readonly labelVisible: boolean;
+  readonly isCollapsedClade?: boolean;
+  readonly collapsedTipCount?: number;
 }
 
 export interface TrackRowGeometry {
@@ -207,6 +216,28 @@ export interface CladeBracketSpan {
   readonly startRow: number;
   readonly endRow: number;
   readonly displayText: string;
+  /** Internal node index when grouped by 'monophyletic' rule */
+  readonly nodeIndex?: number;
+}
+
+export interface BracketSummary {
+  readonly rule: BracketGroupingRule;
+  readonly column: string;
+  readonly bracketCount: number;
+  readonly totalMatchingBrackets: number;
+  readonly coveredTips: number;
+  readonly totalTips: number;
+  readonly minSize: number;
+  readonly captionText: string;
+}
+
+export interface LegendOverflowItem {
+  readonly title: string;
+  readonly column?: string;
+  readonly totalItems: number;
+  readonly shownItems: number;
+  readonly hiddenItems: number;
+  readonly reason: 'item-cap' | 'row-cap';
 }
 
 export interface SceneGraph {
@@ -222,9 +253,14 @@ export interface SceneGraph {
     readonly left: number;
   };
   readonly layoutMode: TreeLayoutMode;
+  readonly effectiveBranchUnit: BranchUnit;
+  readonly effectiveSupportType: SupportType;
+  readonly effectiveSupportScale: ResolvedSupportScale;
   readonly journalPreset: JournalPresetId;
   readonly resolvedTipLabelMode: ResolvedTipLabelMode;
   readonly effectiveBranchStrokePt: number;
+  readonly bracketSummary: BracketSummary | null;
+  readonly legendOverflow: readonly LegendOverflowItem[];
   readonly layers: readonly SceneLayer[];
   readonly tipRows: readonly TipRowCoordinate[];
   readonly trackRows: readonly TrackRowGeometry[];
@@ -262,6 +298,8 @@ export interface LayoutInput {
   readonly recombination?: readonly RecombinationInterval[];
   readonly parsimony?: ParsimonyResult | null;
   readonly layoutMode: TreeLayoutMode;
+  readonly branchUnit?: BranchUnit;
+  readonly calendarAnchor?: number | null;
   readonly journalPreset: JournalPresetId;
   readonly widthMm?: number;
   readonly heightMm?: number;
@@ -270,15 +308,22 @@ export interface LayoutInput {
   readonly showTipLabels?: boolean;
   readonly tipLabelMode?: TipLabelMode;
   readonly bracketColumn?: string | null;
+  readonly bracketRule?: BracketGroupingRule;
+  readonly bracketMinSize?: number | null;
+  readonly showBracketCaption?: boolean;
   readonly focalTipIds?: ReadonlySet<number>;
   readonly focalCategoryFilter?: FocalCategoryFilter | null;
   readonly showTipLeaderLines?: boolean;
   readonly branchStrokePt?: number | null;
   readonly showHpdBars?: boolean;
   readonly showNodeSupports?: boolean;
+  readonly supportType?: SupportType;
+  readonly supportScale?: SupportScale;
   readonly supportThreshold?: number;
   readonly showScaleBar?: boolean;
   readonly showLegends?: boolean;
+  readonly expandLegendRows?: boolean;
+  readonly showSelectionLegend?: boolean;
   readonly tracks?: readonly VphyTrackConfig[];
   readonly defaultContinuousPalette?: ContinuousPaletteName;
   readonly showSnpTrack?: boolean;
@@ -312,8 +357,13 @@ export interface DebugSceneSnapshot {
   readonly heightMm: number;
   readonly journalPreset: JournalPresetId;
   readonly layoutMode: TreeLayoutMode;
+  readonly effectiveBranchUnit: BranchUnit;
+  readonly effectiveSupportType: SupportType;
+  readonly effectiveSupportScale: ResolvedSupportScale;
   readonly resolvedTipLabelMode: ResolvedTipLabelMode;
   readonly effectiveBranchStrokePt: number;
+  readonly bracketSummary: BracketSummary | null;
+  readonly legendOverflow: readonly LegendOverflowItem[];
   readonly regions: SceneRegions;
   readonly tipLabelBoxes: readonly DebugTextBox[];
   readonly trackHeaderBoxes: readonly DebugTextBox[];

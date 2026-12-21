@@ -5,11 +5,22 @@
 
 export type TreeSourceFormat = 'newick' | 'nexus' | 'auspice';
 
+export type BranchUnit = 'substitutions' | 'years' | 'unknown';
+export type SupportType = 'support' | 'posterior' | 'sh-alrt' | 'bootstrap' | 'node-id';
+export type SupportScale = 'auto' | '0-1' | '0-100';
+export type ResolvedSupportScale = '0-1' | '0-100';
+export type MutationClassification = 'synapomorphy' | 'autapomorphy' | 'homoplasy';
+export type BracketGroupingRule = 'monophyletic' | 'contiguous-runs';
+
 export interface NodeAnnotation {
-  /** Posterior probability (0..1) or normalized support */
+  /** Explicit posterior probability (0..1) parsed from [&posterior=...] */
   readonly posterior?: number;
-  /** Bootstrap / SH-aLRT support value (0..100 or 0..1 as parsed) */
+  /** Explicit bootstrap / SH-aLRT support value parsed from [&bootstrap=...]/[&ufboot=...]/[&sh_alrt=...] */
   readonly bootstrap?: number;
+  /** Numeric support parsed from a raw internal Newick label (kept distinct from explicit posterior/bootstrap) */
+  readonly rawSupport?: number;
+  /** Explicit support semantic tag when present in [&...] annotations */
+  readonly explicitSupportKind?: 'posterior' | 'bootstrap' | 'sh-alrt';
   /** BEAST node height (time before most recent tip) */
   readonly height?: number;
   /** BEAST median node height */
@@ -61,8 +72,16 @@ export interface PhyloTree {
   readonly annotations: readonly (NodeAnnotation | null)[];
   readonly sourceFormat: TreeSourceFormat;
   readonly diagnostics: TreeDiagnostics;
+  /** Explicit branch-length scale units ('years' required for Time-Scaled calendar axis) */
+  readonly branchUnit: BranchUnit;
+  /** Most-recent sampling date (decimal calendar year) anchoring time-scaled layouts */
+  readonly calendarAnchor?: number;
   /** Optional most-recent sampling date (decimal year) for converting BEAST heights to calendar dates */
   readonly maxTipDate?: number;
+  /** Conservatively inferred dataset-level internal node support semantics */
+  readonly defaultSupportType: SupportType;
+  /** Auto-detected numeric scale ('0-1' vs '0-100') for numeric supports */
+  readonly defaultSupportScale: ResolvedSupportScale;
 }
 
 export type MetadataColumnKind = 'categorical' | 'continuous' | 'date' | 'text';
@@ -209,6 +228,10 @@ export interface BranchMutation {
   readonly occurrenceCount: number;
   /** Site consistency index (minSteps / totalSteps) */
   readonly consistencyIndex: number;
+  /** Number of descendant tips beneath this branch (1 = terminal tip, >=2 = internal clade) */
+  readonly descendantTipCount: number;
+  /** Cladistic classification: synapomorphy (internal, CI=1), autapomorphy (terminal, CI=1), or homoplasy (CI<1) */
+  readonly classification: MutationClassification;
 }
 
 export interface SiteParsimonyStats {
@@ -240,6 +263,8 @@ export interface VphyTrackConfig {
   readonly kind: 'categorical' | 'continuous';
   readonly palette?: ContinuousPaletteName;
   readonly categoryColors?: Readonly<Record<string, string>>;
+  /** When true, render the track strip without adding its key to the bottom legend */
+  readonly hideLegend?: boolean;
 }
 
 export type TipLabelMode = 'auto' | 'all' | 'focal' | 'clade-brackets' | 'off';
@@ -251,6 +276,8 @@ export interface FocalCategoryFilter {
 
 export interface VphyViewState {
   readonly layoutMode: TreeLayoutMode;
+  readonly branchUnit?: BranchUnit;
+  readonly calendarAnchor?: number | null;
   readonly journalPreset: JournalPresetId;
   readonly widthMm: number;
   readonly heightMm: number;
@@ -260,14 +287,21 @@ export interface VphyViewState {
   readonly showTipLabels: boolean;
   readonly tipLabelMode?: TipLabelMode;
   readonly bracketColumn?: string | null;
+  readonly bracketRule?: BracketGroupingRule;
+  readonly bracketMinSize?: number | null;
+  readonly showBracketCaption?: boolean;
   readonly focalTipIds?: readonly number[];
   readonly focalCategoryFilter?: FocalCategoryFilter | null;
   readonly showTipLeaderLines?: boolean;
   readonly branchStrokePt?: number | null;
   readonly showHpdBars: boolean;
   readonly showNodeSupports: boolean;
+  readonly supportType?: SupportType;
+  readonly supportScale?: SupportScale;
   readonly showScaleBar: boolean;
   readonly showLegends: boolean;
+  readonly expandLegendRows?: boolean;
+  readonly exportIncludeSelections?: boolean;
   readonly supportThreshold: number;
   readonly showSnpTrack: boolean;
   readonly snpTrackMode: SnpTrackMode;

@@ -1,6 +1,7 @@
 export * from './types.js';
 export * from './tree/dates.js';
 export * from './tree/ops.js';
+export * from './tree/semantics.js';
 export * from './parsers/builder.js';
 export * from './parsers/newick.js';
 export * from './parsers/nexus.js';

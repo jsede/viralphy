@@ -31,6 +31,12 @@ import {
   createVphySession,
   serializeVphySession,
   parseVphySession,
+  inferBranchUnit,
+  inferSupportDefaults,
+  resolveNodeSupport,
+  classifyBranchMutation,
+  shouldAutoEnableMetadataColumn,
+  formatCollapsedCladeLabel,
   type PhyloTree,
 } from '../index.js';
 
@@ -522,12 +528,21 @@ describe('Delphy-inspired Fitch Parsimony Mutation Mapper (recomb_viral_30kb)', 
 });
 
 describe('.vphy session bundle round-trip', () => {
-  it('serializes and parses VphySession cleanly', () => {
+  it('serializes and parses VphySession cleanly including v0.4 semantic fields', () => {
     const session = createVphySession('Test Outbreak Session', {
       layoutMode: 'time-scaled',
       journalPreset: 'double-column',
       widthMm: 174,
       heightMm: 125,
+      branchUnit: 'years',
+      calendarAnchor: 2024.5,
+      supportType: 'sh-alrt',
+      supportScale: '0-100',
+      bracketRule: 'monophyletic',
+      bracketMinSize: 4,
+      showBracketCaption: true,
+      expandLegendRows: true,
+      exportIncludeSelections: false,
       ladderize: 'down',
       collapsedNodeIds: [12, 44],
       showTipLabels: true,
@@ -541,7 +556,7 @@ describe('.vphy session bundle round-trip', () => {
       genomeWindow: null,
       showGenomeMap: false,
       showRecombination: false,
-      tracks: [],
+      tracks: [{ column: 'division', visible: true, kind: 'categorical', hideLegend: true }],
       colorBranchesBy: 'host',
       dateColumn: null,
       searchQuery: '',
@@ -555,5 +570,206 @@ describe('.vphy session bundle round-trip', () => {
     expect(restored.schemaVersion).toBe('1.0.0');
     expect(restored.viewState.collapsedNodeIds).toEqual([12, 44]);
     expect(restored.viewState.journalPreset).toBe('double-column');
+    expect(restored.viewState.branchUnit).toBe('years');
+    expect(restored.viewState.calendarAnchor).toBeCloseTo(2024.5, 6);
+    expect(restored.viewState.supportType).toBe('sh-alrt');
+    expect(restored.viewState.supportScale).toBe('0-100');
+    expect(restored.viewState.bracketRule).toBe('monophyletic');
+    expect(restored.viewState.expandLegendRows).toBe(true);
+    expect(restored.viewState.tracks[0]?.hideLegend).toBe(true);
+  });
+});
+
+describe('v0.4 Publication Integrity: Branch Units, Support Semantics, Autapomorphy & ML 205-tip Fixture', () => {
+  const ML_DIR = resolve(REPO_ROOT, 'qa/fixtures/ml_outbreak_205_11orf');
+  const readMl = (name: string) => readFileSync(resolve(ML_DIR, name), 'utf-8');
+
+  it('infers explicit branchUnit (years vs substitutions) and preserves it across ladderize & reroot', () => {
+    const beast = parseNexus(readFixture('beast_mcc_80.nexus'));
+    expect(beast.branchUnit).toBe('years');
+    expect(beast.calendarAnchor).toBeGreaterThan(2022);
+
+    const beastLad = ladderizeTree(beast, 'down');
+    expect(beastLad.branchUnit).toBe('years');
+    expect(beastLad.calendarAnchor).toBeCloseTo(beast.calendarAnchor!, 5);
+
+    const beastReroot = rerootAtBranch(beast, 10, 0.4);
+    expect(beastReroot.branchUnit).toBe('years');
+
+    const mlTree = parseNewick(readMl('tree.nwk'));
+    const mlMeta = parseMetadataTable(readMl('metadata.tsv'), mlTree);
+    const mlDates = resolveTipDates(mlTree, mlMeta, 'date');
+    const mlTempEst = computeTempEst(mlTree, mlDates);
+
+    expect(mlTree.tipCount).toBe(205);
+    expect(mlTree.branchUnit).toBe('substitutions');
+    expect(inferBranchUnit(mlTree, mlTempEst).branchUnit).toBe('substitutions');
+    expect(mlTempEst.slope).toBeLessThan(0.01);
+    expect(mlTempEst.points.filter((p) => p.isOutlier).length).toBeGreaterThanOrEqual(2);
+
+    // Auspice tree with num_date defaults to 'years'
+    const auspice = parseAuspiceJson(
+      JSON.stringify({
+        tree: {
+          name: 'root',
+          node_attrs: { num_date: { value: 2021.0 } },
+          children: [
+            { name: 'A', node_attrs: { num_date: { value: 2022.5 } } },
+            { name: 'B', node_attrs: { num_date: { value: 2024.0 } } },
+          ],
+        },
+      })
+    );
+    expect(auspice.branchUnit).toBe('years');
+  });
+
+  it('infers conservative support defaults and strictly distinguishes 0, missing, and non-numeric Node IDs', () => {
+    const beast = parseNexus(readFixture('beast_mcc_80.nexus'));
+    expect(beast.defaultSupportType).toBe('posterior');
+    expect(beast.defaultSupportScale).toBe('0-1');
+
+    const mlTree = parseNewick(readMl('tree.nwk'));
+    // Generic Newick with 0, 0.732, 0.924, 1 must NOT be hardcoded as Posterior
+    expect(mlTree.defaultSupportType).toBe('support');
+    expect(mlTree.defaultSupportScale).toBe('0-1');
+
+    // Verify 0, 0.732, 0.924, 1, and unlabeled "" are all cleanly distinguished!
+    const internalLabels = new Set<string>();
+    let zeroNode = -1;
+    let unlabeledNode = -1;
+    let strongNode = -1;
+    for (let u = 0; u < mlTree.nodeCount; u++) {
+      if (mlTree.isTip[u] || u === mlTree.rootIndex) continue;
+      const lbl = (mlTree.names[u] ?? '').trim();
+      internalLabels.add(lbl);
+      if (lbl === '0' && zeroNode === -1) zeroNode = u;
+      if (lbl === '' && unlabeledNode === -1) unlabeledNode = u;
+      if (lbl === '1' && strongNode === -1) strongNode = u;
+    }
+    expect(internalLabels.has('0')).toBe(true);
+    expect(internalLabels.has('0.732')).toBe(true);
+    expect(internalLabels.has('0.924')).toBe(true);
+    expect(internalLabels.has('1')).toBe(true);
+    expect(zeroNode).toBeGreaterThan(-1);
+    expect(unlabeledNode).toBeGreaterThan(-1);
+
+    const resZero = resolveNodeSupport(mlTree, zeroNode, 'support', 'auto');
+    expect(resZero.numericValue).toBe(0);
+    expect(resZero.normalized01).toBe(0);
+    expect(resZero.isMissing).toBe(false);
+
+    const resUnlabeled = resolveNodeSupport(mlTree, unlabeledNode, 'support', 'auto');
+    expect(resUnlabeled.numericValue).toBeNull();
+    expect(resUnlabeled.normalized01).toBeNull();
+    expect(resUnlabeled.isMissing).toBe(true);
+
+    const resStrongShAlrt = resolveNodeSupport(mlTree, strongNode, 'sh-alrt', '0-1');
+    expect(resStrongShAlrt.numericValue).toBe(1);
+    expect(resStrongShAlrt.normalized01).toBe(1);
+
+    // Non-numeric internal node IDs must stay distinct from numeric supports
+    const namedTree = parseNewick('((A:0.01,B:0.01)Clade_Alpha:0.02,(C:0.01,D:0.01)Clade_Beta:0.02);');
+    expect(namedTree.defaultSupportType).toBe('node-id');
+    expect(
+      inferSupportDefaults(
+        namedTree.annotations,
+        namedTree.names,
+        namedTree.isTip,
+        namedTree.rootIndex,
+        namedTree.sourceFormat
+      ).defaultSupportType
+    ).toBe('node-id');
+    const alphaIdx = namedTree.names.indexOf('Clade_Alpha');
+    const resAlpha = resolveNodeSupport(namedTree, alphaIdx, 'support', 'auto');
+    expect(resAlpha.numericValue).toBeNull();
+    expect(resAlpha.isNonNumericId).toBe(true);
+    expect(resAlpha.rawLabel).toBe('Clade_Alpha');
+
+    // 0-100 scale detection on bootstrap Newick
+    const pctTree = parseNewick('((A:0.01,B:0.01)98:0.02,(C:0.01,D:0.01)74:0.02);');
+    expect(pctTree.defaultSupportType).toBe('support');
+    expect(pctTree.defaultSupportScale).toBe('0-100');
+    const n98 = pctTree.names.indexOf('98');
+    expect(resolveNodeSupport(pctTree, n98, 'bootstrap', 'auto').normalized01).toBeCloseTo(0.98, 5);
+  });
+
+  it('classifies terminal CI=1 mutations as Autapomorphy, internal CI=1 as Synapomorphy, and CI<1 as Homoplasy', () => {
+    const mlTree = parseNewick(readMl('tree.nwk'));
+    const aln = parseFasta(readMl('alignment.fasta'));
+    const gff = parseGff3(readMl('genome.gff3'));
+
+    expect(aln.sequenceCount).toBe(205);
+    expect(aln.length).toBe(11000);
+    expect(gff.map((f) => f.name)).toEqual([
+      'C',
+      'prM',
+      'E',
+      'NS1',
+      'NS2A',
+      'NS2B',
+      'NS3',
+      'NS4A',
+      '2K',
+      'NS4B',
+      'NS5',
+    ]);
+
+    const pars = reconstructParsimonyMutations(mlTree, aln, gff);
+    let synapCount = 0;
+    let autapCount = 0;
+    let homoCount = 0;
+
+    for (const [nidStr, muts] of Object.entries(pars.branchMutations)) {
+      const nid = Number(nidStr);
+      const isTip = mlTree.isTip[nid] === 1;
+      for (const m of muts) {
+        expect(m.toAa).not.toBe('*');
+        expect(m.fromAa).not.toBe('*');
+        expect(m.toAa).not.toBe('X');
+        if (m.isHomoplasy || m.consistencyIndex < 1) {
+          expect(m.classification).toBe('homoplasy');
+          expect(classifyBranchMutation(m, isTip ? 1 : 2)).toBe('homoplasy');
+          homoCount++;
+        } else if (isTip) {
+          expect(m.descendantTipCount).toBe(1);
+          expect(m.classification).toBe('autapomorphy');
+          expect(classifyBranchMutation(m, 1)).toBe('autapomorphy');
+          autapCount++;
+        } else {
+          expect(m.descendantTipCount).toBeGreaterThanOrEqual(2);
+          expect(m.classification).toBe('synapomorphy');
+          expect(classifyBranchMutation(m, m.descendantTipCount)).toBe('synapomorphy');
+          synapCount++;
+        }
+      }
+    }
+
+    expect(synapCount).toBeGreaterThan(20);
+    expect(autapCount).toBeGreaterThan(10);
+    expect(homoCount).toBeGreaterThanOrEqual(4);
+  });
+
+  it('auto-skips high-cardinality (>12) categorical tracks and ignores raw numeric support labels on collapsed clades', () => {
+    const mlTree = parseNewick(readMl('tree.nwk'));
+    const mlMeta = parseMetadataTable(readMl('metadata.tsv'), mlTree);
+    expect(mlMeta.matchReport.matchedCount).toBe(205);
+
+    const divCol = mlMeta.columns.find((c) => c.name === 'division')!;
+    const stateCol = mlMeta.columns.find((c) => c.name === 'state')!;
+    const ctCol = mlMeta.columns.find((c) => c.name === 'ct_value')!;
+
+    expect(divCol.uniqueValues?.length).toBe(22);
+    expect(shouldAutoEnableMetadataColumn(divCol)).toBe(false);
+    expect(stateCol.uniqueValues?.length).toBe(5);
+    expect(shouldAutoEnableMetadataColumn(stateCol)).toBe(true);
+    expect(shouldAutoEnableMetadataColumn(ctCol)).toBe(true);
+
+    // Collapsed clade naming guard
+    expect(formatCollapsedCladeLabel('1', 203)).toBe('Collapsed clade (203 tips)');
+    expect(formatCollapsedCladeLabel('0.924', 45)).toBe('Collapsed clade (45 tips)');
+    expect(formatCollapsedCladeLabel('100', 18)).toBe('Collapsed clade (18 tips)');
+    expect(formatCollapsedCladeLabel('95/100', 12)).toBe('Collapsed clade (12 tips)');
+    expect(formatCollapsedCladeLabel('', 50)).toBe('Collapsed clade (50 tips)');
+    expect(formatCollapsedCladeLabel('Clade_G1', 34)).toBe('Clade_G1 (34 tips)');
   });
 });

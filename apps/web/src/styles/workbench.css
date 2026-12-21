@@ -134,8 +134,13 @@ body,
   white-space: nowrap;
 }
 
-.segmented button:hover {
+.segmented button:hover:not(:disabled) {
   color: var(--ink-primary);
+}
+
+.segmented button:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
 }
 
 .segmented button.active {
@@ -213,20 +218,102 @@ body,
   gap: 4px;
 }
 
+.warn-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 99px;
+  background: var(--warn);
+  display: inline-block;
+}
+
 .export-dropdown {
   position: absolute;
   right: 0;
   top: calc(100% + 4px);
-  width: 196px;
+  width: 268px;
   background: var(--bg-surface);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
-  box-shadow: 0 10px 25px rgba(15, 23, 42, 0.12);
-  padding: 4px;
+  box-shadow: 0 10px 25px rgba(15, 23, 42, 0.14);
+  padding: 6px;
   z-index: 40;
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+.export-summary {
+  background: var(--bg-shell);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 7px 8px;
+  margin-bottom: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--ink-secondary);
+}
+
+.export-summary-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.export-toggle-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 3px;
+  padding-top: 5px;
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--ink-primary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.export-toggle-row input[type='checkbox'] {
+  margin-top: 1px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.export-overflow-warn {
+  margin-top: 3px;
+  padding: 5px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--warn-soft);
+  border: 1px solid #fdba74;
+  color: #9a3412;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 10.5px;
+}
+
+.export-overflow-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.export-dropdown button.export-mini-btn {
+  padding: 2px 6px;
+  font-size: 10px;
+  font-weight: 600;
+  background: #ffffff;
+  border: 1px solid #fb923c;
+  color: #9a3412;
+  border-radius: 3px;
+  justify-content: center;
+}
+
+.export-dropdown button.export-mini-btn:hover {
+  background: #ffedd5;
 }
 
 .export-dropdown button {
@@ -680,9 +767,31 @@ body,
   color: #065f46;
 }
 
+.badge-autap {
+  background: #ede9fe;
+  color: #5b21b6;
+}
+
 .badge-homo {
   background: var(--warn-soft);
   color: #9a3412;
+}
+
+.track-count-tag {
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+}
+
+.track-kind-warn {
+  background: var(--warn-soft);
+  color: #9a3412;
+}
+
+.orf-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
 }
 
 .badge-nonsyn {

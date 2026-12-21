@@ -120,7 +120,10 @@ export function ladderizeTree(tree: PhyloTree, direction: 'up' | 'down'): PhyloT
     };
   }
 
-  return buildPhyloTree(records, tree.rootIndex, tree.sourceFormat, tree.maxTipDate);
+  return buildPhyloTree(records, tree.rootIndex, tree.sourceFormat, tree.maxTipDate, {
+    branchUnit: tree.branchUnit,
+    calendarAnchor: tree.calendarAnchor ?? tree.maxTipDate,
+  });
 }
 
 interface UndirectedNeighbor {
@@ -184,7 +187,10 @@ export function rerootAtBranch(tree: PhyloTree, childNodeIndex: number, fraction
         annotation: tree.annotations[u] ?? null,
       };
     }
-    return buildPhyloTree(records, tree.rootIndex, tree.sourceFormat, tree.maxTipDate);
+    return buildPhyloTree(records, tree.rootIndex, tree.sourceFormat, tree.maxTipDate, {
+      branchUnit: tree.branchUnit,
+      calendarAnchor: tree.calendarAnchor ?? tree.maxTipDate,
+    });
   }
 
   // Build undirected adjacency and suppress old root if degree == 2
@@ -270,7 +276,10 @@ export function rerootAtBranch(tree: PhyloTree, childNodeIndex: number, fraction
   // Silence unused variable warning while documenting suppression
   void suppressedOldRoot;
 
-  return buildPhyloTree(records, rootRec, tree.sourceFormat, tree.maxTipDate);
+  return buildPhyloTree(records, rootRec, tree.sourceFormat, tree.maxTipDate, {
+    branchUnit: tree.branchUnit,
+    calendarAnchor: tree.calendarAnchor ?? tree.maxTipDate,
+  });
 }
 
 /**

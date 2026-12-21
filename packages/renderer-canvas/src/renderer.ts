@@ -266,6 +266,23 @@ function renderSceneDirectVector(
             ctx.fillStyle = rc.fill!;
             lastFillStyle = rc.fill!;
           }
+          if (rc.meta?.role === 'track-cell') {
+            const totalScale = camera.scale * dpr;
+            if (rc.width * totalScale >= 1.5 && rc.height * totalScale >= 1.5) {
+              // Snap shared cell edges to exact device pixels so adjacent heatmap rows
+              // never bleed white sub-pixel anti-aliasing seams on Canvas 2D (matching PDF parity)
+              const px0 = Math.round((rc.x * camera.scale + camera.offsetX) * dpr);
+              const px1 = Math.round(((rc.x + rc.width) * camera.scale + camera.offsetX) * dpr);
+              const py0 = Math.round((rc.y * camera.scale + camera.offsetY) * dpr);
+              const py1 = Math.round(((rc.y + rc.height) * camera.scale + camera.offsetY) * dpr);
+              const sx = (px0 / dpr - camera.offsetX) / camera.scale;
+              const sy = (py0 / dpr - camera.offsetY) / camera.scale;
+              const sw = Math.max(1, px1 - px0) / totalScale;
+              const sh = Math.max(1, py1 - py0) / totalScale;
+              ctx.fillRect(sx, sy, sw, sh);
+              break;
+            }
+          }
           ctx.fillRect(rc.x, rc.y, rc.width, rc.height);
         } else {
           ctx.globalAlpha = alpha;
@@ -325,24 +342,66 @@ function renderSceneDirectVector(
       }
 
       case 'path': {
-        flushLines();
         const p: ScenePath = node;
+        if (p.cubicCurve && !p.fill && p.stroke) {
+          const [x0, y0, c1x, c1y, c2x, c2y, x1, y1] = p.cubicCurve;
+          const alpha = p.opacity ?? 1;
+          const cap = p.lineCap ?? 'butt';
+          const sw = p.strokeWidth ?? 0.6;
+          const dashStr = p.dash ? p.dash.join(',') : '';
+          const key = `${p.stroke}|${sw.toFixed(3)}|${cap}|${dashStr}|${alpha.toFixed(2)}`;
+          if (key !== activeLineKey) {
+            flushLines();
+            activeLineKey = key;
+            activeLineColor = p.stroke;
+            activeLineWidth = sw;
+            activeLineCap = cap;
+            activeLineDash = p.dash;
+            activeLineAlpha = alpha;
+            ctx.beginPath();
+          }
+          ctx.moveTo(x0, y0);
+          ctx.bezierCurveTo(c1x, c1y, c2x, c2y, x1, y1);
+          break;
+        }
+        flushLines();
         ctx.globalAlpha = p.opacity ?? 1;
         lastFillAlpha = ctx.globalAlpha;
-        const p2d = new Path2D(p.d);
-        if (p.fill) {
-          ctx.fillStyle = p.fill;
-          lastFillStyle = p.fill;
-          ctx.fill(p2d);
-        }
-        if (p.stroke) {
-          ctx.strokeStyle = p.stroke;
-          ctx.lineWidth = p.strokeWidth ?? 0.6;
-          ctx.lineCap = p.lineCap ?? 'butt';
-          ctx.lineJoin = p.lineJoin ?? 'miter';
-          ctx.setLineDash(p.dash ? [...p.dash] : []);
-          ctx.stroke(p2d);
-          ctx.setLineDash([]);
+        if (p.cubicCurve) {
+          const [x0, y0, c1x, c1y, c2x, c2y, x1, y1] = p.cubicCurve;
+          ctx.beginPath();
+          ctx.moveTo(x0, y0);
+          ctx.bezierCurveTo(c1x, c1y, c2x, c2y, x1, y1);
+          if (p.fill) {
+            ctx.fillStyle = p.fill;
+            lastFillStyle = p.fill;
+            ctx.fill();
+          }
+          if (p.stroke) {
+            ctx.strokeStyle = p.stroke;
+            ctx.lineWidth = p.strokeWidth ?? 0.6;
+            ctx.lineCap = p.lineCap ?? 'butt';
+            ctx.lineJoin = p.lineJoin ?? 'miter';
+            ctx.setLineDash(p.dash ? [...p.dash] : []);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
+        } else {
+          const p2d = new Path2D(p.d);
+          if (p.fill) {
+            ctx.fillStyle = p.fill;
+            lastFillStyle = p.fill;
+            ctx.fill(p2d);
+          }
+          if (p.stroke) {
+            ctx.strokeStyle = p.stroke;
+            ctx.lineWidth = p.strokeWidth ?? 0.6;
+            ctx.lineCap = p.lineCap ?? 'butt';
+            ctx.lineJoin = p.lineJoin ?? 'miter';
+            ctx.setLineDash(p.dash ? [...p.dash] : []);
+            ctx.stroke(p2d);
+            ctx.setLineDash([]);
+          }
         }
         ctx.globalAlpha = 1;
         lastFillAlpha = 1;

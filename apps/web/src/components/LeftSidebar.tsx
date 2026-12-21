@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Search,
   ArrowDownWideNarrow,
@@ -10,16 +10,34 @@ import {
   AlertTriangle,
   ChevronLeft,
   ChevronRight,
+  Sparkles,
+  Focus,
+  LayoutGrid,
 } from 'lucide-react';
 import type {
   BracketGroupingRule,
+  BranchColorMode,
+  BranchGeometryStyle,
   ContinuousPaletteName,
+  EditorialPaletteId,
+  SpotlightMode,
+  SupportLabelDisplay,
   SupportScale,
   SupportType,
+  TipAlignment,
+  TipFontSizePreset,
   TipLabelMode,
 } from '@viralphy/core';
 import { getBuiltInDemos } from '../demos/datasets.js';
 import { useWorkbenchStore } from '../store/workbenchStore.js';
+
+const TIP_FONT_PRESETS: Array<{ id: TipFontSizePreset; label: string; title: string }> = [
+  { id: 'auto', label: 'Auto', title: 'Automatic tip font size' },
+  { id: 'xs', label: 'XS', title: 'Extra small (4.5 pt — fits denser trees)' },
+  { id: 's', label: 'S', title: 'Small (5.5 pt)' },
+  { id: 'm', label: 'M', title: 'Medium (7.0 pt)' },
+  { id: 'l', label: 'L', title: 'Large (9.0 pt)' },
+];
 
 export const LeftSidebar: React.FC = () => {
   const demos = getBuiltInDemos();
@@ -31,6 +49,7 @@ export const LeftSidebar: React.FC = () => {
   const features = useWorkbenchStore((s) => s.features);
   const recombination = useWorkbenchStore((s) => s.recombination);
   const searchMatches = useWorkbenchStore((s) => s.searchMatches);
+  const searchRegexError = useWorkbenchStore((s) => s.searchRegexError);
   const viewState = useWorkbenchStore((s) => s.viewState);
   const clickMode = useWorkbenchStore((s) => s.clickMode);
   const metrics = useWorkbenchStore((s) => s.metrics);
@@ -39,6 +58,8 @@ export const LeftSidebar: React.FC = () => {
   const loadDemo = useWorkbenchStore((s) => s.loadDemo);
   const setSearchQuery = useWorkbenchStore((s) => s.setSearchQuery);
   const updateViewState = useWorkbenchStore((s) => s.updateViewState);
+  const setPalette = useWorkbenchStore((s) => s.setPalette);
+  const applyEditorialPreset = useWorkbenchStore((s) => s.applyEditorialPreset);
   const toggleTrackVisibility = useWorkbenchStore((s) => s.toggleTrackVisibility);
   const toggleTrackLegend = useWorkbenchStore((s) => s.toggleTrackLegend);
   const setTrackPalette = useWorkbenchStore((s) => s.setTrackPalette);
@@ -49,11 +70,36 @@ export const LeftSidebar: React.FC = () => {
   const clearFocalTips = useWorkbenchStore((s) => s.clearFocalTips);
   const zoomGenomeWindow = useWorkbenchStore((s) => s.zoomGenomeWindow);
 
+  // Collapsible DEMO DATASETS accordion: auto-collapses once user files are loaded
+  const [demoOpen, setDemoOpen] = useState(true);
+  useEffect(() => {
+    if (activeDemoId === null && tree !== null) {
+      setDemoOpen(false);
+    }
+  }, [activeDemoId, tree]);
+
   const categoricalCols = metadata?.columns.filter((c) => c.kind === 'categorical') ?? [];
+  const traitCols =
+    metadata?.columns.filter((c) => c.kind === 'categorical' || c.kind === 'continuous') ?? [];
+  const shapeEligibleCols = categoricalCols.filter(
+    (c) => (c.uniqueValues?.length ?? 0) >= 2 && (c.uniqueValues?.length ?? 0) <= 6
+  );
   const colMetaByName = new Map(metadata?.columns.map((c) => [c.name, c]) ?? []);
   const win = viewState.genomeWindow ?? (alignment ? ([1, alignment.length] as const) : null);
   const activeLabelMode: TipLabelMode = viewState.tipLabelMode ?? (viewState.showTipLabels ? 'auto' : 'off');
   const resolvedLabelMode = scene?.resolvedTipLabelMode ?? 'all';
+  const activeTipAlignment: TipAlignment = viewState.tipAlignment ?? 'aligned';
+  const activeTipFontSize: TipFontSizePreset = viewState.tipFontSize ?? 'auto';
+  const activeBranchGeometry: BranchGeometryStyle = viewState.branchGeometry ?? 'orthogonal';
+  const activeBranchColorMode: BranchColorMode = viewState.branchColorMode ?? 'clade-consensus';
+  const activePalette: EditorialPaletteId = viewState.palette ?? 'nature-editorial';
+  const activeSupportLabels: SupportLabelDisplay = viewState.supportLabelDisplay ?? 'off';
+  const activeSpotlightMode: SpotlightMode = viewState.spotlight?.mode ?? 'off';
+  const spotlightColMeta =
+    viewState.spotlight?.mode === 'metadata'
+      ? categoricalCols.find((c) => c.name === viewState.spotlight?.column) ?? null
+      : null;
+
   const showBracketPicker =
     categoricalCols.length > 0 &&
     viewState.layoutMode !== 'circular' &&
@@ -112,41 +158,126 @@ export const LeftSidebar: React.FC = () => {
     zoomGenomeWindow([nextStart, nextEnd]);
   };
 
+  const handleSpotlightModeChange = (mode: SpotlightMode) => {
+    if (mode === 'off') {
+      updateViewState({ spotlight: null });
+      return;
+    }
+    if (mode === 'selection') {
+      updateViewState({ spotlight: { mode: 'selection' } });
+      return;
+    }
+    const defaultCol =
+      categoricalCols.find((c) => /season|year|wave|clade|lineage/i.test(c.name)) ??
+      categoricalCols[0];
+    if (!defaultCol) {
+      updateViewState({ spotlight: null });
+      return;
+    }
+    const vals = (defaultCol.uniqueValues ?? []).filter(
+      (v) => !/^(outgroup|unknown|other|na|none)$/i.test(v.trim())
+    );
+    const pick = vals.length > 0 ? vals[vals.length - 1]! : defaultCol.uniqueValues?.[0];
+    updateViewState({
+      spotlight: {
+        mode: 'metadata',
+        column: defaultCol.name,
+        values: pick ? [pick] : [],
+      },
+    });
+  };
+
+  const toggleSpotlightValue = (val: string) => {
+    if (viewState.spotlight?.mode !== 'metadata' || !viewState.spotlight.column) return;
+    const current = new Set(viewState.spotlight.values ?? []);
+    if (current.has(val)) {
+      if (current.size > 1) current.delete(val);
+    } else {
+      current.add(val);
+    }
+    updateViewState({
+      spotlight: {
+        mode: 'metadata',
+        column: viewState.spotlight.column,
+        values: Array.from(current),
+      },
+    });
+  };
+
   return (
     <aside className="sidebar" aria-label="Workbench controls">
-      {/* 1. Built-in One-Click Demo Datasets */}
+      {/* 1. Collapsible Demo Datasets Accordion + Pinned Import Diagnostics */}
       <section className="sidebar-section">
-        <h2 className="section-title">
-          <span>Demo Datasets</span>
-          <span className="mono" style={{ fontWeight: 400 }}>Offline</span>
-        </h2>
-        <div className="demo-pills">
-          {demos.map((d) => (
-            <button
-              key={d.id}
-              id={`demo-${d.id}`}
-              data-testid={`demo-${d.id}`}
-              className={`demo-btn ${activeDemoId === d.id ? 'active' : ''}`}
-              onClick={() => void loadDemo(d.id)}
-              disabled={busy}
+        <button
+          type="button"
+          className="accordion-header"
+          data-testid="demo-accordion-toggle"
+          aria-expanded={demoOpen}
+          onClick={() => setDemoOpen((o) => !o)}
+        >
+          <span>
+            DEMO DATASETS ({demos.length}) {demoOpen ? '▾' : '▸'}
+          </span>
+          <span className="mono" style={{ fontWeight: 400, fontSize: 10 }}>
+            Offline
+          </span>
+        </button>
+
+        {demoOpen && (
+          <div className="demo-pills" data-testid="demo-accordion-body" style={{ marginTop: 7 }}>
+            {demos.map((d) => (
+              <button
+                key={d.id}
+                id={`demo-${d.id}`}
+                data-testid={`demo-${d.id}`}
+                className={`demo-btn ${activeDemoId === d.id ? 'active' : ''}`}
+                onClick={() => void loadDemo(d.id)}
+                disabled={busy}
+              >
+                <span className="demo-btn-title">{d.shortLabel}</span>
+                <span className="demo-btn-sub">{d.subtitle}</span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {tree && (
+          <div className="import-diag-strip" data-testid="import-diagnostics-bar">
+            <span className="mono">{tree.tipCount.toLocaleString()} tips</span>
+            {metadata && (
+              <span
+                className={`mono ${metadata.matchReport.unmatchedTreeTips.length > 0 ? 'diag-pill-warn' : 'diag-pill-ok'}`}
+                title="Metadata rows matched to tree tip labels"
+              >
+                {metadata.matchReport.matchedCount}/{metadata.matchReport.totalTreeTips} matched
+              </span>
+            )}
+            <span
+              className={`mono ${tree.diagnostics.zeroLengthBranchCount > 0 ? 'diag-pill-warn' : ''}`}
+              title="Count of branches with branch length = 0"
             >
-              <span className="demo-btn-title">{d.shortLabel}</span>
-              <span className="demo-btn-sub">{d.subtitle}</span>
-            </button>
-          ))}
-        </div>
+              {tree.diagnostics.zeroLengthBranchCount} zero-len
+            </span>
+          </div>
+        )}
       </section>
 
       {/* 2. Search & Tree Operations */}
       <section className="sidebar-section">
         <h2 className="section-title">
           <span>Search &amp; Tree Ops</span>
-          {viewState.searchQuery && (
-            <span className="mono">{searchMatches.length} hit{searchMatches.length === 1 ? '' : 's'}</span>
-          )}
+          {searchRegexError ? (
+            <span className="mono" style={{ color: 'var(--danger)' }} data-testid="search-status-badge">
+              Invalid regex
+            </span>
+          ) : viewState.searchQuery ? (
+            <span className="mono" data-testid="search-status-badge">
+              {searchMatches.length} hit{searchMatches.length === 1 ? '' : 's'}
+            </span>
+          ) : null}
         </h2>
 
-        <div style={{ position: 'relative', marginBottom: 8 }}>
+        <div style={{ position: 'relative', marginBottom: searchRegexError ? 4 : 8 }}>
           <Search
             size={12}
             style={{ position: 'absolute', left: 8, top: 8, color: 'var(--ink-muted)', pointerEvents: 'none' }}
@@ -155,14 +286,20 @@ export const LeftSidebar: React.FC = () => {
             id="search-tips-input"
             data-testid="search-tips-input"
             type="text"
-            className="input-text"
+            className={`input-text ${searchRegexError ? 'input-error' : ''}`}
             style={{ paddingLeft: 26 }}
             placeholder="Regex search tips & metadata…"
+            aria-invalid={Boolean(searchRegexError)}
             value={viewState.searchQuery}
             onChange={(e) => void setSearchQuery(e.target.value)}
             disabled={!tree}
           />
         </div>
+        {searchRegexError && (
+          <div className="search-error-msg" role="alert" data-testid="search-regex-error">
+            Syntax error ({searchRegexError}) — keeping last valid selection
+          </div>
+        )}
 
         <div className="btn-row" style={{ marginBottom: 8 }}>
           <button
@@ -226,7 +363,7 @@ export const LeftSidebar: React.FC = () => {
         </div>
       </section>
 
-      {/* 3. Figure Layers & Dimensions */}
+      {/* 3. Figure Style, Editorial Presets & Storytelling Modes */}
       <section className="sidebar-section">
         <h2 className="section-title">
           <span>Figure Style</span>
@@ -235,8 +372,132 @@ export const LeftSidebar: React.FC = () => {
           </span>
         </h2>
 
+        {/* One-click Editorial Figure Presets */}
+        <div className="preset-strip" role="group" aria-label="Editorial style presets">
+          <button
+            type="button"
+            data-testid="preset-editorial-minimal"
+            className={`preset-btn ${viewState.editorialPreset === 'editorial-minimal' ? 'active' : ''}`}
+            onClick={() => applyEditorialPreset('editorial-minimal')}
+            disabled={!tree}
+            title="Nature Editorial palette, Curved branches, At Tips alignment, Tip Colour + Shape markers, zero side heatmaps"
+          >
+            <Sparkles size={11} />
+            <span>Editorial Minimal</span>
+          </button>
+          <button
+            type="button"
+            data-testid="preset-spotlight-focus"
+            className={`preset-btn ${viewState.editorialPreset === 'spotlight-focus' ? 'active' : ''}`}
+            onClick={() => applyEditorialPreset('spotlight-focus')}
+            disabled={!tree}
+            title="Dim background lineages and highlight the most recent/focal category with focal-only tip labels"
+          >
+            <Focus size={11} />
+            <span>Spotlight Focus</span>
+          </button>
+          <button
+            type="button"
+            data-testid="preset-surveillance-matrix"
+            className={`preset-btn ${viewState.editorialPreset === 'surveillance-matrix' ? 'active' : ''}`}
+            onClick={() => applyEditorialPreset('surveillance-matrix')}
+            disabled={!tree}
+            title="Orthogonal branches, Aligned tips, harmonized metadata strips & flat GFF3 ORF/SNP track"
+          >
+            <LayoutGrid size={11} />
+            <span>Surveillance Matrix</span>
+          </button>
+        </div>
+
+        {/* Editorial Palette */}
+        <div className="field-row" style={{ marginTop: 6 }}>
+          <span>Palette</span>
+          <select
+            id="palette-select"
+            data-testid="palette-select"
+            className="select-compact"
+            style={{ maxWidth: 140, height: 24, fontSize: 11 }}
+            value={activePalette}
+            onChange={(e) => setPalette(e.target.value as EditorialPaletteId)}
+            disabled={!tree}
+          >
+            <option value="nature-editorial">Nature Editorial</option>
+            <option value="okabe-ito">Okabe-Ito</option>
+            <option value="monochrome-accent">Monochrome + Accent</option>
+            <option value="viridis-soft">Viridis Soft</option>
+          </select>
+        </div>
+
+        {/* Branch Geometry Style */}
+        <div className="field-row" style={{ marginTop: 6 }}>
+          <span>Branch Style</span>
+          <div className="segmented" role="group" aria-label="Branch geometry style">
+            {(['orthogonal', 'curved', 'slanted'] as const).map((geom) => (
+              <button
+                key={geom}
+                type="button"
+                data-testid={`branch-style-${geom}`}
+                style={{ padding: '2px 6px', fontSize: 10.5 }}
+                className={activeBranchGeometry === geom ? 'active' : ''}
+                onClick={() => updateViewState({ branchGeometry: geom })}
+                disabled={!tree || viewState.layoutMode === 'circular'}
+              >
+                {geom === 'orthogonal' ? 'Ortho' : geom === 'curved' ? 'Curved' : 'Slanted'}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Tip Alignment */}
+        <div className="field-row" style={{ marginTop: 6 }}>
+          <span>Tip Alignment</span>
+          <div className="segmented" role="group" aria-label="Tip label alignment">
+            <button
+              type="button"
+              data-testid="tip-align-aligned"
+              style={{ padding: '2px 7px', fontSize: 10.5 }}
+              className={activeTipAlignment === 'aligned' ? 'active' : ''}
+              onClick={() => updateViewState({ tipAlignment: 'aligned' })}
+              disabled={!tree || viewState.layoutMode === 'circular'}
+            >
+              Aligned
+            </button>
+            <button
+              type="button"
+              data-testid="tip-align-at-tips"
+              style={{ padding: '2px 7px', fontSize: 10.5 }}
+              className={activeTipAlignment === 'at-tips' ? 'active' : ''}
+              onClick={() => updateViewState({ tipAlignment: 'at-tips' })}
+              disabled={!tree || viewState.layoutMode === 'circular'}
+            >
+              At Tips
+            </button>
+          </div>
+        </div>
+
+        {/* Tip Font Size Presets */}
+        <div className="field-row" style={{ marginTop: 6 }}>
+          <span>Tip Font Size</span>
+          <div className="segmented" role="group" aria-label="Tip label font size">
+            {TIP_FONT_PRESETS.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                data-testid={`tip-font-${p.id}`}
+                style={{ padding: '2px 5px', fontSize: 10 }}
+                className={activeTipFontSize === p.id ? 'active' : ''}
+                onClick={() => updateViewState({ tipFontSize: p.id })}
+                disabled={!tree}
+                title={p.title}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
         {viewState.journalPreset === 'custom' && (
-          <div className="field-row" style={{ marginBottom: 6 }}>
+          <div className="field-row" style={{ marginTop: 6, marginBottom: 6 }}>
             <label>
               W (mm)
               <input
@@ -270,6 +531,7 @@ export const LeftSidebar: React.FC = () => {
 
         <label
           className="checkbox-row"
+          style={{ marginTop: 6 }}
           title={
             (tree?.tipCount ?? 0) > 350
               ? 'Disabled for massive trees (>350 tips); fixed journal height keeps figures compact'
@@ -304,7 +566,15 @@ export const LeftSidebar: React.FC = () => {
             <option value="auto">
               Auto
               {activeLabelMode === 'auto' && scene
-                ? ` (${resolvedLabelMode === 'clade-brackets' ? 'Brackets' : resolvedLabelMode === 'all' ? 'All' : 'Off'})`
+                ? ` (${
+                    scene.spotlightActive
+                      ? 'Spotlight'
+                      : resolvedLabelMode === 'clade-brackets'
+                        ? 'Brackets'
+                        : resolvedLabelMode === 'all'
+                          ? 'All'
+                          : 'Off'
+                  })`
                 : ''}
             </option>
             <option value="all">All</option>
@@ -356,6 +626,15 @@ export const LeftSidebar: React.FC = () => {
               </div>
             )}
             <label className="checkbox-row" style={{ padding: 0, fontSize: 11 }}>
+              <span>Clade Background Wash (8%)</span>
+              <input
+                type="checkbox"
+                data-testid="toggle-clade-washes"
+                checked={Boolean(viewState.showCladeWashes)}
+                onChange={(e) => updateViewState({ showCladeWashes: e.target.checked })}
+              />
+            </label>
+            <label className="checkbox-row" style={{ padding: 0, fontSize: 11 }}>
               <span>Show Caption on Figure</span>
               <input
                 type="checkbox"
@@ -370,7 +649,11 @@ export const LeftSidebar: React.FC = () => {
         {activeLabelMode === 'focal' && (
           <div className="diag-box" style={{ marginTop: 4, marginBottom: 6, gap: 5 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span>Focal Callouts (Search / Filter / Pin)</span>
+              <span data-testid="focal-callout-count">
+                {scene
+                  ? `${scene.stats.visibleTipLabels}/${scene.stats.totalFocalCandidates} focal callouts`
+                  : 'Focal Callouts'}
+              </span>
               {(pinnedFocalCount > 0 || viewState.focalCategoryFilter) && (
                 <button className="btn btn-xs" style={{ padding: '1px 5px', fontSize: 10 }} onClick={clearFocalTips}>
                   Clear
@@ -437,12 +720,181 @@ export const LeftSidebar: React.FC = () => {
             data-testid="toggle-leader-lines"
             type="checkbox"
             checked={viewState.showTipLeaderLines ?? true}
-            disabled={viewState.layoutMode === 'circular' || resolvedLabelMode !== 'all'}
+            disabled={
+              viewState.layoutMode === 'circular' ||
+              activeTipAlignment === 'at-tips' ||
+              (resolvedLabelMode !== 'all' && resolvedLabelMode !== 'focal')
+            }
             onChange={(e) => updateViewState({ showTipLeaderLines: e.target.checked })}
           />
         </label>
 
-        <div style={{ marginTop: 4, marginBottom: 4 }}>
+        {/* Focus + Context Spotlight Mode */}
+        <div className="field-row" style={{ marginTop: 6 }}>
+          <span>Spotlight Focus</span>
+          <select
+            id="spotlight-mode-select"
+            data-testid="spotlight-mode-select"
+            className="select-compact"
+            style={{ maxWidth: 136, height: 24, fontSize: 11 }}
+            value={activeSpotlightMode}
+            onChange={(e) => handleSpotlightModeChange(e.target.value as SpotlightMode)}
+            disabled={!tree}
+          >
+            <option value="off">Off</option>
+            <option value="metadata" disabled={categoricalCols.length === 0}>
+              Metadata Value
+            </option>
+            <option value="selection">Active Search / Pinned</option>
+          </select>
+        </div>
+
+        {activeSpotlightMode === 'metadata' && viewState.spotlight && (
+          <div className="diag-box" style={{ marginTop: 4, marginBottom: 4, gap: 5 }} data-testid="spotlight-controls">
+            <div className="field-row" style={{ marginTop: 0 }}>
+              <span style={{ color: 'var(--ink-muted)' }}>Column</span>
+              <select
+                data-testid="spotlight-column-select"
+                className="select-compact"
+                style={{ maxWidth: 132, height: 22, fontSize: 11 }}
+                value={viewState.spotlight.column ?? ''}
+                onChange={(e) => {
+                  const colName = e.target.value;
+                  const metaCol = categoricalCols.find((c) => c.name === colName);
+                  const firstVal = metaCol?.uniqueValues?.[0];
+                  updateViewState({
+                    spotlight: {
+                      mode: 'metadata',
+                      column: colName,
+                      values: firstVal ? [firstVal] : [],
+                    },
+                  });
+                }}
+              >
+                {categoricalCols.map((c) => (
+                  <option key={c.name} value={c.name}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {spotlightColMeta && (
+              <div className="spotlight-chips" data-testid="spotlight-value-chips">
+                {(spotlightColMeta.uniqueValues ?? []).slice(0, 14).map((val) => {
+                  const isActive = (viewState.spotlight?.values ?? []).includes(val);
+                  return (
+                    <button
+                      key={val}
+                      type="button"
+                      data-testid={`spotlight-value-${val}`}
+                      className={`spotlight-chip ${isActive ? 'active' : ''}`}
+                      onClick={() => toggleSpotlightValue(val)}
+                    >
+                      {val}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {activeSpotlightMode === 'selection' && (
+          <div className="diag-box" style={{ marginTop: 4, marginBottom: 4 }} data-testid="spotlight-selection-note">
+            <span className="mono" style={{ fontSize: 10 }}>
+              Spotlighted: {scene?.spotlightCount ?? 0} tip(s) from search / pinned / brush
+            </span>
+          </div>
+        )}
+
+        {/* Tip-Node Colour & Shape Encoding */}
+        {traitCols.length > 0 && (
+          <div className="field-row" style={{ marginTop: 6 }}>
+            <span>Tip Node Colour</span>
+            <select
+              id="tip-node-color-select"
+              data-testid="tip-node-color-select"
+              className="select-compact"
+              style={{ maxWidth: 132, height: 24, fontSize: 11 }}
+              value={viewState.tipNodeColorBy ?? ''}
+              onChange={(e) => updateViewState({ tipNodeColorBy: e.target.value || null })}
+              disabled={!tree}
+            >
+              <option value="">None</option>
+              {traitCols.map((c) => (
+                <option key={c.name} value={c.name}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {shapeEligibleCols.length > 0 && (
+          <div className="field-row" style={{ marginTop: 4 }}>
+            <span>Tip Node Shape</span>
+            <select
+              id="tip-node-shape-select"
+              data-testid="tip-node-shape-select"
+              className="select-compact"
+              style={{ maxWidth: 132, height: 24, fontSize: 11 }}
+              value={viewState.tipNodeShapeBy ?? ''}
+              onChange={(e) => updateViewState({ tipNodeShapeBy: e.target.value || null })}
+              disabled={!tree}
+            >
+              <option value="">None</option>
+              {shapeEligibleCols.map((c) => (
+                <option key={c.name} value={c.name}>
+                  {c.name} ({c.uniqueValues?.length})
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {/* Color Branches + Internal Branch Colouring Mode */}
+        {categoricalCols.length > 0 && (
+          <>
+            <div className="field-row" style={{ marginTop: 4 }}>
+              <span>Color Branches</span>
+              <select
+                id="color-branches-select"
+                data-testid="color-branches-select"
+                className="select-compact"
+                style={{ maxWidth: 132, height: 24, fontSize: 11 }}
+                value={viewState.colorBranchesBy ?? ''}
+                onChange={(e) => updateViewState({ colorBranchesBy: e.target.value || null })}
+              >
+                <option value="">Uniform Slate</option>
+                {categoricalCols.map((c) => (
+                  <option key={c.name} value={c.name}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {viewState.colorBranchesBy && (
+              <div className="field-row" style={{ marginTop: 4 }}>
+                <span style={{ color: 'var(--ink-muted)' }}>Branch Colouring</span>
+                <select
+                  id="branch-color-mode-select"
+                  data-testid="branch-color-mode-select"
+                  className="select-compact"
+                  style={{ maxWidth: 132, height: 22, fontSize: 10.5 }}
+                  value={activeBranchColorMode}
+                  onChange={(e) =>
+                    updateViewState({ branchColorMode: e.target.value as BranchColorMode })
+                  }
+                >
+                  <option value="clade-consensus">Exact Clade Consensus</option>
+                  <option value="fitch-ancestral">Fitch Ancestral</option>
+                </select>
+              </div>
+            )}
+          </>
+        )}
+
+        <div style={{ marginTop: 6, marginBottom: 4 }}>
           <div className="field-row" style={{ marginTop: 0 }}>
             <span>Branch Width</span>
             <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
@@ -492,6 +944,26 @@ export const LeftSidebar: React.FC = () => {
             onChange={(e) => updateViewState({ showNodeSupports: e.target.checked })}
           />
         </label>
+
+        {viewState.showNodeSupports && (
+          <div className="field-row" style={{ marginTop: 2, marginBottom: 2 }}>
+            <span style={{ color: 'var(--ink-muted)' }}>Support Labels</span>
+            <select
+              id="support-labels-select"
+              data-testid="support-labels-select"
+              className="select-compact"
+              style={{ height: 22, fontSize: 11, padding: '0 4px', maxWidth: 110 }}
+              value={activeSupportLabels}
+              onChange={(e) =>
+                updateViewState({ supportLabelDisplay: e.target.value as SupportLabelDisplay })
+              }
+              disabled={!tree}
+            >
+              <option value="off">Off (Dots only)</option>
+              <option value="thresholded">Thresholded</option>
+            </select>
+          </div>
+        )}
 
         <div className="field-row" style={{ marginTop: 2, marginBottom: 4 }}>
           <span style={{ color: 'var(--ink-muted)' }}>Support Type</span>
@@ -546,22 +1018,18 @@ export const LeftSidebar: React.FC = () => {
           />
         </label>
 
-        {categoricalCols.length > 0 && (
-          <div className="field-row">
-            <span>Color Branches</span>
-            <select
-              className="select-compact"
-              style={{ maxWidth: 130 }}
-              value={viewState.colorBranchesBy ?? ''}
-              onChange={(e) => updateViewState({ colorBranchesBy: e.target.value || null })}
+        {viewState.showLegends && (
+          <div className="field-row" style={{ marginTop: 2 }}>
+            <span style={{ color: 'var(--ink-muted)' }}>Legend Density</span>
+            <button
+              type="button"
+              className={`btn btn-xs ${viewState.expandLegendRows ? 'btn-toggle active' : ''}`}
+              data-testid="btn-toggle-legend-expand"
+              onClick={() => updateViewState({ expandLegendRows: !viewState.expandLegendRows })}
+              disabled={!tree}
             >
-              <option value="">Uniform Slate</option>
-              {categoricalCols.map((c) => (
-                <option key={c.name} value={c.name}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
+              {viewState.expandLegendRows ? 'Compact legend' : 'Show all categories'}
+            </button>
           </div>
         )}
       </section>
@@ -636,13 +1104,16 @@ export const LeftSidebar: React.FC = () => {
               </div>
               <div className="btn-row" style={{ marginTop: 2 }}>
                 <button
+                  type="button"
                   className="btn btn-xs"
+                  data-testid="sidebar-toggle-legend-expand"
                   onClick={() => updateViewState({ expandLegendRows: !viewState.expandLegendRows })}
                 >
-                  {viewState.expandLegendRows ? 'Compact Legend' : 'Expand Legend'}
+                  {viewState.expandLegendRows ? 'Compact legend' : 'Show all categories'}
                 </button>
                 {overflowItems[0]?.column && (
                   <button
+                    type="button"
                     className="btn btn-xs"
                     onClick={() => toggleTrackLegend(overflowItems[0]!.column!)}
                   >
@@ -730,13 +1201,16 @@ export const LeftSidebar: React.FC = () => {
 
               <div className="btn-row" style={{ marginBottom: 6 }}>
                 <button
+                  type="button"
                   className="btn btn-xs"
                   data-testid="genome-full"
                   onClick={() => zoomGenomeWindow(null)}
+                  title="Show full genome alignment"
                 >
-                  Full Genome
+                  Full
                 </button>
                 <button
+                  type="button"
                   className="btn btn-xs"
                   data-testid="genome-pan-left"
                   onClick={() => panGenome(-1)}
@@ -747,6 +1221,7 @@ export const LeftSidebar: React.FC = () => {
                   <ChevronLeft size={11} />
                 </button>
                 <button
+                  type="button"
                   className="btn btn-xs"
                   data-testid="genome-pan-right"
                   onClick={() => panGenome(1)}
@@ -757,21 +1232,25 @@ export const LeftSidebar: React.FC = () => {
                   <ChevronRight size={11} />
                 </button>
                 <button
+                  type="button"
                   className="btn btn-xs"
                   data-testid="genome-zoom-out"
                   onClick={() => zoomGenome(2)}
                   disabled={win[0] <= 1 && win[1] >= alignment.length}
-                  title="Zoom out genome window (×0.5)"
+                  title="Zoom out genome window (2× wider)"
+                  aria-label="Zoom out genome window"
                 >
-                  Zoom ÷2
+                  −
                 </button>
                 <button
+                  type="button"
                   className="btn btn-xs"
                   data-testid="genome-zoom-in"
                   onClick={() => zoomGenome(0.5)}
-                  title="Zoom in genome window (×2)"
+                  title="Zoom in genome window (2× closer)"
+                  aria-label="Zoom in genome window"
                 >
-                  Zoom ×2
+                  +
                 </button>
               </div>
 

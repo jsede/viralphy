@@ -37,6 +37,8 @@ import {
   classifyBranchMutation,
   shouldAutoEnableMetadataColumn,
   formatCollapsedCladeLabel,
+  validateSearchRegex,
+  reconstructBranchTraitStates,
   type PhyloTree,
 } from '../index.js';
 
@@ -771,5 +773,111 @@ describe('v0.4 Publication Integrity: Branch Units, Support Semantics, Autapomor
     expect(formatCollapsedCladeLabel('95/100', 12)).toBe('Collapsed clade (12 tips)');
     expect(formatCollapsedCladeLabel('', 50)).toBe('Collapsed clade (50 tips)');
     expect(formatCollapsedCladeLabel('Clade_G1', 34)).toBe('Clade_G1 (34 tips)');
+  });
+});
+
+describe('v0.5 Editorial Storytelling, Regex Validation & Session Persistence', () => {
+  it('distinguishes invalid regex syntax from valid empty/non-matching queries', () => {
+    expect(validateSearchRegex('')).toMatchObject({ valid: true, error: null });
+    expect(validateSearchRegex('SYN_G6_\\d+')).toMatchObject({ valid: true, error: null });
+    expect(validateSearchRegex('^Alpha|Beta$')).toMatchObject({ valid: true, error: null });
+
+    const unclosedBracket = validateSearchRegex('[');
+    expect(unclosedBracket.valid).toBe(false);
+    expect(unclosedBracket.error).toBeTruthy();
+
+    const unclosedParen = validateSearchRegex('(G1|G2');
+    expect(unclosedParen.valid).toBe(false);
+    expect(unclosedParen.error).toBeTruthy();
+  });
+
+  it('reconstructs internal branch states via Exact Clade Consensus vs Fitch Ancestral parsimony', () => {
+    // ((A, B), (C, D)) where A=Red, B=Red, C=Red, D=Blue
+    const tree = parseNewick('((A:0.01,B:0.01)N1:0.02,(C:0.01,D:0.01)N2:0.02)Root;');
+    const meta = parseMetadataTable(
+      'taxon\tclade\nA\tRed\nB\tRed\nC\tRed\nD\tBlue\n',
+      tree
+    );
+    const n1 = tree.names.indexOf('N1');
+    const n2 = tree.names.indexOf('N2');
+    const root = tree.rootIndex;
+
+    const consensus = reconstructBranchTraitStates(tree, 'clade', meta, 'clade-consensus');
+    expect(consensus[n1]).toBe('Red');
+    expect(consensus[n2]).toBeNull(); // mixed clade {Red, Blue}
+    expect(consensus[root]).toBeNull();
+
+    const fitch = reconstructBranchTraitStates(tree, 'clade', meta, 'fitch-ancestral');
+    expect(fitch[n1]).toBe('Red');
+    // Intersection of {Red} and {Red, Blue} at root is unambiguously {Red}, resolving N2 as Red too!
+    expect(fitch[root]).toBe('Red');
+    expect(fitch[n2]).toBe('Red');
+    expect(fitch[tree.names.indexOf('D')]).toBe('Blue');
+
+    // Polytomy test: (P1=Red, P2=Red, P3=Blue) -> Fitch majority picks Red
+    const polyTree = parseNewick('(P1:0.01,P2:0.01,P3:0.01)PolyRoot;');
+    const polyMeta = parseMetadataTable('taxon\tstate\nP1\tRed\nP2\tRed\nP3\tBlue\n', polyTree);
+    const polyFitch = reconstructBranchTraitStates(polyTree, 'state', polyMeta, 'fitch-ancestral');
+    expect(polyFitch[polyTree.rootIndex]).toBe('Red');
+  });
+
+  it('preserves all v0.5 editorial style properties through .vphy round-trip', () => {
+    const session = createVphySession('Editorial v0.5 Session', {
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      widthMm: 174,
+      heightMm: 125,
+      editorialPreset: 'editorial-minimal',
+      palette: 'monochrome-accent',
+      tipAlignment: 'at-tips',
+      tipFontSize: 'xs',
+      branchGeometry: 'curved',
+      branchColorMode: 'fitch-ancestral',
+      tipNodeColorBy: 'clade',
+      tipNodeShapeBy: 'host',
+      spotlight: { mode: 'metadata', column: 'clade', values: ['G6'] },
+      supportLabelDisplay: 'off',
+      showCladeWashes: true,
+      expandLegendRows: true,
+      ladderize: 'down',
+      collapsedNodeIds: [],
+      showTipLabels: true,
+      showHpdBars: false,
+      showNodeSupports: true,
+      showScaleBar: true,
+      showLegends: true,
+      supportThreshold: 0.7,
+      showSnpTrack: false,
+      snpTrackMode: 'nt',
+      genomeWindow: null,
+      showGenomeMap: false,
+      showRecombination: false,
+      tracks: [],
+      colorBranchesBy: 'clade',
+      dateColumn: null,
+      searchQuery: '',
+      selectedNodeId: null,
+      highlightedTipIds: [],
+      showTempEstPanel: false,
+      showCladeInspector: false,
+    });
+    const raw = serializeVphySession(session);
+    const restored = parseVphySession(raw);
+    expect(restored.viewState.editorialPreset).toBe('editorial-minimal');
+    expect(restored.viewState.palette).toBe('monochrome-accent');
+    expect(restored.viewState.tipAlignment).toBe('at-tips');
+    expect(restored.viewState.tipFontSize).toBe('xs');
+    expect(restored.viewState.branchGeometry).toBe('curved');
+    expect(restored.viewState.branchColorMode).toBe('fitch-ancestral');
+    expect(restored.viewState.tipNodeColorBy).toBe('clade');
+    expect(restored.viewState.tipNodeShapeBy).toBe('host');
+    expect(restored.viewState.spotlight).toEqual({
+      mode: 'metadata',
+      column: 'clade',
+      values: ['G6'],
+    });
+    expect(restored.viewState.supportLabelDisplay).toBe('off');
+    expect(restored.viewState.showCladeWashes).toBe(true);
+    expect(restored.viewState.expandLegendRows).toBe(true);
   });
 });

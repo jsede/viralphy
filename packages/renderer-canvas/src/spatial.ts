@@ -23,6 +23,8 @@ function rolePriority(role: string | undefined): number {
       return 100;
     case 'node-support':
       return 90;
+    case 'tip-marker':
+      return 88;
     case 'tip-label':
       return 85;
     case 'branch':
@@ -59,8 +61,15 @@ export class SceneSpatialIndex {
       }
       for (const node of layer.nodes) {
         if (!node.meta?.interactive) continue;
-        // Pad hairline branches slightly so hovering/clicking a 0.6 pt line feels effortless
-        const pad = node.kind === 'line' ? 2.5 : node.kind === 'circle' ? 2.0 : 0.8;
+        // Pad hairline branches & tip markers slightly so hovering/clicking feels effortless
+        const pad =
+          node.kind === 'line'
+            ? 2.5
+            : node.kind === 'circle'
+              ? 2.0
+              : node.kind === 'path' && (node.meta.role === 'branch' || node.meta.role === 'tip-marker')
+                ? 2.0
+                : 0.8;
         items.push({
           minX: node.bbox.minX - pad,
           minY: node.bbox.minY - pad,

@@ -8,6 +8,7 @@ import {
   ChevronDown,
   ShieldCheck,
   AlertTriangle,
+  Save,
 } from 'lucide-react';
 import type { JournalPresetId, TreeLayoutMode } from '@viralphy/core';
 import { useWorkbenchStore } from '../store/workbenchStore.js';
@@ -55,7 +56,10 @@ export const TopBar: React.FC = () => {
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setExportMenuOpen(false);
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setExportMenuOpen(false);
+      }
     };
     document.addEventListener('mousedown', onDocPointerDown);
     document.addEventListener('keydown', onKeyDown);
@@ -190,6 +194,18 @@ export const TopBar: React.FC = () => {
           Mutations
         </button>
 
+        <button
+          id="btn-save-vphy"
+          data-testid="btn-save-vphy"
+          className="btn"
+          onClick={() => saveSessionVphy(true)}
+          disabled={!tree || busy}
+          title="Save portable local .vphy session (preserves tree, data, palette, layout, and editorial styling)"
+        >
+          <Save size={13} />
+          Save .vphy
+        </button>
+
         <div ref={exportWrapRef} className="export-menu-wrap">
           <button
             id="btn-export-pdf"
@@ -240,7 +256,7 @@ export const TopBar: React.FC = () => {
                       {scene.resolvedTipLabelMode === 'clade-brackets' && scene.bracketSummary
                         ? `${scene.bracketSummary.bracketCount} brackets (${scene.bracketSummary.coveredTips}/${scene.bracketSummary.totalTips})`
                         : scene.resolvedTipLabelMode === 'focal'
-                          ? `${scene.stats.visibleTipLabels} focal callouts`
+                          ? `${scene.stats.visibleTipLabels}/${scene.stats.totalFocalCandidates} focal callouts`
                           : scene.resolvedTipLabelMode === 'off'
                             ? 'Hidden'
                             : `${scene.stats.visibleTipLabels}/${scene.stats.renderedTips} visible`}
@@ -269,39 +285,48 @@ export const TopBar: React.FC = () => {
                     </span>
                   </label>
 
-                  {overflowItems.length > 0 && (
-                    <div className="export-overflow-warn" data-testid="export-overflow-warning">
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontWeight: 700 }}>
-                        <AlertTriangle size={11} />
-                        <span>Legend overflow ({overflowItems.length} track{overflowItems.length === 1 ? '' : 's'})</span>
-                      </div>
-                      {overflowItems.map((ov, i) => (
-                        <div key={`${ov.title}-${i}`} className="export-overflow-item">
-                          <span className="mono">
-                            {ov.title}: +{ov.hiddenItems} hidden
-                          </span>
-                          {ov.column && (
-                            <button
-                              type="button"
-                              className="export-mini-btn"
-                              data-testid={`btn-omit-legend-${ov.column}`}
-                              onClick={() => toggleTrackLegend(ov.column!)}
-                            >
-                              Omit key
-                            </button>
-                          )}
-                        </div>
-                      ))}
-                      {!viewState.expandLegendRows && (
-                        <button
-                          type="button"
-                          className="export-mini-btn"
-                          data-testid="btn-expand-legend-rows"
-                          onClick={() => updateViewState({ expandLegendRows: true })}
-                        >
-                          Expand legend rows
-                        </button>
+                  {(overflowItems.length > 0 || viewState.expandLegendRows) && (
+                    <div
+                      className={overflowItems.length > 0 ? 'export-overflow-warn' : 'export-summary-row'}
+                      data-testid="export-overflow-warning"
+                      style={overflowItems.length === 0 ? { paddingTop: 4, borderTop: '1px solid var(--border)' } : undefined}
+                    >
+                      {overflowItems.length > 0 && (
+                        <>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontWeight: 700 }}>
+                            <AlertTriangle size={11} />
+                            <span>
+                              Legend overflow ({overflowItems.length} track{overflowItems.length === 1 ? '' : 's'})
+                            </span>
+                          </div>
+                          {overflowItems.map((ov, i) => (
+                            <div key={`${ov.title}-${i}`} className="export-overflow-item">
+                              <span className="mono">
+                                {ov.title}: +{ov.hiddenItems} hidden
+                              </span>
+                              {ov.column && (
+                                <button
+                                  type="button"
+                                  className="export-mini-btn"
+                                  data-testid={`btn-omit-legend-${ov.column}`}
+                                  onClick={() => toggleTrackLegend(ov.column!)}
+                                >
+                                  Omit key
+                                </button>
+                              )}
+                            </div>
+                          ))}
+                        </>
                       )}
+                      {overflowItems.length === 0 && <span>Legend layout</span>}
+                      <button
+                        type="button"
+                        className="export-mini-btn"
+                        data-testid="btn-expand-legend-rows"
+                        onClick={() => updateViewState({ expandLegendRows: !viewState.expandLegendRows })}
+                      >
+                        {viewState.expandLegendRows ? 'Compact legend' : 'Show all categories'}
+                      </button>
                     </div>
                   )}
                 </div>
@@ -346,16 +371,6 @@ export const TopBar: React.FC = () => {
               >
                 <span>Export BEAST NEXUS</span>
                 <span className="ext-tag">.nexus</span>
-              </button>
-              <button
-                data-testid="btn-save-vphy"
-                onClick={() => {
-                  setExportMenuOpen(false);
-                  saveSessionVphy(true);
-                }}
-              >
-                <span>Save Portable Session</span>
-                <span className="ext-tag">.vphy</span>
               </button>
             </div>
           )}

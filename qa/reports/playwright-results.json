@@ -116,7 +116,7 @@
         {
           "title": "viralphy Milestone 4 & v0.4 Autonomous E2E, Zero-Egress, Perf & Vector QA",
           "file": "workbench.spec.ts",
-          "line": 375,
+          "line": 401,
           "column": 6,
           "specs": [
             {
@@ -135,12 +135,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 30814,
+                      "duration": 37009,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-21T10:51:18.279Z",
+                      "startTime": "2026-12-21T13:25:31.987Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -150,7 +150,7 @@
               ],
               "id": "921e070f285a8b470d11-80a3752d98d5308586e2",
               "file": "workbench.spec.ts",
-              "line": 376,
+              "line": 402,
               "column": 3
             }
           ]
@@ -160,8 +160,8 @@
   ],
   "errors": [],
   "stats": {
-    "startTime": "2026-12-21T10:51:17.235Z",
-    "duration": 32393.268999999997,
+    "startTime": "2026-12-21T13:25:31.175Z",
+    "duration": 38309.571,
     "expected": 1,
     "skipped": 0,
     "unexpected": 0,

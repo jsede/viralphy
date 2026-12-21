@@ -98,6 +98,10 @@ def main() -> None:
         "ml_outbreak_205_11orf_174mm.pdf",
         "ml_outbreak_205_11orf_collapsed_174mm.pdf",
         "ml_outbreak_205_11orf_collapsed_174mm.svg",
+        "ml_outbreak_205_editorial_minimal_174mm.pdf",
+        "ml_outbreak_205_editorial_minimal_174mm.svg",
+        "ml_outbreak_205_spotlight_focus_174mm.pdf",
+        "ml_outbreak_205_spotlight_focus_174mm.svg",
     ]
 
     for pdf_path in pdfs:

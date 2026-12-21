@@ -300,8 +300,9 @@ export const TempEstPanel: React.FC = () => {
                 </div>
                 <div className="stat-cell">
                   <div className="stat-label">Rate (Slope)</div>
-                  <div className="stat-val">
+                  <div className="stat-val" data-testid="tempest-rate">
                     {Math.abs(tempEst.slope) < 0.01 ? tempEst.slope.toExponential(2) : tempEst.slope.toFixed(4)}
+                    <span className="stat-unit">{isTimeScaledTree ? 'yr/yr' : 'subs/site/yr'}</span>
                   </div>
                 </div>
                 <div className="stat-cell">

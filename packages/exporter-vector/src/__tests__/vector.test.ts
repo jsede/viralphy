@@ -164,6 +164,54 @@ function assertGeometryInvariants(
       ).toBe(false);
     }
   }
+
+  // 5. Dedicated right-hand bracket lane NEVER overlaps tree, metadata tracks, SNP track, or legend
+  if (snap.regions.brackets && snap.bracketBoxes.length > 0) {
+    const brkRegion = snap.regions.brackets;
+    expect(brkRegion.maxX, `${label}: bracket lane escapes content right`).toBeLessThanOrEqual(
+      content.maxX + 0.5
+    );
+    expect(
+      boxesOverlapStrict(brkRegion, snap.regions.tree),
+      `${label}: bracket lane overlaps tree region`
+    ).toBe(false);
+    if (snap.regions.metadataTracks) {
+      expect(
+        boxesOverlapStrict(brkRegion, snap.regions.metadataTracks),
+        `${label}: bracket lane overlaps metadata tracks`
+      ).toBe(false);
+    }
+    if (snap.regions.snpHighlighter) {
+      expect(
+        boxesOverlapStrict(brkRegion, snap.regions.snpHighlighter),
+        `${label}: bracket lane overlaps SNP highlighter`
+      ).toBe(false);
+    }
+    if (snap.regions.legend) {
+      expect(
+        boxesOverlapStrict(brkRegion, snap.regions.legend),
+        `${label}: bracket lane overlaps legend`
+      ).toBe(false);
+    }
+    for (const brk of snap.bracketBoxes) {
+      expect(
+        boxesOverlapStrict(brk.bbox, snap.regions.tree),
+        `${label}: bracket item ${brk.id} overlaps tree`
+      ).toBe(false);
+      if (snap.regions.metadataTracks) {
+        expect(
+          boxesOverlapStrict(brk.bbox, snap.regions.metadataTracks),
+          `${label}: bracket item ${brk.id} overlaps metadata tracks`
+        ).toBe(false);
+      }
+      if (snap.regions.snpHighlighter) {
+        expect(
+          boxesOverlapStrict(brk.bbox, snap.regions.snpHighlighter),
+          `${label}: bracket item ${brk.id} overlaps SNP track`
+        ).toBe(false);
+      }
+    }
+  }
 }
 
 function runPdfAudit(
@@ -918,5 +966,339 @@ describe('Gate 2: SceneGraph geometry invariants, rbush spatial index, PDFKit & 
       collapsedScene.heightPt,
       enabledTrackCols
     );
+  });
+
+  it('v0.5: supports At Tips vs Aligned tip placement and XS/S/M/L font presets with dynamic visibility', () => {
+    const tree = parseNexus(readFixture('beast_mcc_80.nexus'));
+    const meta = parseMetadataTable(readFixture('beast_mcc_80.tsv'), tree);
+    const tracks: VphyTrackConfig[] = [
+      { column: 'host', visible: true, kind: 'categorical' },
+      { column: 'location', visible: true, kind: 'categorical' },
+    ];
+
+    const alignedScene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      tipAlignment: 'aligned',
+      tipFontSize: 's',
+      tracks,
+    });
+    const atTipsScene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      tipAlignment: 'at-tips',
+      tipFontSize: 's',
+      tracks,
+    });
+
+    const alignedSnap = extractDebugSceneSnapshot(alignedScene);
+    const atTipsSnap = extractDebugSceneSnapshot(atTipsScene);
+    assertGeometryInvariants(alignedSnap, 'v05_aligned_s', ['host', 'location']);
+    assertGeometryInvariants(atTipsSnap, 'v05_at_tips_s', ['host', 'location']);
+
+    // Aligned labels all start at one common flush-right column x; At Tips labels track variable terminal x!
+    const alignedXs = new Set(alignedSnap.tipLabelBoxes.map((b) => Math.round(b.bbox.minX * 10)));
+    const atTipsXs = new Set(atTipsSnap.tipLabelBoxes.map((b) => Math.round(b.bbox.minX * 10)));
+    expect(alignedXs.size).toBe(1);
+    expect(atTipsXs.size).toBeGreaterThan(5);
+
+    // At Tips labels must never collide with the adjacent metadata track column
+    const trackMinX = atTipsSnap.regions.metadataTracks!.minX;
+    for (const lbl of atTipsSnap.tipLabelBoxes) {
+      expect(lbl.bbox.maxX).toBeLessThanOrEqual(trackMinX + 0.05);
+    }
+
+    // XS (4.5 pt) dynamically lowers vertical spacing threshold so strictly more tips fit than M (7.0 pt) or L (9.0 pt)
+    const xsScene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      tipFontSize: 'xs',
+      tracks,
+    });
+    const mScene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      tipFontSize: 'm',
+      tracks,
+    });
+    const lScene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      tipFontSize: 'l',
+      tracks,
+    });
+
+    expect(xsScene.effectiveTipFontPt).toBeCloseTo(4.5, 2);
+    expect(mScene.effectiveTipFontPt).toBeCloseTo(7.0, 2);
+    expect(lScene.effectiveTipFontPt).toBeCloseTo(9.0, 2);
+    expect(xsScene.visibleTipLabelTexts.length).toBeGreaterThan(mScene.visibleTipLabelTexts.length);
+    expect(mScene.visibleTipLabelTexts.length).toBeGreaterThan(lScene.visibleTipLabelTexts.length);
+    assertGeometryInvariants(extractDebugSceneSnapshot(xsScene), 'v05_font_xs', ['host', 'location']);
+    assertGeometryInvariants(extractDebugSceneSnapshot(mScene), 'v05_font_m', ['host', 'location']);
+    assertGeometryInvariants(extractDebugSceneSnapshot(lScene), 'v05_font_l', ['host', 'location']);
+  });
+
+  it('v0.5: renders Curved Bezier & Slanted branches + Tip Colour/Shape markers with native PDF c curve operators and 0 /Image XObjects', async () => {
+    const mlDir = resolve(REPO_ROOT, 'qa/fixtures/ml_outbreak_205_11orf');
+    const readMl = (f: string) => readFileSync(resolve(mlDir, f), 'utf-8');
+    const tree = parseNewick(readMl('tree.nwk'));
+    const meta = parseMetadataTable(readMl('metadata.tsv'), tree);
+
+    // Editorial Minimal configuration: Curved branches + At Tips + Fitch Ancestral + Tip Colour & Shape + 0 side tracks
+    const curvedScene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      palette: 'nature-editorial',
+      branchGeometry: 'curved',
+      tipAlignment: 'at-tips',
+      branchColorMode: 'fitch-ancestral',
+      colorBranchesBy: 'clade',
+      tipNodeColorBy: 'clade',
+      tipNodeShapeBy: 'host',
+      showLegends: true,
+      tracks: [],
+    });
+
+    const curvedSnap = extractDebugSceneSnapshot(curvedScene);
+    assertGeometryInvariants(curvedSnap, 'v05_editorial_minimal_curved');
+    expect(curvedSnap.branchGeometry).toBe('curved');
+    expect(curvedSnap.tipMarkerBoxes).toHaveLength(205);
+    expect(curvedSnap.visibleLegendTexts).toContain('clade:');
+    expect(curvedSnap.visibleLegendTexts).toContain('host (shape):');
+
+    const svg = exportSceneToSvg(curvedScene);
+    assertLayeredSvg(svg, 'v05_editorial_minimal_curved');
+    // Native SVG cubic Bezier 'C' path commands for curved branches
+    expect(svg).toMatch(/<path d="M [0-9.\-]+ [0-9.\-]+ C /);
+    // Vector tip marker paths (diamonds/triangles/squares)
+    expect(svg).toContain('stroke="#FFFFFF"');
+
+    const pdfBytes = await exportSceneToPdf(curvedScene, { title: 'v05_editorial_minimal_curved' });
+    runPdfAudit(
+      pdfBytes,
+      'v05_editorial_minimal_curved',
+      [
+        ...curvedScene.visibleTipLabelTexts,
+        ...curvedScene.visibleAxisTexts,
+        ...curvedScene.visibleLegendTexts,
+      ],
+      curvedScene.widthPt,
+      curvedScene.heightPt
+    );
+
+    // Inspect decompressed PDF page content stream via pypdf to verify native PDF 'c' Bezier operators!
+    const pdfPath = resolve(TMP_OUT_DIR, 'v05_editorial_minimal_curved.pdf');
+    const curveCountRaw = execFileSync(
+      'python3',
+      [
+        '-c',
+        `import sys, re; from pypdf import PdfReader; r = PdfReader(sys.argv[1]); stream = r.pages[0].get_contents().get_data().decode('latin-1'); print(len(re.findall(r'(?:[0-9.-]+\\s+){6}c\\b', stream)))`,
+        pdfPath,
+      ],
+      { encoding: 'utf-8' }
+    ).trim();
+    expect(Number(curveCountRaw)).toBeGreaterThan(200);
+
+    // Also verify Slanted branch geometry + non-overlapping bracket lane with 8% clade washes
+    const slantedScene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      palette: 'monochrome-accent',
+      branchGeometry: 'slanted',
+      tipLabelMode: 'clade-brackets',
+      bracketColumn: 'clade',
+      showCladeWashes: true,
+      showLegends: true,
+      tracks: [{ column: 'clade', visible: true, kind: 'categorical' }],
+    });
+    const slantedSnap = extractDebugSceneSnapshot(slantedScene);
+    assertGeometryInvariants(slantedSnap, 'v05_slanted_brackets', ['clade']);
+    expect(slantedSnap.regions.brackets).not.toBeNull();
+    expect(slantedSnap.bracketBoxes.length).toBeGreaterThan(0);
+
+    const bgLayer = slantedScene.layers.find((l) => l.name === 'background')!;
+    const washes = bgLayer.nodes.filter((n) => n.meta?.role === 'clade-wash');
+    expect(washes.length).toBeGreaterThan(0);
+    for (const w of washes) {
+      expect(w.opacity).toBeLessThanOrEqual(0.1);
+      if (w.kind === 'rect') expect(w.stroke).toBeUndefined();
+    }
+  });
+
+  it('v0.5: enforces Spotlight Mode dimming, focal-only labels, and Clean Figure export preservation', async () => {
+    const mlDir = resolve(REPO_ROOT, 'qa/fixtures/ml_outbreak_205_11orf');
+    const readMl = (f: string) => readFileSync(resolve(mlDir, f), 'utf-8');
+    const tree = parseNewick(readMl('tree.nwk'));
+    const meta = parseMetadataTable(readMl('metadata.tsv'), tree);
+
+    const spotlightScene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      palette: 'nature-editorial',
+      branchGeometry: 'orthogonal',
+      branchColorMode: 'fitch-ancestral',
+      colorBranchesBy: 'clade',
+      tipNodeColorBy: 'clade',
+      spotlight: { mode: 'metadata', column: 'clade', values: ['G6'] },
+      tipLabelMode: 'auto',
+      showLegends: true,
+      tracks: [
+        { column: 'clade', visible: true, kind: 'categorical' },
+        { column: 'host', visible: true, kind: 'categorical' },
+      ],
+    });
+
+    const snap = extractDebugSceneSnapshot(spotlightScene);
+    assertGeometryInvariants(snap, 'v05_spotlight_g6', ['clade', 'host']);
+    expect(snap.spotlightActive).toBe(true);
+    expect(snap.spotlightCount).toBeGreaterThan(10);
+    expect(snap.visibleTipLabelTexts.length).toBeGreaterThan(0);
+
+    // Every visible tip label in Spotlight Auto mode belongs to a spotlighted G6 tip!
+    for (const lbl of snap.visibleTipLabelTexts) {
+      const cleanName = lbl.replace(/…$/, '');
+      const matchingTip = Object.keys(meta.rowsByTipName).find((k) => k.startsWith(cleanName));
+      expect(matchingTip).toBeDefined();
+      expect(meta.rowsByTipName[matchingTip!]!['clade']).toBe('G6');
+    }
+
+    // Background branches dimmed cleanly to #CBD5E1 with stroke <= 0.36 pt
+    const branchesLayer = spotlightScene.layers.find((l) => l.name === 'branches')!;
+    const dimmedBranches = branchesLayer.nodes.filter(
+      (n) => n.kind === 'line' && n.stroke === '#CBD5E1' && n.strokeWidth <= 0.36
+    );
+    const focalBranches = branchesLayer.nodes.filter(
+      (n) => n.kind === 'line' && n.stroke !== '#CBD5E1' && n.strokeWidth >= 0.6
+    );
+    expect(dimmedBranches.length).toBeGreaterThan(100);
+    expect(focalBranches.length).toBeGreaterThan(15);
+
+    // Subtle legend note present
+    expect(snap.visibleLegendTexts).toContain('Spotlight:');
+    expect(snap.visibleLegendTexts.some((t) => t.includes('G6') && t.includes('background dimmed'))).toBe(true);
+
+    const pdfBytes = await exportSceneToPdf(spotlightScene, { title: 'v05_spotlight_g6' });
+    runPdfAudit(
+      pdfBytes,
+      'v05_spotlight_g6',
+      [
+        ...spotlightScene.visibleTipLabelTexts,
+        ...spotlightScene.visibleAxisTexts,
+        ...spotlightScene.visibleTrackHeaderTexts,
+        ...spotlightScene.visibleLegendTexts,
+      ],
+      spotlightScene.widthPt,
+      spotlightScene.heightPt,
+      ['clade', 'host']
+    );
+  });
+
+  it('v0.5: renders neutral #F1F5F9 NA fractions in collapsed stacks, collapsed SNP caption, and flat harmonized GFF3 ORF schematic', () => {
+    const mlDir = resolve(REPO_ROOT, 'qa/fixtures/ml_outbreak_205_11orf');
+    const readMl = (f: string) => readFileSync(resolve(mlDir, f), 'utf-8');
+    const tree = parseNewick(readMl('tree.nwk'));
+    const aln = parseFasta(readMl('alignment.fasta'));
+    const features = parseGff3(readMl('genome.gff3'));
+
+    // Inject explicit NA values into categorical 'host' column for a third of tips so NA fraction is substantial
+    const rawMetaLines = readMl('metadata.tsv').trim().split('\n');
+    const headerCols = rawMetaLines[0]!.split('\t');
+    const hostIdx = headerCols.indexOf('host');
+    const modifiedMetaText = [
+      rawMetaLines[0]!,
+      ...rawMetaLines.slice(1).map((line, i) => {
+        const parts = line.split('\t');
+        if (i % 3 === 0) parts[hostIdx] = 'NA';
+        return parts.join('\t');
+      }),
+    ].join('\n');
+    const metaWithNa = parseMetadataTable(modifiedMetaText, tree);
+
+    let majorCladeNode = -1;
+    for (let c = tree.firstChild[tree.rootIndex]!; c !== -1; c = tree.nextSibling[c]!) {
+      if (!tree.isTip[c] && tree.names[c] === '1') {
+        majorCladeNode = c;
+        break;
+      }
+    }
+    expect(majorCladeNode).toBeGreaterThan(-1);
+
+    const collapsedScene = buildSceneGraph({
+      tree,
+      metadata: metaWithNa,
+      alignment: aln,
+      features,
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      collapsedNodeIds: new Set([majorCladeNode]),
+      showSnpTrack: true,
+      showGenomeMap: true,
+      showLegends: true,
+      tracks: [
+        { column: 'clade', visible: true, kind: 'categorical' },
+        { column: 'host', visible: true, kind: 'categorical' },
+      ],
+    });
+
+    // 1. Collapsed categorical stack NA base and NA segment use neutral #F1F5F9 (never pure #FFFFFF)
+    const metaLayer = collapsedScene.layers.find((l) => l.name === 'metadata-tracks')!;
+    const hostStackBase = metaLayer.nodes.find(
+      (n) => n.id.endsWith('-na-base') && n.meta?.column === 'host'
+    );
+    expect(hostStackBase).toBeDefined();
+    if (hostStackBase?.kind === 'rect') {
+      expect(hostStackBase.fill).toBe('#F1F5F9');
+    }
+    const hostStackNaSeg = metaLayer.nodes.find(
+      (n) => n.id.includes('-seg-') && n.meta?.column === 'host' && n.meta?.value === null
+    );
+    expect(hostStackNaSeg).toBeDefined();
+    if (hostStackNaSeg?.kind === 'rect') {
+      expect(hostStackNaSeg.fill).toBe('#F1F5F9');
+    }
+    const hostCells = metaLayer.nodes.filter(
+      (n) => n.kind === 'rect' && n.meta?.column === 'host' && n.fill
+    );
+    expect(hostCells.every((c) => c.kind === 'rect' && c.fill !== '#FFFFFF')).toBe(true);
+
+    // 2. Collapsed SNP band has no decorative outer box and renders informative caption + polymorphic rug ticks
+    const snpLayer = collapsedScene.layers.find((l) => l.name === 'snp-highlighter')!;
+    expect(snpLayer.nodes.find((n) => n.id === 'snp-border')).toBeUndefined();
+    const collapsedSnpCaption = snpLayer.nodes.find((n) => n.id.startsWith('snp-clade-caption-'));
+    expect(collapsedSnpCaption).toBeDefined();
+    if (collapsedSnpCaption?.kind === 'text') {
+      expect(collapsedSnpCaption.text).toContain('203 sequences collapsed');
+    }
+    const polyTicks = snpLayer.nodes.filter((n) => n.id.startsWith('snp-poly-'));
+    expect(polyTicks.length).toBeGreaterThan(0);
+
+    // 3. Harmonized flat GFF3 genome backbone + flat low-chroma ORF blocks (rx <= 1.0)
+    const gmLayer = collapsedScene.layers.find((l) => l.name === 'genome-map')!;
+    const backbone = gmLayer.nodes.find((n) => n.id === 'genome-backbone');
+    expect(backbone).toBeDefined();
+    const orfRects = gmLayer.nodes.filter((n) => n.kind === 'rect' && n.id.startsWith('orf-box-'));
+    expect(orfRects.length).toBeGreaterThanOrEqual(11);
+    for (const r of orfRects) {
+      if (r.kind === 'rect') {
+        expect(r.rx ?? 0).toBeLessThanOrEqual(1.0);
+        expect(r.stroke).toBe('#94A3B8');
+      }
+    }
   });
 });

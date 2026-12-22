@@ -6,6 +6,7 @@
 import {
   computeTempEst,
   extractAnnotationMetadata,
+  extractSubtree,
   ladderizeTree,
   midpointRoot,
   optimizeBestFitRoot,
@@ -14,6 +15,7 @@ import {
   parseMetadataTable,
   parseRecombinationTsv,
   parseTree,
+  pruneTips,
   reconstructParsimonyMutations,
   rerootAtBranch,
   searchTree,
@@ -73,6 +75,16 @@ workerScope.onmessage = (event: MessageEvent<WorkerRequestEnvelope>) => {
         result = { tree };
         break;
       }
+      case 'extractSubtree': {
+        const tree = extractSubtree(payload.tree, payload.cladeNodeIndex);
+        result = { tree };
+        break;
+      }
+      case 'pruneTips': {
+        const tree = pruneTips(payload.tree, payload.tipIndices);
+        result = { tree };
+        break;
+      }
       case 'computeTempEst': {
         const tempEst = computeTempEst(payload.tree, payload.dateByTipName);
         result = { tempEst };
@@ -91,7 +103,8 @@ workerScope.onmessage = (event: MessageEvent<WorkerRequestEnvelope>) => {
         const parsimony = reconstructParsimonyMutations(
           payload.tree,
           payload.alignment,
-          payload.features
+          payload.features,
+          payload.referenceTipName
         );
         result = { parsimony };
         break;

@@ -451,7 +451,8 @@ function renderSceneDirectVector(
         const t: SceneText = node;
         ctx.globalAlpha = t.opacity ?? 1;
         lastFillAlpha = ctx.globalAlpha;
-        const weightStr = t.fontWeight === 'bold' ? '700' : '400';
+        const styleStr = t.fontStyle === 'italic' ? 'italic ' : '';
+        const weightStr = t.fontStyle === 'italic' ? '400' : t.fontWeight === 'bold' ? '700' : '400';
         ctx.fillStyle = t.fill;
         lastFillStyle = t.fill;
         ctx.textBaseline = 'alphabetic';
@@ -463,7 +464,7 @@ function renderSceneDirectVector(
         const scaledFontPx = t.fontSize * totalScale;
         ctx.save();
         ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.font = `${weightStr} ${scaledFontPx}px Arial, "Liberation Sans", Helvetica, sans-serif`;
+        ctx.font = `${styleStr}${weightStr} ${scaledFontPx}px Arial, "Liberation Sans", Helvetica, sans-serif`;
 
         if (t.rotationDeg && Math.abs(t.rotationDeg) > 1e-4) {
           const px = (t.x * camera.scale + camera.offsetX) * dpr;

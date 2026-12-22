@@ -190,7 +190,7 @@ export const TopBar: React.FC = () => {
           data-testid="file-input"
           type="file"
           multiple
-          accept=".nwk,.newick,.tree,.tre,.nex,.nexus,.json,.tsv,.csv,.fa,.fasta,.fna,.aln,.gff,.gff3,.vphy"
+          accept=".nwk,.newick,.tree,.tre,.treefile,.contree,.nex,.nexus,.json,.tsv,.csv,.fa,.fasta,.fna,.faa,.aln,.gff,.gff3,.vphy"
           style={{ display: 'none' }}
           onChange={handleFileChange}
         />
@@ -199,7 +199,7 @@ export const TopBar: React.FC = () => {
           className="btn"
           onClick={() => fileInputRef.current?.click()}
           disabled={busy}
-          title="Open tree, metadata TSV/CSV, FASTA alignment, GFF3, recombination TSV, or .vphy session"
+          title="Open tree (.nwk/.treefile/.nexus/.json), metadata TSV/CSV, NT/protein FASTA (.fasta/.faa), GFF3, recombination TSV, or .vphy session"
         >
           <FolderOpen size={13} />
           Open Files

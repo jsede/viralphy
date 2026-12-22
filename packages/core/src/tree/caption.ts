@@ -4,6 +4,7 @@
  */
 
 import type {
+  AlignmentAlphabet,
   BracketGroupingRule,
   BranchColorMode,
   BranchGeometryStyle,
@@ -94,6 +95,11 @@ export interface FigureCaptionBracketInfo {
   readonly minSize: number;
 }
 
+export interface FigureCaptionSubtreeInfo {
+  readonly extractedTips: number;
+  readonly fullTreeTips: number;
+}
+
 export interface FigureCaptionInput {
   readonly tipCount: number;
   readonly collapsedCladeCount: number;
@@ -126,6 +132,11 @@ export interface FigureCaptionInput {
   readonly genomeLengthBp?: number | null;
   readonly genomeWindow?: readonly [number, number] | null;
   readonly hasGff3Features?: boolean;
+  readonly alignmentAlphabet?: AlignmentAlphabet;
+  readonly compressLongBranches?: boolean;
+  readonly truncatedBranchCount?: number;
+  readonly referenceTipName?: string | null;
+  readonly subtreeInfo?: FigureCaptionSubtreeInfo | null;
 }
 
 function paletteDisplayName(palette: EditorialPaletteId): string {
@@ -147,6 +158,14 @@ function formatSupportThresholdText(
   scale: ResolvedSupportScale,
   supportType: SupportType
 ): { high: string; mid: string; low: string } {
+  if (supportType === 'sh-alrt-ufboot') {
+    const t = Math.round(threshold01 * 100);
+    return {
+      high: '≥80/95%',
+      mid: `≥${t}/${t}%`,
+      low: `<${t}/${t}%`,
+    };
+  }
   if (scale === '0-100') {
     const suffix = supportType === 'bootstrap' ? '%' : '';
     const t = Math.round(threshold01 * 100);
@@ -196,21 +215,31 @@ export function generateFigureCaption(input: FigureCaptionInput): string {
           : 'Branch lengths reflect input tree units.';
 
   const supParts: string[] = [];
+  if (input.compressLongBranches && (input.truncatedBranchCount ?? 0) > 0) {
+    const k = input.truncatedBranchCount!;
+    supParts.push(
+      `${k} extreme outlier branch${k === 1 ? ' is' : 'es are'} visually truncated (//) to preserve ingroup resolution.`
+    );
+  }
   if (input.supportDisplayMode !== 'off' && input.supportType !== 'node-id') {
     const supName = supportTypeDisplayLabel(input.supportType);
-    const supPhrase = input.supportType === 'sh-alrt' ? 'SH-aLRT' : supName.toLowerCase();
+    const supPhrase =
+      input.supportType === 'sh-alrt' || input.supportType === 'sh-alrt-ufboot'
+        ? supName
+        : supName.toLowerCase();
     const th = formatSupportThresholdText(input.supportThreshold, input.supportScale, input.supportType);
+    const scaleNote = input.supportType === 'sh-alrt-ufboot' ? '' : ` (${input.supportScale} scale)`;
     if (input.supportDisplayMode === 'branch-weight') {
       supParts.push(
-        `Internal branch ${supPhrase} (${input.supportScale} scale) is encoded by stroke weight (0.95 pt for ${th.high}, 0.55 pt for ${th.mid}, and 0.32 pt for ${th.low}).`
+        `Internal branch ${supPhrase}${scaleNote} is encoded by stroke weight (0.95 pt for ${th.high}, 0.55 pt for ${th.mid}, and 0.32 pt for ${th.low}).`
       );
     } else if (input.supportDisplayMode === 'numerals-only') {
       supParts.push(
-        `Internal node ${supPhrase} values (${input.supportScale} scale, ${th.mid} and ${th.high}) are labeled directly on nodes.`
+        `Internal node ${supPhrase} values${scaleNote} (${th.mid} and ${th.high}) are labeled directly on nodes.`
       );
     } else {
       supParts.push(
-        `Node ${supPhrase} values (${input.supportScale} scale) are indicated by filled circles (${th.high}) and open circles (${th.mid}).`
+        `Node ${supPhrase} values${scaleNote} are indicated by filled circles (${th.high}) and open circles (${th.mid}).`
       );
     }
   }
@@ -219,8 +248,11 @@ export function generateFigureCaption(input: FigureCaptionInput): string {
   }
 
   const article = /^[aeiou]/i.test(layoutDesc) ? 'an' : 'a';
+  const subjectLead = input.subtreeInfo
+    ? `Extracted clade subtree of ${input.subtreeInfo.extractedTips.toLocaleString('en-US')} tips (from a ${input.subtreeInfo.fullTreeTips.toLocaleString('en-US')}-tip phylogeny)`
+    : `Phylogenetic reconstruction of ${input.tipCount.toLocaleString('en-US')} tips`;
   sentences.push(
-    `Phylogenetic reconstruction of ${input.tipCount.toLocaleString('en-US')} tips rendered as ${article} ${layoutDesc}${collapseNote} (${Math.round(input.widthMm)} × ${Math.round(input.heightMm)} mm). ${unitDesc}${supParts.length > 0 ? ' ' + supParts.join(' ') : ''}`
+    `${subjectLead} rendered as ${article} ${layoutDesc}${collapseNote} (${Math.round(input.widthMm)} × ${Math.round(input.heightMm)} mm). ${unitDesc}${supParts.length > 0 ? ' ' + supParts.join(' ') : ''}`
   );
 
   // Sentence 2: Encodings, tracks/rings, brackets + exact coverage, spotlight, palette
@@ -284,36 +316,56 @@ export function generateFigureCaption(input: FigureCaptionInput): string {
   const showBranchMuts = input.branchMutationMode !== 'off';
   const showLollipop = input.genomeTrackMode === 'lollipop-strip' && input.layoutMode !== 'circular';
   const showSnp = input.genomeTrackMode === 'snp-matrix' && input.layoutMode !== 'circular';
+  const isProtein = input.alignmentAlphabet === 'aa';
+  const refNote = input.referenceTipName
+    ? `, numbered relative to reference ${input.referenceTipName}`
+    : '';
 
   if (showBranchMuts || showLollipop) {
     const scope =
       input.branchMutationMode === 'pinned'
         ? 'user-pinned internal branches'
         : 'major clade-defining internal branches';
-    const filterDesc =
-      input.branchMutationFilter === 'nonsyn-aa' && input.hasGff3Features
+    const filterDesc = isProtein
+      ? 'amino-acid substitutions'
+      : input.branchMutationFilter === 'nonsyn-aa' && input.hasGff3Features
         ? 'non-synonymous amino-acid substitutions'
         : 'nucleotide substitutions';
+    const fitchDesc = isProtein
+      ? '20-state protein Fitch parsimony'
+      : '2-pass Fitch parsimony';
     const ciDesc = input.branchMutationSynapomorphiesOnly ? ' (CI = 1.0 synapomorphies only)' : ' (including homoplasies)';
     const capDesc = showBranchMuts
       ? `, capped at ${input.branchMutationMaxPerBranch} labels per branch`
       : '';
+    const lenDesc = input.genomeLengthBp
+      ? isProtein
+        ? ` (${input.genomeLengthBp.toLocaleString('en-US')} aa)`
+        : ` (${(input.genomeLengthBp / 1000).toFixed(1)} kb)`
+      : '';
     const lollipopDesc = showLollipop
-      ? ` and mapped onto the ${input.hasGff3Features ? 'GFF3 ORF ' : ''}genome lollipop strip${input.genomeLengthBp ? ` (${(input.genomeLengthBp / 1000).toFixed(1)} kb)` : ''}`
+      ? ` and mapped onto the ${isProtein ? 'protein' : input.hasGff3Features ? 'GFF3 ORF genome' : 'genome'} lollipop strip${lenDesc}`
       : '';
     sentences.push(
-      `Defining ${filterDesc} on ${scope} were reconstructed via 2-pass Fitch parsimony${ciDesc}${capDesc}${lollipopDesc}.`
+      `Defining ${filterDesc} on ${scope} were reconstructed via ${fitchDesc}${ciDesc}${capDesc}${refNote}${lollipopDesc}.`
     );
   } else if (showSnp) {
-    const modeDesc = input.snpTrackMode === 'aa' ? 'amino-acid/codon' : 'nucleotide';
+    const modeDesc = isProtein
+      ? 'amino-acid'
+      : input.snpTrackMode === 'aa'
+        ? 'amino-acid/codon'
+        : 'nucleotide';
+    const unitWord = isProtein ? 'aa' : 'bp';
     const winDesc = input.genomeWindow
-      ? ` (${input.genomeWindow[0].toLocaleString('en-US')}–${input.genomeWindow[1].toLocaleString('en-US')} bp)`
+      ? ` (${input.genomeWindow[0].toLocaleString('en-US')}–${input.genomeWindow[1].toLocaleString('en-US')} ${unitWord})`
       : input.genomeLengthBp
-        ? ` (${(input.genomeLengthBp / 1000).toFixed(1)} kb genome)`
+        ? isProtein
+          ? ` (${input.genomeLengthBp.toLocaleString('en-US')} aa alignment)`
+          : ` (${(input.genomeLengthBp / 1000).toFixed(1)} kb genome)`
         : '';
-    const mapDesc = input.hasGff3Features ? ' aligned beneath the GFF3 ORF schematic' : '';
+    const mapDesc = !isProtein && input.hasGff3Features ? ' aligned beneath the GFF3 ORF schematic' : '';
     sentences.push(
-      `Per-tip ${modeDesc} variants relative to the alignment consensus are plotted across the SNP highlighter${winDesc}${mapDesc}.`
+      `Per-tip ${modeDesc} variants relative to the alignment consensus are plotted across the ${isProtein ? 'protein variant' : 'SNP'} highlighter${winDesc}${refNote}${mapDesc}.`
     );
   }
 

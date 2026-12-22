@@ -165,21 +165,26 @@ export interface DisplayedMutationRecord {
 
 /**
  * Filter a branch's reconstructed mutations by Non-syn AA vs All NT and optional CI=1.0 synapomorphy filter.
+ * Supports protein-only alignments directly without requiring GFF3 CDS annotations.
  */
 export function filterBranchMutations(
   muts: readonly BranchMutation[],
   filterMode: BranchMutationFilterMode,
   synapomorphiesOnly: boolean,
-  hasGff3Features: boolean
+  hasGff3Features: boolean,
+  alignmentAlphabet: 'nt' | 'aa' = 'nt'
 ): FilteredMutationItem[] {
   const out: FilteredMutationItem[] = [];
-  const useAa = filterMode === 'nonsyn-aa' && hasGff3Features;
+  const isProtein = alignmentAlphabet === 'aa';
+  const useAa = isProtein || (filterMode === 'nonsyn-aa' && hasGff3Features);
   for (let i = 0; i < muts.length; i++) {
     const m = muts[i]!;
     if (synapomorphiesOnly && m.classification !== 'synapomorphy') {
       continue;
     }
-    if (useAa) {
+    if (isProtein) {
+      out.push({ mut: m, label: m.aaLabel ?? m.ntLabel });
+    } else if (useAa) {
       if (!m.aaLabel || m.isSynonymous) continue;
       out.push({ mut: m, label: m.aaLabel });
     } else {
@@ -212,6 +217,7 @@ export function selectQualifyingBranchMutations(params: {
   readonly filterMode: BranchMutationFilterMode;
   readonly synapomorphiesOnly: boolean;
   readonly hasGff3Features: boolean;
+  readonly alignmentAlphabet?: 'nt' | 'aa';
   readonly pinnedNodeIds: ReadonlySet<number>;
   readonly getBranchColor: (nodeIndex: number) => string;
   readonly spotlightActive?: boolean;
@@ -225,6 +231,7 @@ export function selectQualifyingBranchMutations(params: {
     filterMode,
     synapomorphiesOnly,
     hasGff3Features,
+    alignmentAlphabet = 'nt',
     pinnedNodeIds,
     getBranchColor,
     spotlightActive,
@@ -248,7 +255,13 @@ export function selectQualifyingBranchMutations(params: {
     if (mode === 'pinned' && !isPinned) continue;
     if (mode === 'major-clades' && !isPinned && descCount < minMajorTips) continue;
 
-    const filtered = filterBranchMutations(rawMuts, filterMode, synapomorphiesOnly, hasGff3Features);
+    const filtered = filterBranchMutations(
+      rawMuts,
+      filterMode,
+      synapomorphiesOnly,
+      hasGff3Features,
+      alignmentAlphabet
+    );
     if (filtered.length === 0) continue;
 
     list.push({
@@ -624,7 +637,10 @@ function niceGenomeStep(range: number, targetTicks: number): number {
   return niceFrac * Math.pow(10, exp);
 }
 
-function fmtGenomeTick(pos: number, windowLen: number): string {
+function fmtGenomeTick(pos: number, windowLen: number, isProtein = false): string {
+  if (isProtein) {
+    return `${Math.round(pos)} aa`;
+  }
   if (windowLen >= 4000) {
     if (pos === 0) return '0 kb';
     const kb = pos / 1000;
@@ -642,8 +658,17 @@ export interface LollipopStripResult {
 }
 
 /**
- * Render the compact horizontal Genome Lollipop Strip (flat GFF3 ORF schematic + stem-and-dot
- * lollipops marking branch-defining mutations + planar non-overlapping labels + coordinate axis).
+ * Compute recommended height (in print pt) for the Genome / Protein Lollipop Strip.
+ * Reserves crisp vertical breathing room for up to 3 staggered label tiers so clustered
+ * hotspots (e.g. multiple substitutions inside one ORF) stay directly above their true sites.
+ */
+export function estimateLollipopStripHeight(showRecombination: boolean): number {
+  return showRecombination ? 84 : 76;
+}
+
+/**
+ * Render the compact horizontal Genome / Protein Lollipop Strip (flat GFF3 ORF or protein
+ * domain schematic + stem-and-dot lollipops + multi-tier collision-free labels + coordinate axis).
  */
 export function layoutGenomeLollipopStrip(params: {
   readonly region: BBox;
@@ -655,6 +680,7 @@ export function layoutGenomeLollipopStrip(params: {
   readonly mutations: readonly DisplayedMutationRecord[];
   readonly palSpec: EditorialPaletteSpec;
   readonly filterLabel: string;
+  readonly referenceTipName?: string | null;
 }): LollipopStripResult {
   const {
     region,
@@ -666,6 +692,7 @@ export function layoutGenomeLollipopStrip(params: {
     mutations,
     palSpec,
     filterLabel,
+    referenceTipName,
   } = params;
 
   const nodes: SceneNode[] = [];
@@ -673,6 +700,7 @@ export function layoutGenomeLollipopStrip(params: {
   const visibleLollipopTexts: string[] = [];
   const visibleAxisTexts: string[] = [];
 
+  const isProtein = alignment?.alphabet === 'aa';
   const maxFeatEnd = features.reduce((acc, f) => Math.max(acc, f.end), 0);
   const genomeLen = Math.max(1, alignment?.length ?? maxFeatEnd);
   const rawWin = genomeWindow ?? [1, genomeLen];
@@ -718,16 +746,18 @@ export function layoutGenomeLollipopStrip(params: {
     return palSpec.accent;
   };
 
-  // Vertical bands inside region
+  // Vertical bands anchored bottom-up inside region so axis never overflows region.maxY
   const topY = region.minY;
-  const hasRecombBand = Boolean(showRecombination && recombination && recombination.length > 0);
+  const hasRecombBand = Boolean(!isProtein && showRecombination && recombination && recombination.length > 0);
   const titleFontPt = 5.5;
   const titleMetric = measureTextPt('Ag', titleFontPt, 'bold');
   const titleBaseY = topY + titleMetric.ascent + 0.5;
+  const headerBottomY = titleBaseY + titleMetric.descent + 1.5;
 
   // 1. Subtle editorial strip header
-  const stripTitle = 'Genome Mutations';
-  const summaryRight = `${fmtGenomeTick(winStart1 === 1 ? 0 : winStart1, winLen)}–${fmtGenomeTick(winEnd1, winLen)} · ${activeMuts.length} ${filterLabel}`;
+  const stripTitle = isProtein ? 'Protein Substitutions' : 'Genome Mutations';
+  const refSuffix = referenceTipName ? ` · ref: ${referenceTipName}` : '';
+  const summaryRight = `${fmtGenomeTick(winStart1 === 1 ? 0 : winStart1, winLen, isProtein)}–${fmtGenomeTick(winEnd1, winLen, isProtein)} · ${activeMuts.length} ${filterLabel}${refSuffix}`;
   const titleNode = makeSimpleText(
     'lollipop-strip-title',
     stripTitle,
@@ -763,21 +793,26 @@ export function layoutGenomeLollipopStrip(params: {
     }
   }
 
-  // Geometry heights
+  // Bottom-up vertical geometry
+  const axisFontPt = 5.0;
+  const axisMetric = measureTextPt('0', axisFontPt, 'normal');
+  const axisY = region.maxY - (axisMetric.ascent + axisMetric.descent + 3.2);
+  const recombH = 5.5;
+  const recombY = axisY - 3.0 - recombH;
+  const orfH = 11.0;
+  const orfTopY = (hasRecombBand ? recombY - 2.5 : axisY - 3.0) - orfH;
+  const orfMidY = orfTopY + orfH / 2;
+  const dotYLow = orfTopY - 5.6;
+  const dotYHigh = orfTopY - 9.4;
+
   const labelFontPt = 4.6;
   const lblMetric = measureTextPt('Ag', labelFontPt, 'bold');
-  const labelBaseY = topY + 14.5;
-  const labelBotY = labelBaseY + lblMetric.descent + 0.8;
-  const dotYHigh = topY + 24.5;
-  const dotYLow = topY + 28.5;
-  const orfTopY = topY + 34.5;
-  const orfH = 11.0;
-  const orfMidY = orfTopY + orfH / 2;
-  const recombY = orfTopY + orfH + 2.5;
-  const recombH = 5.5;
-  const axisY = hasRecombBand ? recombY + recombH + 3.0 : orfTopY + orfH + 3.0;
+  const tierStepY = Math.max(8.6, lblMetric.lineHeight + 3.1);
+  const tier0BaseY = dotYHigh - 5.2;
+  const availTierSpan = Math.max(0, tier0BaseY - lblMetric.ascent - headerBottomY);
+  const maxTiers = Math.max(1, Math.min(3, 1 + Math.floor(availTierSpan / tierStepY)));
 
-  // 2. Flat GFF3 ORF schematic
+  // 2. Flat GFF3 ORF schematic (or clean protein alignment backbone bar)
   nodes.push({
     kind: 'line',
     id: 'lollipop-genome-backbone',
@@ -791,56 +826,93 @@ export function layoutGenomeLollipopStrip(params: {
     meta: { role: 'genome-orf' },
   });
 
-  const placedOrfLblBoxes: BBox[] = [];
-  const orfFontPt = 5.5;
-  let prevEndCoord = -1;
-  let laneFlip = false;
-  for (let i = 0; i < features.length; i++) {
-    const f = features[i]!;
-    if (f.end < winStart1 || f.start > winEnd1) continue;
-    const x1 = Math.max(stripMinX, mapX(Math.max(winStart1, f.start)));
-    const x2 = Math.min(stripMaxX, mapX(Math.min(winEnd1, f.end) + 1));
-    const w = Math.max(1.2, x2 - x1);
-
-    const overlapsPrev = prevEndCoord >= 0 && f.start <= prevEndCoord;
-    if (overlapsPrev) laneFlip = !laneFlip;
-    else laneFlip = false;
-    prevEndCoord = Math.max(prevEndCoord, f.end);
-
-    const boxH = overlapsPrev ? orfH - 2.6 : orfH - 1.6;
-    const yOff = overlapsPrev ? (laneFlip ? orfTopY + 2.4 : orfTopY) : orfMidY - boxH / 2;
-
+  if (isProtein && features.length === 0) {
+    // Sleek full-span protein domain bar so protein lollipops sit on a crisp editorial anchor
+    const boxH = orfH - 2.0;
+    const yOff = orfMidY - boxH / 2;
     nodes.push({
       kind: 'rect',
-      id: `lollipop-orf-box-${i}`,
-      x: x1,
+      id: 'lollipop-protein-bar',
+      x: stripMinX,
       y: yOff,
-      width: w,
+      width: stripW,
       height: boxH,
-      rx: 0.8,
-      fill: palSpec.orfFills[i % palSpec.orfFills.length]!,
+      rx: 1.0,
+      fill: palSpec.orfFills[0] ?? '#DCE7EE',
       stroke: palSpec.orfStroke,
       strokeWidth: 0.4,
-      bbox: makeBBox(x1, yOff, x1 + w, yOff + boxH),
-      meta: { role: 'genome-orf', featureId: f.id, value: f.name, interactive: true },
+      bbox: makeBBox(stripMinX, yOff, stripMaxX, yOff + boxH),
+      meta: { role: 'genome-orf', value: `Protein (${genomeLen} aa)` },
     });
-
-    const om = measureTextPt(f.name, orfFontPt, 'normal');
-    if (om.width + 2.0 <= w) {
-      const lbl = makeSimpleText(
-        `lollipop-orf-lbl-${i}`,
-        f.name,
-        x1 + w / 2,
-        yOff + boxH / 2 + (om.ascent - om.descent) * 0.36,
-        orfFontPt,
-        'normal',
-        INK_PRIMARY,
-        'middle',
-        { role: 'genome-orf', featureId: f.id, value: f.name, interactive: true }
+    const protLbl = `Protein Alignment (${genomeLen.toLocaleString('en-US')} aa)`;
+    const pm = measureTextPt(protLbl, 5.2, 'normal');
+    if (pm.width + 8 <= stripW) {
+      nodes.push(
+        makeSimpleText(
+          'lollipop-protein-lbl',
+          protLbl,
+          stripMinX + stripW / 2,
+          yOff + boxH / 2 + (pm.ascent - pm.descent) * 0.36,
+          5.2,
+          'normal',
+          INK_PRIMARY,
+          'middle',
+          { role: 'genome-orf' }
+        )
       );
-      if (!placedOrfLblBoxes.some((b) => boxesOverlapPad(b, lbl.bbox, 0.8))) {
-        placedOrfLblBoxes.push(lbl.bbox);
-        nodes.push(lbl);
+    }
+  } else {
+    const placedOrfLblBoxes: BBox[] = [];
+    const orfFontPt = 5.5;
+    let prevEndCoord = -1;
+    let laneFlip = false;
+    for (let i = 0; i < features.length; i++) {
+      const f = features[i]!;
+      if (f.end < winStart1 || f.start > winEnd1) continue;
+      const x1 = Math.max(stripMinX, mapX(Math.max(winStart1, f.start)));
+      const x2 = Math.min(stripMaxX, mapX(Math.min(winEnd1, f.end) + 1));
+      const w = Math.max(1.2, x2 - x1);
+
+      const overlapsPrev = prevEndCoord >= 0 && f.start <= prevEndCoord;
+      if (overlapsPrev) laneFlip = !laneFlip;
+      else laneFlip = false;
+      prevEndCoord = Math.max(prevEndCoord, f.end);
+
+      const boxH = overlapsPrev ? orfH - 2.6 : orfH - 1.6;
+      const yOff = overlapsPrev ? (laneFlip ? orfTopY + 2.4 : orfTopY) : orfMidY - boxH / 2;
+
+      nodes.push({
+        kind: 'rect',
+        id: `lollipop-orf-box-${i}`,
+        x: x1,
+        y: yOff,
+        width: w,
+        height: boxH,
+        rx: 0.8,
+        fill: palSpec.orfFills[i % palSpec.orfFills.length]!,
+        stroke: palSpec.orfStroke,
+        strokeWidth: 0.4,
+        bbox: makeBBox(x1, yOff, x1 + w, yOff + boxH),
+        meta: { role: 'genome-orf', featureId: f.id, value: f.name, interactive: true },
+      });
+
+      const om = measureTextPt(f.name, orfFontPt, 'normal');
+      if (om.width + 2.0 <= w) {
+        const lbl = makeSimpleText(
+          `lollipop-orf-lbl-${i}`,
+          f.name,
+          x1 + w / 2,
+          yOff + boxH / 2 + (om.ascent - om.descent) * 0.36,
+          orfFontPt,
+          'normal',
+          INK_PRIMARY,
+          'middle',
+          { role: 'genome-orf', featureId: f.id, value: f.name, interactive: true }
+        );
+        if (!placedOrfLblBoxes.some((b) => boxesOverlapPad(b, lbl.bbox, 0.8))) {
+          placedOrfLblBoxes.push(lbl.bbox);
+          nodes.push(lbl);
+        }
       }
     }
   }
@@ -948,10 +1020,11 @@ export function layoutGenomeLollipopStrip(params: {
     });
   }
 
-  // 4. Planar non-overlapping mutation labels above lollipops via variable-width 1D PAV repulsion!
+  // 4. Multi-tier clustered non-overlapping mutation labels above lollipops!
+  //    Distributes dense hotspots across 2–3 vertical stagger tiers so labels stay anchored
+  //    directly over their true ORF coordinates instead of drifting horizontally across genes.
   if (lollipopCoords.length > 0) {
-    const labelGap = 3.2;
-    // Choose highest-priority subset that fits comfortably without exceeding available horizontal width
+    const labelGap = 3.0;
     const ranked = lollipopCoords.map((lc, idx) => ({
       lc,
       idx,
@@ -965,82 +1038,169 @@ export function layoutGenomeLollipopStrip(params: {
       return a.idx - b.idx;
     });
 
+    // Multi-tier horizontal width capacity allows ~2.7x more labels while keeping every tier uncluttered
+    const maxTotalBudgetW = maxTiers * (stripW - 4.0) * 0.92;
     const chosenForLabel: typeof ranked = [];
     let usedW = 0;
-    const budgetW = stripW - 2.0;
     for (const item of ranked) {
-      const addW = item.width + (chosenForLabel.length > 0 ? labelGap : 0);
-      if (usedW + addW <= budgetW) {
+      const addW = item.width + labelGap;
+      if (usedW + addW <= maxTotalBudgetW) {
         chosenForLabel.push(item);
         usedW += addW;
       }
     }
 
-    // Re-sort left-to-right by exact genome coordinate so PAV leaders are strictly planar (0 crossings!)
+    // Re-sort left-to-right by exact genome coordinate
     chosenForLabel.sort((a, b) => a.lc.x - b.lc.x || a.idx - b.idx);
 
-    const anchors = chosenForLabel.map((it) => it.lc.x);
-    const widths = chosenForLabel.map((it) => it.width);
-    const placedXs = resolveHorizontalLollipopLabels(anchors, widths, labelGap, stripMinX + 0.5, stripMaxX - 0.5);
+    // Greedily assign each label to the lowest tier (0..maxTiers-1) that stays closest to its true x
+    const tierBuckets: Array<typeof ranked> = Array.from({ length: maxTiers }, () => []);
+    const tierRightEdge = new Float64Array(maxTiers).fill(-Infinity);
+    const tierUsedW = new Float64Array(maxTiers);
+
+    for (const item of chosenForLabel) {
+      const hw = item.width * 0.5;
+      const idealCenter = Math.max(stripMinX + 0.5 + hw, Math.min(stripMaxX - 0.5 - hw, item.lc.x));
+      const idealLeft = idealCenter - hw;
+
+      let pickedTier = -1;
+      // Pass 1: lowest tier where label fits directly centered at idealCenter with zero horizontal push
+      for (let t = 0; t < maxTiers; t++) {
+        if (
+          idealLeft >= tierRightEdge[t]! + labelGap &&
+          tierUsedW[t]! + item.width + (tierBuckets[t]!.length > 0 ? labelGap : 0) <= stripW - 2.0
+        ) {
+          pickedTier = t;
+          break;
+        }
+      }
+      // Pass 2: tier with smallest horizontal push that still fits within stripW
+      if (pickedTier < 0) {
+        let bestRight = Infinity;
+        for (let t = 0; t < maxTiers; t++) {
+          const nextW = tierUsedW[t]! + item.width + (tierBuckets[t]!.length > 0 ? labelGap : 0);
+          if (nextW <= stripW - 2.0 && tierRightEdge[t]! < bestRight) {
+            bestRight = tierRightEdge[t]!;
+            pickedTier = t;
+          }
+        }
+      }
+      if (pickedTier < 0) continue;
+
+      tierBuckets[pickedTier]!.push(item);
+      const placedRight = Math.max(idealCenter + hw, tierRightEdge[pickedTier]! + labelGap + item.width);
+      tierRightEdge[pickedTier] = placedRight;
+      tierUsedW[pickedTier] =
+        tierUsedW[pickedTier]! + item.width + (tierBuckets[pickedTier]!.length > 1 ? labelGap : 0);
+    }
 
     const placedLblBoxes: BBox[] = [];
-    for (let i = 0; i < chosenForLabel.length; i++) {
-      const item = chosenForLabel[i]!;
-      const lx = placedXs[i]!;
-      const txtNode = makeSimpleText(
-        `lollipop-lbl-${item.idx}`,
-        item.lc.rec.label,
-        lx,
-        labelBaseY,
-        labelFontPt,
-        'bold',
-        INK_TITLE,
-        'middle',
-        {
-          role: 'lollipop-label',
-          nodeIndex: item.lc.rec.nodeIndex,
-          genomeSite: item.lc.rec.mut.site,
-          value: item.lc.rec.label,
-          interactive: true,
-        }
+    const leaderNodes: SceneNode[] = [];
+    const labelTextNodes: SceneNode[] = [];
+
+    for (let t = 0; t < maxTiers; t++) {
+      const bucket = tierBuckets[t]!;
+      if (bucket.length === 0) continue;
+
+      const tierBaseY = tier0BaseY - t * tierStepY;
+      const tierBotY = tierBaseY + lblMetric.descent + 0.7;
+      const anchors = bucket.map((it) => it.lc.x);
+      const widths = bucket.map((it) => it.width);
+      const placedXs = resolveHorizontalLollipopLabels(
+        anchors,
+        widths,
+        labelGap,
+        stripMinX + 0.5,
+        stripMaxX - 0.5
       );
 
-      // Final belt-and-suspenders guard against any edge rounding overlap
-      if (
-        txtNode.bbox.minX < stripMinX - 0.1 ||
-        txtNode.bbox.maxX > stripMaxX + 0.1 ||
-        placedLblBoxes.some((b) => boxesOverlapPad(b, txtNode.bbox, 0.8))
-      ) {
-        continue;
+      for (let i = 0; i < bucket.length; i++) {
+        const item = bucket[i]!;
+        const lx = placedXs[i]!;
+        const txtNode = makeSimpleText(
+          `lollipop-lbl-${item.idx}`,
+          item.lc.rec.label,
+          lx,
+          tierBaseY,
+          labelFontPt,
+          'bold',
+          INK_TITLE,
+          'middle',
+          {
+            role: 'lollipop-label',
+            nodeIndex: item.lc.rec.nodeIndex,
+            genomeSite: item.lc.rec.mut.site,
+            value: item.lc.rec.label,
+            interactive: true,
+          }
+        );
+
+        if (
+          txtNode.bbox.minX < stripMinX - 0.1 ||
+          txtNode.bbox.maxX > stripMaxX + 0.1 ||
+          txtNode.bbox.minY < headerBottomY - 0.5 ||
+          placedLblBoxes.some((b) => boxesOverlapPad(b, txtNode.bbox, 0.7))
+        ) {
+          continue;
+        }
+        placedLblBoxes.push(txtNode.bbox);
+
+        // Crisp hairline stem/short-elbow connecting lollipop dot top directly up to its label tier
+        const dotTopY = item.lc.dotY - dotR - 0.35;
+        const dx = Math.abs(lx - item.lc.x);
+        let leaderPath: string;
+        if (dx < 0.8) {
+          leaderPath = `M ${item.lc.x.toFixed(3)} ${dotTopY.toFixed(3)} L ${item.lc.x.toFixed(3)} ${tierBotY.toFixed(3)}`;
+        } else {
+          // Keep elbow compact right below the label's own tier so long diagonal webs never form
+          const bendY = Math.min(dotTopY - 1.2, tierBotY + 2.4);
+          leaderPath = `M ${item.lc.x.toFixed(3)} ${dotTopY.toFixed(3)} L ${item.lc.x.toFixed(3)} ${bendY.toFixed(3)} L ${lx.toFixed(3)} ${(tierBotY + 0.9).toFixed(3)} L ${lx.toFixed(3)} ${tierBotY.toFixed(3)}`;
+        }
+
+        leaderNodes.push({
+          kind: 'path',
+          id: `lollipop-leader-${item.idx}`,
+          d: leaderPath,
+          stroke: '#94A3B8',
+          strokeWidth: 0.35,
+          opacity: t === 0 ? 0.85 : 0.65,
+          lineCap: 'round',
+          lineJoin: 'round',
+          bbox: makeBBox(Math.min(lx, item.lc.x), tierBotY, Math.max(lx, item.lc.x), dotTopY),
+          meta: { role: 'callout-line', nodeIndex: item.lc.rec.nodeIndex, genomeSite: item.lc.rec.mut.site },
+        });
+
+        // Subtle crisp white halo rect behind each label so higher-tier vertical stems break cleanly around text
+        const bgPadX = 1.1;
+        const bgPadY = 0.45;
+        labelTextNodes.push({
+          kind: 'rect',
+          id: `lollipop-lbl-bg-${item.idx}`,
+          x: txtNode.bbox.minX - bgPadX,
+          y: txtNode.bbox.minY - bgPadY,
+          width: txtNode.measuredWidth + bgPadX * 2,
+          height: txtNode.ascent + txtNode.descent + bgPadY * 2,
+          rx: 0.8,
+          fill: '#FFFFFF',
+          opacity: 0.92,
+          bbox: makeBBox(
+            txtNode.bbox.minX - bgPadX,
+            txtNode.bbox.minY - bgPadY,
+            txtNode.bbox.maxX + bgPadX,
+            txtNode.bbox.maxY + bgPadY
+          ),
+          meta: { role: 'callout-line', nodeIndex: item.lc.rec.nodeIndex },
+        });
+        labelTextNodes.push(txtNode);
+        visibleLollipopTexts.push(item.lc.rec.label);
       }
-      placedLblBoxes.push(txtNode.bbox);
-
-      // Crisp hairline leader connecting lollipop dot top to its label center
-      const dotTopY = item.lc.dotY - dotR - 0.4;
-      const leaderPath =
-        Math.abs(lx - item.lc.x) < 0.8
-          ? `M ${item.lc.x.toFixed(3)} ${dotTopY.toFixed(3)} L ${item.lc.x.toFixed(3)} ${labelBotY.toFixed(3)}`
-          : `M ${item.lc.x.toFixed(3)} ${dotTopY.toFixed(3)} L ${item.lc.x.toFixed(3)} ${(dotTopY - 1.5).toFixed(3)} L ${lx.toFixed(3)} ${(labelBotY + 1.2).toFixed(3)} L ${lx.toFixed(3)} ${labelBotY.toFixed(3)}`;
-
-      nodes.push({
-        kind: 'path',
-        id: `lollipop-leader-${item.idx}`,
-        d: leaderPath,
-        stroke: '#94A3B8',
-        strokeWidth: 0.35,
-        lineCap: 'round',
-        lineJoin: 'round',
-        bbox: makeBBox(Math.min(lx, item.lc.x), labelBotY, Math.max(lx, item.lc.x), dotTopY),
-        meta: { role: 'callout-line', nodeIndex: item.lc.rec.nodeIndex, genomeSite: item.lc.rec.mut.site },
-      });
-
-      nodes.push(txtNode);
-      visibleLollipopTexts.push(item.lc.rec.label);
     }
+
+    // Paint all leaders first, then crisp white halos + bold labels on top
+    nodes.push(...leaderNodes, ...labelTextNodes);
   }
 
-  // 5. Genome coordinate axis directly underneath ORF / recombination band
-  const axisFontPt = 5.0;
+  // 5. Genome / Protein coordinate axis directly underneath ORF / recombination band
   axisNodes.push({
     kind: 'line',
     id: 'lollipop-axis-line',
@@ -1076,7 +1236,7 @@ export function layoutGenomeLollipopStrip(params: {
       meta: { role: 'axis-line' },
     });
 
-    const lbl = fmtGenomeTick(pos, winLen);
+    const lbl = fmtGenomeTick(pos, winLen, isProtein);
     const lm = measureTextPt(lbl, axisFontPt, 'normal');
     let anchor: 'start' | 'middle' | 'end' = 'middle';
     let tx = gx;

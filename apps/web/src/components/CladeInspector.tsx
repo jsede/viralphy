@@ -1,5 +1,17 @@
 import React from 'react';
-import { Dna, GitBranch, Minimize2, Maximize2, Crosshair, X, Sparkles, Pin, Tag } from 'lucide-react';
+import {
+  Dna,
+  GitBranch,
+  Minimize2,
+  Maximize2,
+  Crosshair,
+  X,
+  Sparkles,
+  Pin,
+  Tag,
+  Scissors,
+  ZoomIn,
+} from 'lucide-react';
 import {
   classifyBranchMutation,
   formatCladeEpidemiologicalSubtext,
@@ -15,6 +27,7 @@ export const CladeInspector: React.FC = () => {
   const metadata = useWorkbenchStore((s) => s.metadata);
   const alignment = useWorkbenchStore((s) => s.alignment);
   const parsimony = useWorkbenchStore((s) => s.parsimony);
+  const busy = useWorkbenchStore((s) => s.busy);
   const viewState = useWorkbenchStore((s) => s.viewState);
   const updateViewState = useWorkbenchStore((s) => s.updateViewState);
   const toggleCollapseNode = useWorkbenchStore((s) => s.toggleCollapseNode);
@@ -22,6 +35,8 @@ export const CladeInspector: React.FC = () => {
   const togglePinMutationBranch = useWorkbenchStore((s) => s.togglePinMutationBranch);
   const setCustomCladeLabel = useWorkbenchStore((s) => s.setCustomCladeLabel);
   const runRerootAtBranch = useWorkbenchStore((s) => s.runRerootAtBranch);
+  const extractCladeSubtree = useWorkbenchStore((s) => s.extractCladeSubtree);
+  const pruneTipNodes = useWorkbenchStore((s) => s.pruneTipNodes);
   const setHighlightedTips = useWorkbenchStore((s) => s.setHighlightedTips);
 
   if (!viewState.showCladeInspector) return null;
@@ -36,6 +51,8 @@ export const CladeInspector: React.FC = () => {
   const isCollapsed = isSelected && viewState.collapsedNodeIds.includes(nodeId!);
   const subTips = isSelected ? getSubtreeTips(tree!, nodeId!) : [];
   const subTipNames = isSelected ? subTips.map((id) => tree!.names[id] ?? `tip_${id}`) : [];
+  const canPruneSelection =
+    isSelected && tree !== null && nodeId !== tree.rootIndex && tree.tipCount - subTips.length >= 2;
   const epiSubtext = isInternalNonRoot
     ? formatCladeEpidemiologicalSubtext(subTipNames, metadata)
     : '';
@@ -43,6 +60,7 @@ export const CladeInspector: React.FC = () => {
   const ann = isSelected ? tree!.annotations[nodeId!] : null;
   const bl = isSelected ? (tree!.branchLength[nodeId!] ?? Number.NaN) : Number.NaN;
   const muts = isSelected && parsimony ? (parsimony.branchMutations[nodeId!] ?? []) : [];
+  const isProteinAlignment = alignment?.alphabet === 'aa';
 
   const tipName = isTip ? tree!.names[nodeId!] ?? '' : '';
   const tipMetaRow = tipName && metadata ? metadata.rowsByTipName[tipName] : undefined;
@@ -81,11 +99,12 @@ export const CladeInspector: React.FC = () => {
             <div style={{ fontWeight: 600, color: 'var(--ink-primary)' }}>Select any branch or tip</div>
             <div>
               Click an internal branch or tip on the phylogeny to inspect branch support/HPD intervals,
-              assign a custom clade callout label, pin defining mutations onto the figure, or collapse/reroot.
+              assign a custom clade callout label, pin defining mutations onto the figure, extract a
+              focused Panel B subtree, or prune/reroot cleanly.
             </div>
             {parsimony && (
               <div style={{ marginTop: 4 }} className="mono">
-                Total reconstructed mutations: {parsimony.totalMutations} ({parsimony.homoplasicMutationCount} homoplasies)
+                Total reconstructed {isProteinAlignment ? 'AA ' : ''}mutations: {parsimony.totalMutations} ({parsimony.homoplasicMutationCount} homoplasies)
               </div>
             )}
           </div>
@@ -129,9 +148,21 @@ export const CladeInspector: React.FC = () => {
                 {nodeId !== tree!.rootIndex && (
                   <button
                     className="btn btn-xs"
+                    disabled={busy}
                     onClick={() => void runRerootAtBranch(nodeId!, 0.5)}
                   >
                     <Crosshair size={11} /> Reroot Here
+                  </button>
+                )}
+                {isInternalNonRoot && subTips.length >= 2 && (
+                  <button
+                    data-testid="btn-extract-subtree"
+                    className="btn btn-xs"
+                    disabled={busy}
+                    onClick={() => void extractCladeSubtree(nodeId!)}
+                    title="Open this clade as a standalone focused figure (Panel B) — non-destructive with 1-click Return to Full Tree"
+                  >
+                    <ZoomIn size={11} /> Focus Subtree
                   </button>
                 )}
                 {isInternalNonRoot && (
@@ -170,6 +201,22 @@ export const CladeInspector: React.FC = () => {
                 >
                   <Sparkles size={11} /> Highlight ({subTips.length})
                 </button>
+                {canPruneSelection && (
+                  <button
+                    data-testid="btn-prune-selection"
+                    className="btn btn-xs btn-danger-subtle"
+                    disabled={busy}
+                    onClick={() =>
+                      void pruneTipNodes(
+                        subTips,
+                        isTip ? `Prune tip ${tipName}` : `Drop clade (${subTips.length} tips)`
+                      )
+                    }
+                    title="Prune from tree while preserving exact patristic distances among surviving taxa (reversible via Undo)"
+                  >
+                    <Scissors size={11} /> {isTip ? 'Prune Tip' : `Drop Clade (${subTips.length})`}
+                  </button>
+                )}
               </div>
             </div>
 
@@ -225,17 +272,19 @@ export const CladeInspector: React.FC = () => {
 
             <div>
               <h3 className="section-title">
-                <span>Branch Mutations (Fitch)</span>
+                <span>Branch Mutations (Fitch{isProteinAlignment ? ' AA' : ''})</span>
                 <span className="mono">{muts.length}</span>
               </h3>
 
               {!alignment ? (
                 <div className="diag-box">
-                  Drop an aligned viral <span className="mono">.fasta</span> (and optional{' '}
+                  Drop an aligned viral <span className="mono">.fasta</span> / <span className="mono">.faa</span> (and optional{' '}
                   <span className="mono">.gff3</span>) to reconstruct defining NT &amp; AA mutations.
                 </div>
               ) : muts.length === 0 ? (
-                <div className="diag-box">No reconstructed nucleotide substitutions on this branch.</div>
+                <div className="diag-box">
+                  No reconstructed {isProteinAlignment ? 'amino-acid' : 'nucleotide'} substitutions on this branch.
+                </div>
               ) : (
                 <div className="mut-list">
                   {muts.map((m, idx) => {
@@ -257,15 +306,17 @@ export const CladeInspector: React.FC = () => {
                             genomeWindow: [lo, hi],
                           });
                         }}
-                        title="Click to zoom SNP/Codon track directly to this site"
+                        title="Click to zoom SNP/Residue track directly to this site"
                       >
                         <div>
                           <div className="mono" style={{ fontWeight: 700, fontSize: 11.5 }}>
                             {m.aaLabel && !m.isSynonymous ? m.aaLabel : m.ntLabel}
                           </div>
                           <div className="mono" style={{ fontSize: 10, color: 'var(--ink-muted)' }}>
-                            {m.ntLabel}
-                            {m.gene ? ` · ${m.gene}` : ''} · CI={m.consistencyIndex.toFixed(2)}
+                            {isProteinAlignment
+                              ? `col ${m.site}${m.refSiteLabel ? ` (ref ${m.refSiteLabel})` : ''}`
+                              : `${m.ntLabel}${m.gene ? ` · ${m.gene}` : ''}`}
+                            {' · '}CI={m.consistencyIndex.toFixed(2)}
                           </div>
                         </div>
                         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 2 }}>
@@ -282,7 +333,7 @@ export const CladeInspector: React.FC = () => {
                               Synapomorphy
                             </span>
                           )}
-                          {m.aaLabel && (
+                          {m.aaLabel && !isProteinAlignment && (
                             <span className={`badge ${m.isSynonymous ? 'badge-syn' : 'badge-nonsyn'}`}>
                               {m.isSynonymous ? 'Syn' : 'Non-syn'}
                             </span>

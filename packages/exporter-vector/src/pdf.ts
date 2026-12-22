@@ -155,7 +155,12 @@ function renderNodeToPdf(doc: PdfDoc, node: SceneNode): void {
       if (!t.text) break;
       doc.save();
       if (opacity < 1) doc.fillOpacity(opacity);
-      const fontKey = t.fontWeight === 'bold' ? 'LiberationSans-Bold' : 'LiberationSans-Regular';
+      const fontKey =
+        t.fontStyle === 'italic'
+          ? 'LiberationSans-Italic'
+          : t.fontWeight === 'bold'
+            ? 'LiberationSans-Bold'
+            : 'LiberationSans-Regular';
       doc.font(fontKey).fontSize(t.fontSize).fillColor(t.fill);
 
       // Exact alphabetic baseline parity with Canvas 2D and SVG 1.1
@@ -198,14 +203,15 @@ function renderNodeToPdf(doc: PdfDoc, node: SceneNode): void {
 
 /**
  * Export a SceneGraph directly into an editable vector PDF binary (Uint8Array)
- * with embedded TrueType Liberation Sans fonts and zero raster /Image XObjects.
+ * with embedded TrueType Liberation Sans fonts (Regular, Bold, Italic) and zero raster /Image XObjects.
  */
 export async function exportSceneToPdf(
   scene: SceneGraph,
   options: PdfExportOptions = {}
 ): Promise<Uint8Array> {
-  const regularFont = getLiberationSansBytes('normal');
-  const boldFont = getLiberationSansBytes('bold');
+  const regularFont = getLiberationSansBytes('normal', 'normal');
+  const boldFont = getLiberationSansBytes('bold', 'normal');
+  const italicFont = getLiberationSansBytes('normal', 'italic');
 
   return new Promise<Uint8Array>((resolvePromise, rejectPromise) => {
     const doc = new PDFDocument({
@@ -219,7 +225,7 @@ export async function exportSceneToPdf(
         Title: options.title ?? 'viralphy Figure',
         Author: options.author ?? 'viralphy (client-side phylogenetics workbench)',
         Subject: options.subject ?? `${scene.layoutMode} (${scene.widthMm}x${scene.heightMm} mm)`,
-        Creator: 'viralphy v0.6',
+        Creator: 'viralphy v0.7',
         Producer: 'viralphy SceneGraph -> PDFKit TrueType Vector Writer',
       },
     });
@@ -244,6 +250,7 @@ export async function exportSceneToPdf(
     // Register bundled Arial-compatible TrueType fonts directly from Uint8Array (zero fetch/fs)
     doc.registerFont('LiberationSans-Regular', regularFont as unknown as Buffer);
     doc.registerFont('LiberationSans-Bold', boldFont as unknown as Buffer);
+    doc.registerFont('LiberationSans-Italic', italicFont as unknown as Buffer);
 
     doc.addPage({
       size: [scene.widthPt, scene.heightPt],

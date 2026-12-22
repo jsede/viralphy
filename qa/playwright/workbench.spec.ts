@@ -1374,8 +1374,12 @@ test.describe('viralphy Milestone 4 & v0.6 Figure Studio Autonomous E2E, Zero-Eg
       })
     );
 
-    // Enable Pinned Branches mutations alongside Classic Monograph + Custom Clade Label & save .vphy for fresh-context SSIM >= 0.99 check
+    // Enable Pinned Branches mutations + v0.7 Panel Tag & Vector Italics alongside Classic Monograph + Custom Clade Label & save .vphy for fresh-context SSIM >= 0.99 check
     await page.selectOption('[data-testid="branch-mutation-mode-select"]', 'pinned');
+    await page.fill('[data-testid="input-panel-label"]', 'a');
+    await page.click('[data-testid="label-format-toggle"]');
+    await page.check('[data-testid="toggle-label-underscores"]');
+    await page.check('[data-testid="toggle-label-italic"]');
     await waitForIdle(page);
     const beforeVphyUrl = await page.evaluate(() =>
       (
@@ -1397,6 +1401,12 @@ test.describe('viralphy Milestone 4 & v0.6 Figure Studio Autonomous E2E, Zero-Eg
     const v06VphyPath = resolve(OUT_DIR, 'ml_v06_studio_roundtrip.vphy');
     await v06VphyDownload.saveAs(v06VphyPath);
     expect(existsSync(v06VphyPath)).toBe(true);
+
+    // Clear panel tag & label format before subsequent v0.6 Surveillance/Circular sections
+    await page.click('[data-testid="btn-clear-panel-label"]');
+    await page.click('[data-testid="btn-reset-label-format"]');
+    await page.click('[data-testid="label-format-toggle"]');
+    await waitForIdle(page);
 
     // -----------------------------------------------------------------------
     // 6m. v0.6 Circular Layout with Concentric Vector Metadata Rings + Bottom Legend + SNP Pause & Auto-Restore
@@ -1642,6 +1652,8 @@ test.describe('viralphy Milestone 4 & v0.6 Figure Studio Autonomous E2E, Zero-Eg
               pinnedMutationNodeIds: number[];
               customCladeLabels: Record<number, string>;
               palette: string;
+              panelLabel: string | null;
+              tipLabelItalic: boolean;
             };
             renderExactPageDataUrl: (dpi?: number) => string | null;
           };
@@ -1657,12 +1669,257 @@ test.describe('viralphy Milestone 4 & v0.6 Figure Studio Autonomous E2E, Zero-Eg
     expect(freshState.summary.pinnedMutationNodeIds).toEqual([pinnedBranchNodeId]);
     expect(Object.values(freshState.summary.customCladeLabels)).toContain('2024–25 Re-emergence Wave');
     expect(freshState.summary.palette).toBe('monochrome-accent');
+    expect(freshState.summary.panelLabel).toBe('a');
+    expect(freshState.summary.tipLabelItalic).toBe(true);
     expect(freshState.dataUrl).toBeTruthy();
     writeFileSync(
       resolve(OUT_DIR, 'vphy_roundtrip_after.png'),
       Buffer.from(freshState.dataUrl!.replace(/^data:image\/png;base64,/, ''), 'base64')
     );
     await freshCtx.close();
+
+    // -----------------------------------------------------------------------
+    // 7. v0.7 Virology Workbench E2E & Publication Proof Suite
+    // -----------------------------------------------------------------------
+    // 7a. Wildlife Paramyxo Circular layout: 100% verbatim tip names (0 ellipsis), ring reorder & custom category color
+    await page.click('[data-testid="demo-accordion-toggle"]');
+    await page.click('[data-testid="demo-wildlife-paramyxo"]');
+    await waitForTipCount(page, 27);
+    await page.click('[data-testid="layout-circular"]');
+    await waitForSceneSpec(page, { layout: 'circular' });
+
+    const paramyxoCircSnap = await getDebugScene(page);
+    expect(paramyxoCircSnap.visibleTipLabelTexts).toHaveLength(27);
+    expect(
+      paramyxoCircSnap.visibleTipLabelTexts.filter((t) => t.includes('…')),
+      `Expected 0 truncated tip labels in 27-tip Paramyxo Circular layout, got: ${JSON.stringify(paramyxoCircSnap.visibleTipLabelTexts.filter((t) => t.includes('…')))}`
+    ).toHaveLength(0);
+
+    // Reorder a metadata ring and apply a custom category color override
+    const trackOrderBefore = await page.evaluate(() =>
+      (window as unknown as { __VIRALPHY_QA__: { getStateSummary: () => { trackOrder: string[] } } })
+        .__VIRALPHY_QA__.getStateSummary().trackOrder
+    );
+    if (trackOrderBefore.length >= 2) {
+      const secondCol = trackOrderBefore[1]!;
+      await page.click(`[data-testid="track-up-${secondCol}"]`);
+      await waitForIdle(page);
+      const trackOrderAfter = await page.evaluate(() =>
+        (window as unknown as { __VIRALPHY_QA__: { getStateSummary: () => { trackOrder: string[] } } })
+          .__VIRALPHY_QA__.getStateSummary().trackOrder
+      );
+      expect(trackOrderAfter[0]).toBe(secondCol);
+      // Restore order for clean proof
+      await page.click(`[data-testid="track-down-${secondCol}"]`);
+      await waitForIdle(page);
+    }
+
+    await page.click('[data-testid="track-colors-host_order"]');
+    await expect(page.locator('[data-testid="color-override-panel-host_order"]')).toBeVisible();
+    await page.click('[data-testid="swatch-host_order-C85A32"]');
+    await waitForIdle(page);
+    await page.click('[data-testid="reset-colors-host_order"]');
+    await waitForIdle(page);
+    await page.click('[data-testid="track-colors-host_order"]');
+
+    exportRecords.push(
+      await captureAndExportPdf(page, 'demo2_wildlife_paramyxo_circular_v07_174mm', {
+        exportSvg: true,
+        requiredTrackHeaders: ['genus', 'host_order', 'aa_identity_pct'],
+      })
+    );
+
+    // 7b. Recombinant Viral Genome: Multi-tier clustered ORF1a lollipop strip + Reference Numbering
+    await page.click('[data-testid="demo-recomb-viral"]');
+    await waitForTipCount(page, 24);
+    await page.click('[data-testid="preset-lineage-mutations"]');
+    await waitForIdle(page);
+
+    const recombLolliSnap = await getDebugScene(page);
+    expect(recombLolliSnap.genomeTrackMode).toBe('lollipop-strip');
+    expect(recombLolliSnap.lollipopLabelBoxes.length).toBeGreaterThanOrEqual(4);
+    const lolliTiers = new Set(recombLolliSnap.lollipopLabelBoxes.map((b) => Math.round(b.bbox.minY)));
+    expect(lolliTiers.size).toBeGreaterThanOrEqual(2);
+
+    // Switch Site Numbering to a reference tip and verify caption discloses reference numbering
+    const firstRefOption = await page.evaluate(() => {
+      const sel = document.querySelector('[data-testid="select-reference-tip"]') as HTMLSelectElement | null;
+      return sel && sel.options.length > 1 ? sel.options[1]!.value : '';
+    });
+    expect(firstRefOption).toBeTruthy();
+    await page.selectOption('[data-testid="select-reference-tip"]', firstRefOption);
+    await waitForIdle(page);
+    const refCaption = await page.evaluate(() =>
+      (window as unknown as { __VIRALPHY_QA__: { getGeneratedCaption: () => string } })
+        .__VIRALPHY_QA__.getGeneratedCaption()
+    );
+    expect(refCaption).toContain(firstRefOption);
+    await page.selectOption('[data-testid="select-reference-tip"]', '');
+    await waitForIdle(page);
+
+    exportRecords.push(
+      await captureAndExportPdf(page, 'demo3_recomb_multitier_lollipops_174mm', {
+        exportSvg: true,
+        requiredTrackHeaders: [],
+      })
+    );
+
+    // 7c. Non-Destructive Focus Subtree ("Panel B") + Return to Full Tree + TempEst Prune Outliers + Unified Undo
+    await page.click('[data-testid="demo-outbreak-beast"]');
+    await waitForTipCount(page, 28);
+    await expect(page.locator('[data-testid="tempest-panel"]')).toBeVisible();
+    await expect(page.locator('[data-testid="btn-prune-outliers"]')).toBeVisible();
+
+    await page.click('[data-testid="btn-prune-outliers"]');
+    await waitForIdle(page);
+    const afterPruneTips = await page.evaluate(() =>
+      (window as unknown as { __VIRALPHY_QA__: { getStateSummary: () => { tipCount: number; rootHistoryDepth: number } } })
+        .__VIRALPHY_QA__.getStateSummary()
+    );
+    expect(afterPruneTips.tipCount).toBeLessThan(28);
+    expect(afterPruneTips.rootHistoryDepth).toBe(1);
+
+    // 1-click Unified Undo restores all 28 tips cleanly
+    await page.click('[data-testid="btn-undo-reroot"]');
+    await waitForTipCount(page, 28);
+
+    // Select an internal clade -> Focus Subtree -> verify floating banner & caption -> Return to Full Tree
+    const internalForSubtree = await page.evaluate(() => {
+      const sc = (window as unknown as { __DEBUG_SCENE__: DebugSceneSnapshot }).__DEBUG_SCENE__;
+      const tipSet = new Set(sc.tipRows.map((r) => r.nodeIndex));
+      for (let nid = 1; nid < 40; nid++) {
+        if (!tipSet.has(nid)) return nid;
+      }
+      return -1;
+    });
+    expect(internalForSubtree).toBeGreaterThan(0);
+    await page.evaluate((nid) => {
+      (window as unknown as { __VIRALPHY_QA__: { selectNode: (id: number | null, open?: boolean) => void } })
+        .__VIRALPHY_QA__.selectNode(nid, true);
+    }, internalForSubtree);
+    await expect(page.locator('[data-testid="btn-extract-subtree"]')).toBeVisible();
+    await page.click('[data-testid="btn-extract-subtree"]');
+    await waitForIdle(page);
+
+    await expect(page.locator('[data-testid="subtree-banner"]')).toBeVisible();
+    const subState = await page.evaluate(() => {
+      const qa = (
+        window as unknown as {
+          __VIRALPHY_QA__: {
+            getStateSummary: () => { tipCount: number; isSubtreeView: boolean; fullTreeTipCount: number | null };
+            getGeneratedCaption: () => string;
+          };
+        }
+      ).__VIRALPHY_QA__;
+      return { summary: qa.getStateSummary(), caption: qa.getGeneratedCaption() };
+    });
+    expect(subState.summary.isSubtreeView).toBe(true);
+    expect(subState.summary.fullTreeTipCount).toBe(28);
+    expect(subState.summary.tipCount).toBeLessThan(28);
+    expect(subState.summary.tipCount).toBeGreaterThanOrEqual(2);
+    expect(subState.caption).toContain('from a 28-tip phylogeny');
+
+    await page.click('[data-testid="btn-return-full-tree"]');
+    await waitForTipCount(page, 28);
+    await expect(page.locator('[data-testid="subtree-banner"]')).toHaveCount(0);
+
+    // 7d. IQ-TREE Dual Support (.treefile) + Protein-Only (.faa) + Vector Italics + Pipe Split + Panel Tag 'a' + Long-Branch Break (//)
+    const iqTreeFile = resolve(OUT_DIR, 'iqtree_rdrp.treefile');
+    const iqProtFile = resolve(OUT_DIR, 'iqtree_rdrp.faa');
+    const iqMetaFile = resolve(OUT_DIR, 'iqtree_rdrp.tsv');
+    writeFileSync(
+      iqTreeFile,
+      '(((Alpha_VIC_01|EPI_101|2024:0.014,Alpha_NSW_02|EPI_102|2024:0.016)95.4/98:0.028,(Alpha_QLD_03|EPI_103|2024:0.013,Alpha_SA_04|EPI_104|2024:0.015)84.2/96:0.022)99.1/100:0.036,((Beta_WA_05|EPI_105|2024:0.019,Beta_NT_06|EPI_106|2024:0.018)76.0/92:0.024,(Beta_TAS_07|EPI_107|2024:0.015,Beta_ACT_08|EPI_108|2024:0.017)62.0/58:0.020)88.5/95:0.032,Outgroup_Bat_09|EPI_000|2019:0.420);\n',
+      'utf-8'
+    );
+    const protBase =
+      'MKDEVLQPFWYRGHNSTCAVILMKDEVLQPFWYRGHNSTCAVILMKDEVLQPFWYRGHNSTCAVILMKDEVLQPFWYRGHNSTCAVIL';
+    const mutProt = (edits: Array<[number, string]>) => {
+      const a = protBase.split('');
+      for (const [p, aa] of edits) a[p - 1] = aa;
+      return a.join('');
+    };
+    writeFileSync(
+      iqProtFile,
+      [
+        `>Alpha_VIC_01|EPI_101|2024\n${mutProt([[8, 'L'], [24, 'K'], [52, 'V']])}`,
+        `>Alpha_NSW_02|EPI_102|2024\n${mutProt([[8, 'L'], [24, 'K'], [52, 'V']])}`,
+        `>Alpha_QLD_03|EPI_103|2024\n${mutProt([[8, 'L'], [24, 'K'], [60, 'D']])}`,
+        `>Alpha_SA_04|EPI_104|2024\n${mutProt([[8, 'L'], [24, 'K'], [60, 'D']])}`,
+        `>Beta_WA_05|EPI_105|2024\n${mutProt([[14, 'R'], [38, 'E']])}`,
+        `>Beta_NT_06|EPI_106|2024\n${mutProt([[14, 'R'], [38, 'E']])}`,
+        `>Beta_TAS_07|EPI_107|2024\n${mutProt([[14, 'R'], [71, 'I']])}`,
+        `>Beta_ACT_08|EPI_108|2024\n${mutProt([[14, 'R'], [71, 'I']])}`,
+        `>Outgroup_Bat_09|EPI_000|2019\n${protBase}`,
+      ].join('\n') + '\n',
+      'utf-8'
+    );
+    writeFileSync(
+      iqMetaFile,
+      [
+        'taxon\tclade\thost',
+        'Alpha_VIC_01|EPI_101|2024\tAlpha\tHuman',
+        'Alpha_NSW_02|EPI_102|2024\tAlpha\tHuman',
+        'Alpha_QLD_03|EPI_103|2024\tAlpha\tHuman',
+        'Alpha_SA_04|EPI_104|2024\tAlpha\tHuman',
+        'Beta_WA_05|EPI_105|2024\tBeta\tSwine',
+        'Beta_NT_06|EPI_106|2024\tBeta\tSwine',
+        'Beta_TAS_07|EPI_107|2024\tBeta\tSwine',
+        'Beta_ACT_08|EPI_108|2024\tBeta\tSwine',
+        'Outgroup_Bat_09|EPI_000|2019\tOutgroup\tBat',
+      ].join('\n') + '\n',
+      'utf-8'
+    );
+
+    await page.setInputFiles('[data-testid="file-input"]', [iqTreeFile, iqProtFile, iqMetaFile]);
+    await waitForTipCount(page, 9);
+
+    await expect(page.locator('[data-testid="protein-alphabet-badge"]')).toBeVisible();
+    await expect(page.locator('[data-testid="dual-support-hint"]')).toBeVisible();
+
+    await page.selectOption('[data-testid="journal-preset-select"]', 'double-column');
+    await page.selectOption('[data-testid="support-display-select"]', 'numerals-only');
+    await page.selectOption('[data-testid="branch-mutation-mode-select"]', 'major-clades');
+    await page.selectOption('[data-testid="genome-track-mode-select"]', 'lollipop-strip');
+    await page.check('[data-testid="toggle-compress-long-branches"]');
+    await page.fill('[data-testid="input-panel-label"]', 'a');
+    await page.click('[data-testid="label-format-toggle"]');
+    await page.check('[data-testid="toggle-label-underscores"]');
+    await page.check('[data-testid="toggle-label-italic"]');
+    await page.selectOption('[data-testid="select-label-delimiter"]', '|');
+    await waitForIdle(page);
+
+    await expect(page.locator('[data-testid="long-branch-readout"]')).toContainText('Broken 1 extreme outlier branch');
+    await expect(page.locator('[data-testid="label-format-preview"]')).toContainText('Alpha VIC 01');
+
+    const v07Summary = await page.evaluate(() =>
+      (
+        window as unknown as {
+          __VIRALPHY_QA__: {
+            getStateSummary: () => {
+              supportType: string;
+              alignmentAlphabet: string | null;
+              truncatedBranchCount: number;
+              panelLabel: string | null;
+              tipLabelItalic: boolean;
+            };
+          };
+        }
+      ).__VIRALPHY_QA__.getStateSummary()
+    );
+    expect(v07Summary.supportType).toBe('sh-alrt-ufboot');
+    expect(v07Summary.alignmentAlphabet).toBe('aa');
+    expect(v07Summary.truncatedBranchCount).toBe(1);
+    expect(v07Summary.panelLabel).toBe('a');
+    expect(v07Summary.tipLabelItalic).toBe(true);
+
+    await page.screenshot({ path: resolve(OUT_DIR, 'ui_v07_iqtree_protein_workbench.png') });
+    exportRecords.push(
+      await captureAndExportPdf(page, 'v07_iqtree_protein_panel_a_174mm', {
+        exportSvg: true,
+        requiredTrackHeaders: ['clade', 'host'],
+      })
+    );
 
     // -----------------------------------------------------------------------
     // Final strict Zero-Egress & Zero-Error Assertions

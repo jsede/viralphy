@@ -6,7 +6,7 @@
 export type TreeSourceFormat = 'newick' | 'nexus' | 'auspice';
 
 export type BranchUnit = 'substitutions' | 'years' | 'unknown';
-export type SupportType = 'support' | 'posterior' | 'sh-alrt' | 'bootstrap' | 'node-id';
+export type SupportType = 'support' | 'posterior' | 'sh-alrt' | 'bootstrap' | 'sh-alrt-ufboot' | 'node-id';
 export type SupportScale = 'auto' | '0-1' | '0-100';
 export type ResolvedSupportScale = '0-1' | '0-100';
 export type MutationClassification = 'synapomorphy' | 'autapomorphy' | 'homoplasy';
@@ -19,6 +19,8 @@ export interface NodeAnnotation {
   readonly bootstrap?: number;
   /** Numeric support parsed from a raw internal Newick label (kept distinct from explicit posterior/bootstrap) */
   readonly rawSupport?: number;
+  /** Dual slash-separated support pair (e.g. IQ-TREE SH-aLRT / UFBoot such as [95.4, 98]) */
+  readonly dualSupport?: readonly [number, number];
   /** Explicit support semantic tag when present in [&...] annotations */
   readonly explicitSupportKind?: 'posterior' | 'bootstrap' | 'sh-alrt';
   /** BEAST node height (time before most recent tip) */
@@ -119,18 +121,22 @@ export interface MetadataTable {
   readonly matchReport: MetadataMatchReport;
 }
 
+export type AlignmentAlphabet = 'nt' | 'aa';
+
 export interface AlignmentData {
   readonly sequenceCount: number;
   readonly length: number;
+  /** Auto-detected sequence alphabet ('nt' for nucleotide, 'aa' for protein-only alignments) */
+  readonly alphabet: AlignmentAlphabet;
   readonly names: readonly string[];
   readonly nameToIndex: Readonly<Record<string, number>>;
   /** Row-major ASCII uppercase sequence bytes (sequenceCount * length) */
   readonly sequences: Uint8Array;
   /** Reference sequence index (default 0) */
   readonly referenceIndex: number;
-  /** Per-site majority consensus nucleotide (ASCII uppercase, length = alignment length) */
+  /** Per-site majority consensus character (ASCII uppercase, length = alignment length) */
   readonly consensus: Uint8Array;
-  /** 0-based genome positions with >= 2 unambiguous nucleotide states across sequences */
+  /** 0-based alignment positions with >= 2 unambiguous states across sequences */
   readonly variableSites: Int32Array;
 }
 
@@ -208,11 +214,13 @@ export interface RootOptimizationResult {
 }
 
 export interface BranchMutation {
-  /** 1-based nucleotide site coordinate */
+  /** 1-based alignment column site coordinate */
   readonly site: number;
+  /** Optional reference-anchored site string (e.g. "14408" or "144.1" when reference sequence has gaps) */
+  readonly refSiteLabel?: string;
   readonly fromNt: string;
   readonly toNt: string;
-  /** Canonical HGVS-like notation e.g. C14408T */
+  /** Canonical HGVS-like notation e.g. C14408T (or P314L for protein-only alignments) */
   readonly ntLabel: string;
   /** Affected gene/ORF name if site falls inside a CDS */
   readonly gene?: string;
@@ -290,6 +298,19 @@ export interface SpotlightFilter {
   readonly values?: readonly string[];
 }
 
+export interface TipLabelFormatConfig {
+  /** Replace underscores with spaces for cleaner publication typography */
+  readonly replaceUnderscores?: boolean;
+  /** Optional delimiter for splitting GISAID/GenBank composite headers (e.g. '|' or '/') */
+  readonly delimiter?: '|' | '/' | '_' | null;
+  /** 1-based token indices to retain when splitting on delimiter */
+  readonly keepTokens?: readonly number[];
+  /** Optional metadata column appended cleanly as " (val)" */
+  readonly appendColumn?: string | null;
+  /** Render tip labels in true vector italics (e.g. viral species/genera) */
+  readonly italic?: boolean;
+}
+
 export interface VphyTrackConfig {
   readonly column: string;
   readonly visible: boolean;
@@ -319,6 +340,11 @@ export interface VphyViewState {
   readonly palette?: EditorialPaletteId;
   readonly tipAlignment?: TipAlignment;
   readonly tipFontSize?: TipFontSizePreset;
+  readonly tipLabelFormat?: TipLabelFormatConfig | null;
+  readonly categoryColorOverrides?: Readonly<Record<string, Readonly<Record<string, string>>>>;
+  readonly panelLabel?: string | null;
+  readonly compressLongBranches?: boolean;
+  readonly referenceTipName?: string | null;
   readonly branchGeometry?: BranchGeometryStyle;
   readonly branchColorMode?: BranchColorMode;
   readonly tipNodeColorBy?: string | null;

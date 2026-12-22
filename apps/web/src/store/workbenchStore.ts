@@ -14,6 +14,7 @@ import {
   serializeVphySession,
   shouldAutoEnableMetadataColumn,
   validateSearchRegex,
+  type AlignmentAlphabet,
   type AlignmentData,
   type BranchColorMode,
   type BranchGeometryStyle,
@@ -39,6 +40,7 @@ import {
   type TempEstResult,
   type TipAlignment,
   type TipFontSizePreset,
+  type TipLabelFormatConfig,
   type TreeLayoutMode,
   type TreeSearchMatch,
   type TreeSourceFormat,
@@ -78,14 +80,18 @@ interface RawDatasetTexts {
   recombinationText?: string;
 }
 
-interface RootHistoryEntry {
+export interface FullTreeSnapshot {
   readonly tree: PhyloTree;
   readonly collapsedNodeIds: readonly number[];
   readonly pinnedMutationNodeIds: readonly number[];
   readonly customCladeLabels: Readonly<Record<number, string>>;
   readonly branchUnit: BranchUnit;
   readonly calendarAnchor: number | null;
+}
+
+interface RootHistoryEntry extends FullTreeSnapshot {
   readonly label: string;
+  readonly previousFullTreeSnapshot?: FullTreeSnapshot | null;
 }
 
 export interface WorkbenchState {
@@ -109,6 +115,7 @@ export interface WorkbenchState {
   scene: SceneGraph | null;
 
   rawTexts: RawDatasetTexts | null;
+  fullTreeSnapshot: FullTreeSnapshot | null;
   rootHistory: readonly RootHistoryEntry[];
   embedDataInVphy: boolean;
   viewState: VphyViewState;
@@ -130,6 +137,10 @@ export interface WorkbenchState {
   toggleTrackVisibility: (column: string) => void;
   toggleTrackLegend: (column: string) => void;
   setTrackPalette: (column: string, palette: ContinuousPaletteName) => void;
+  reorderTrack: (column: string, direction: 'up' | 'down') => void;
+  setCategoryColorOverride: (column: string, value: string, color: string | null) => void;
+  resetCategoryColorOverrides: (column?: string) => void;
+  setReferenceTipName: (tipName: string | null) => Promise<void>;
   setSearchQuery: (query: string) => Promise<void>;
   setClickMode: (mode: ClickActionMode) => void;
   selectNode: (nodeId: number | null, openInspector?: boolean) => void;
@@ -145,6 +156,9 @@ export interface WorkbenchState {
   copyFigureCaption: () => Promise<string>;
   runMidpointRoot: () => Promise<void>;
   runRerootAtBranch: (childNodeIndex: number, fraction?: number) => Promise<void>;
+  extractCladeSubtree: (nodeId: number) => Promise<void>;
+  returnToFullTree: () => Promise<void>;
+  pruneTipNodes: (tipIds: readonly number[], reasonLabel?: string) => Promise<void>;
   undoReroot: () => Promise<void>;
   runLadderize: (direction: 'up' | 'down') => Promise<void>;
   runBestFitRoot: (objective: RootOptimizationObjective) => Promise<void>;
@@ -168,6 +182,11 @@ const DEFAULT_VIEW_STATE: VphyViewState = {
   palette: 'nature-editorial',
   tipAlignment: 'aligned',
   tipFontSize: 'auto',
+  tipLabelFormat: null,
+  categoryColorOverrides: {},
+  panelLabel: null,
+  compressLongBranches: false,
+  referenceTipName: null,
   branchGeometry: 'orthogonal',
   branchColorMode: 'clade-consensus',
   tipNodeColorBy: null,
@@ -335,6 +354,14 @@ declare global {
         activeDemoId: string | null;
         tipCount: number;
         nodeCount: number;
+        isSubtreeView: boolean;
+        fullTreeTipCount: number | null;
+        alignmentAlphabet: AlignmentAlphabet | null;
+        truncatedBranchCount: number;
+        panelLabel: string | null;
+        tipLabelItalic: boolean;
+        referenceTipName: string | null;
+        trackOrder: readonly string[];
         layoutMode: TreeLayoutMode;
         journalPreset: JournalPresetId;
         editorialPreset: EditorialPresetId;
@@ -380,6 +407,12 @@ declare global {
       toggleCollapseNode: (nodeId: number) => void;
       togglePinMutationBranch: (nodeId: number) => void;
       setCustomCladeLabel: (nodeId: number, label: string) => void;
+      extractCladeSubtree: (nodeId: number) => Promise<void>;
+      returnToFullTree: () => Promise<void>;
+      pruneTipNodes: (tipIds: readonly number[], reasonLabel?: string) => Promise<void>;
+      reorderTrack: (column: string, direction: 'up' | 'down') => void;
+      setCategoryColorOverride: (column: string, value: string, color: string | null) => void;
+      setReferenceTipName: (tipName: string | null) => Promise<void>;
       undoReroot: () => Promise<void>;
       selectNode: (nodeId: number | null, openInspector?: boolean) => void;
     };
@@ -448,6 +481,11 @@ function buildSceneForState(
     palette: vs.palette ?? 'nature-editorial',
     tipAlignment: vs.tipAlignment ?? 'aligned',
     tipFontSize: vs.tipFontSize ?? 'auto',
+    tipLabelFormat: vs.tipLabelFormat ?? null,
+    categoryColorOverrides: vs.categoryColorOverrides ?? {},
+    panelLabel: vs.panelLabel ?? null,
+    compressLongBranches: Boolean(vs.compressLongBranches),
+    referenceTipName: vs.referenceTipName ?? null,
     branchGeometry: vs.branchGeometry ?? 'orthogonal',
     branchColorMode: vs.branchColorMode ?? 'clade-consensus',
     tipNodeColorBy: vs.tipNodeColorBy ?? null,
@@ -458,7 +496,9 @@ function buildSceneForState(
     supportLabelDisplay: vs.supportLabelDisplay ?? 'off',
     showCladeWashes: vs.showCladeWashes ?? false,
     branchMutationMode: vs.branchMutationMode ?? 'off',
-    branchMutationFilter: vs.branchMutationFilter ?? (state.features.length > 0 ? 'nonsyn-aa' : 'all-nt'),
+    branchMutationFilter:
+      vs.branchMutationFilter ??
+      (state.alignment?.alphabet === 'aa' || state.features.length > 0 ? 'nonsyn-aa' : 'all-nt'),
     branchMutationSynapomorphiesOnly: vs.branchMutationSynapomorphiesOnly ?? true,
     branchMutationMaxPerBranch: vs.branchMutationMaxPerBranch ?? 3,
     pinnedMutationNodeIds: new Set(vs.pinnedMutationNodeIds ?? []),
@@ -528,6 +568,14 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           activeDemoId: s.activeDemoId,
           tipCount: s.tree?.tipCount ?? 0,
           nodeCount: s.tree?.nodeCount ?? 0,
+          isSubtreeView: s.fullTreeSnapshot !== null,
+          fullTreeTipCount: s.fullTreeSnapshot?.tree.tipCount ?? null,
+          alignmentAlphabet: s.alignment?.alphabet ?? null,
+          truncatedBranchCount: s.scene?.truncatedBranchCount ?? 0,
+          panelLabel: s.scene?.panelLabel ?? s.viewState.panelLabel ?? null,
+          tipLabelItalic: Boolean(s.viewState.tipLabelFormat?.italic),
+          referenceTipName: s.viewState.referenceTipName ?? null,
+          trackOrder: s.viewState.tracks.map((t) => t.column),
           layoutMode: s.viewState.layoutMode,
           journalPreset: s.viewState.journalPreset,
           editorialPreset: s.viewState.editorialPreset ?? 'custom',
@@ -585,6 +633,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       toggleCollapseNode: (nodeId: number) => get().toggleCollapseNode(nodeId),
       togglePinMutationBranch: (nodeId: number) => get().togglePinMutationBranch(nodeId),
       setCustomCladeLabel: (nodeId: number, label: string) => get().setCustomCladeLabel(nodeId, label),
+      extractCladeSubtree: (nodeId: number) => get().extractCladeSubtree(nodeId),
+      returnToFullTree: () => get().returnToFullTree(),
+      pruneTipNodes: (tipIds: readonly number[], reasonLabel?: string) => get().pruneTipNodes(tipIds, reasonLabel),
+      reorderTrack: (column: string, direction: 'up' | 'down') => get().reorderTrack(column, direction),
+      setCategoryColorOverride: (column: string, value: string, color: string | null) =>
+        get().setCategoryColorOverride(column, value, color),
+      setReferenceTipName: (tipName: string | null) => get().setReferenceTipName(tipName),
       undoReroot: () => get().undoReroot(),
       selectNode: (nodeId: number | null, openInspector = false) => get().selectNode(nodeId, openInspector),
     };
@@ -612,7 +667,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         : Promise.resolve(null);
     const parsimonyPromise = alignment
       ? phyloWorker
-          .call({ type: 'reconstructParsimony', tree, alignment, features })
+          .call({
+            type: 'reconstructParsimony',
+            tree,
+            alignment,
+            features,
+            referenceTipName: viewState.referenceTipName ?? null,
+          })
           .then((r) => r.data.parsimony)
       : Promise.resolve(null);
     const searchPromise = viewState.searchQuery.trim()
@@ -650,6 +711,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     scene: null,
 
     rawTexts: null,
+    fullTreeSnapshot: null,
     rootHistory: [],
     embedDataInVphy: true,
     viewState: DEFAULT_VIEW_STATE,
@@ -789,6 +851,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           searchRegexError: null,
           dateByTipName: derived.dateByTipName,
           scene,
+          fullTreeSnapshot: null,
           rootHistory: [],
           rawTexts: {
             treeText: demo.treeText,
@@ -934,6 +997,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             searchRegexError: null,
             dateByTipName: derived.dateByTipName,
             scene,
+            fullTreeSnapshot: hasEmbeddedTree ? null : prev.fullTreeSnapshot,
             rootHistory: hasEmbeddedTree ? [] : prev.rootHistory,
             rawTexts: embedded ? { ...embedded } : prev.rawTexts,
             viewState: restoredView,
@@ -1057,6 +1121,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
               ? 'lollipop-strip'
               : 'snp-matrix'
             : prevGenomeMode;
+          const prevRef = prevState.viewState.referenceTipName ?? null;
+          const nextRef =
+            prevRef && alignment && alignment.nameToIndex[prevRef] !== undefined ? prevRef : null;
           nextViewState = {
             ...prevState.viewState,
             tracks: mergedTracks,
@@ -1065,6 +1132,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             showGenomeMap: gffFile ? true : prevState.viewState.showGenomeMap,
             showRecombination: recombFile ? true : prevState.viewState.showRecombination,
             showCladeInspector: fastaFile ? true : prevState.viewState.showCladeInspector,
+            referenceTipName: nextRef,
           };
         }
 
@@ -1116,6 +1184,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           searchRegexError: isNewTree ? null : prev.searchRegexError,
           dateByTipName: derived.dateByTipName,
           scene,
+          fullTreeSnapshot: isNewTree ? null : prev.fullTreeSnapshot,
           rootHistory: isNewTree ? [] : prev.rootHistory,
           rawTexts,
           viewState: finalizedViewState,
@@ -1350,7 +1419,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           showNodeSupports: true,
           showCladeWashes: false,
           branchMutationMode: s.alignment ? 'major-clades' : 'off',
-          branchMutationFilter: s.features.length > 0 ? 'nonsyn-aa' : 'all-nt',
+          branchMutationFilter:
+            s.alignment?.alphabet === 'aa' || s.features.length > 0 ? 'nonsyn-aa' : 'all-nt',
           branchMutationSynapomorphiesOnly: true,
           branchMutationMaxPerBranch: 3,
           genomeTrackMode: hasGenomeData ? 'lollipop-strip' : 'off',
@@ -1509,6 +1579,97 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       s.updateViewState({ tracks });
     },
 
+    reorderTrack: (column, direction) => {
+      const s = get();
+      const tracks = [...s.viewState.tracks];
+      const idx = tracks.findIndex((t) => t.column === column);
+      if (idx < 0) return;
+      const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+      if (targetIdx < 0 || targetIdx >= tracks.length) return;
+      const tmp = tracks[idx]!;
+      tracks[idx] = tracks[targetIdx]!;
+      tracks[targetIdx] = tmp;
+      s.updateViewState({ tracks });
+    },
+
+    setCategoryColorOverride: (column, value, color) => {
+      const s = get();
+      const prevOverrides = s.viewState.categoryColorOverrides ?? {};
+      const colMap: Record<string, string> = { ...(prevOverrides[column] ?? {}) };
+      if (color && color.trim()) {
+        colMap[value] = color.trim();
+      } else {
+        delete colMap[value];
+      }
+      const nextOverrides: Record<string, Record<string, string>> = {};
+      for (const [k, v] of Object.entries(prevOverrides)) {
+        if (k !== column) nextOverrides[k] = { ...v };
+      }
+      if (Object.keys(colMap).length > 0) {
+        nextOverrides[column] = colMap;
+      }
+      s.updateViewState({ categoryColorOverrides: nextOverrides });
+    },
+
+    resetCategoryColorOverrides: (column) => {
+      const s = get();
+      if (!column) {
+        s.updateViewState({ categoryColorOverrides: {} });
+        return;
+      }
+      const prevOverrides = s.viewState.categoryColorOverrides ?? {};
+      if (!prevOverrides[column]) return;
+      const nextOverrides: Record<string, Record<string, string>> = {};
+      for (const [k, v] of Object.entries(prevOverrides)) {
+        if (k !== column) nextOverrides[k] = { ...v };
+      }
+      s.updateViewState({ categoryColorOverrides: nextOverrides });
+    },
+
+    setReferenceTipName: async (tipName) => {
+      const s = get();
+      const cleaned = tipName && tipName.trim() ? tipName.trim() : null;
+      const nextViewState: VphyViewState = {
+        ...s.viewState,
+        referenceTipName: cleaned,
+      };
+      if (!s.tree || !s.alignment) {
+        s.updateViewState({ referenceTipName: cleaned });
+        return;
+      }
+      set({ busy: true, busyMessage: cleaned ? `Re-indexing sites to ${cleaned}…` : 'Re-indexing alignment columns…' });
+      try {
+        const res = await phyloWorker.call({
+          type: 'reconstructParsimony',
+          tree: s.tree,
+          alignment: s.alignment,
+          features: s.features,
+          referenceTipName: cleaned,
+        });
+        const parsimony = res.data.parsimony;
+        const { scene, layoutMs } = recomputeScene({
+          ...s,
+          parsimony,
+          viewState: nextViewState,
+        });
+        set({
+          busy: false,
+          busyMessage: '',
+          parsimony,
+          viewState: nextViewState,
+          scene,
+          metrics: { ...s.metrics, lastWorkerParseMs: res.elapsedMs, lastLayoutMs: layoutMs },
+        });
+        showToast(
+          cleaned
+            ? `Site numbering anchored to ${cleaned}`
+            : 'Site numbering reset to alignment columns'
+        );
+      } catch (err) {
+        set({ busy: false, busyMessage: '', error: (err as Error).message });
+      }
+    },
+
     setSearchQuery: async (query) => {
       const s = get();
       const nextViewState: VphyViewState = { ...s.viewState, searchQuery: query };
@@ -1650,7 +1811,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         spotlight: sc.spotlightActive ? vs.spotlight : null,
         spotlightCount: sc.spotlightCount,
         branchMutationMode: sc.branchMutationMode,
-        branchMutationFilter: vs.branchMutationFilter ?? (s.features.length > 0 ? 'nonsyn-aa' : 'all-nt'),
+        branchMutationFilter:
+          vs.branchMutationFilter ??
+          (s.alignment?.alphabet === 'aa' || s.features.length > 0 ? 'nonsyn-aa' : 'all-nt'),
         branchMutationSynapomorphiesOnly: vs.branchMutationSynapomorphiesOnly ?? true,
         branchMutationMaxPerBranch: vs.branchMutationMaxPerBranch ?? 3,
         displayedMutationPillCount: sc.stats.mutationPillCount,
@@ -1659,6 +1822,16 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         genomeLengthBp: s.alignment?.length ?? null,
         genomeWindow: vs.genomeWindow,
         hasGff3Features: s.features.length > 0,
+        alignmentAlphabet: s.alignment?.alphabet,
+        compressLongBranches: Boolean(vs.compressLongBranches),
+        truncatedBranchCount: sc.truncatedBranchCount,
+        referenceTipName: vs.referenceTipName ?? null,
+        subtreeInfo: s.fullTreeSnapshot
+          ? {
+              extractedTips: s.tree.tipCount,
+              fullTreeTips: s.fullTreeSnapshot.tree.tipCount,
+            }
+          : null,
       });
     },
 
@@ -1687,6 +1860,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         branchUnit: s.viewState.branchUnit ?? s.tree.branchUnit,
         calendarAnchor: s.viewState.calendarAnchor ?? s.tree.calendarAnchor ?? null,
         label: 'Midpoint root',
+        previousFullTreeSnapshot: s.fullTreeSnapshot,
       };
       set({ busy: true, busyMessage: 'Midpoint rooting…' });
       try {
@@ -1746,6 +1920,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         branchUnit: s.viewState.branchUnit ?? s.tree.branchUnit,
         calendarAnchor: s.viewState.calendarAnchor ?? s.tree.calendarAnchor ?? null,
         label: `Branch #${childNodeIndex} reroot`,
+        previousFullTreeSnapshot: s.fullTreeSnapshot,
       };
       set({ busy: true, busyMessage: 'Rerooting on selected branch…' });
       try {
@@ -1799,12 +1974,237 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       }
     },
 
+    extractCladeSubtree: async (nodeId) => {
+      const s = get();
+      if (!s.tree || s.tree.isTip[nodeId] || nodeId === s.tree.rootIndex) return;
+      const currentSnap: FullTreeSnapshot = {
+        tree: s.tree,
+        collapsedNodeIds: s.viewState.collapsedNodeIds,
+        pinnedMutationNodeIds: s.viewState.pinnedMutationNodeIds ?? [],
+        customCladeLabels: s.viewState.customCladeLabels ?? {},
+        branchUnit: s.viewState.branchUnit ?? s.tree.branchUnit,
+        calendarAnchor: s.viewState.calendarAnchor ?? s.tree.calendarAnchor ?? null,
+      };
+      const prevSnapshot: RootHistoryEntry = {
+        ...currentSnap,
+        label: `Extract clade #${nodeId}`,
+        previousFullTreeSnapshot: s.fullTreeSnapshot,
+      };
+      const nextFullTreeSnapshot = s.fullTreeSnapshot ?? currentSnap;
+      set({ busy: true, busyMessage: 'Extracting clade subtree…' });
+      try {
+        const res = await phyloWorker.call({
+          type: 'extractSubtree',
+          tree: s.tree,
+          cladeNodeIndex: nodeId,
+        });
+        const subTree = res.data.tree;
+        const nextViewState: VphyViewState = {
+          ...s.viewState,
+          collapsedNodeIds: [],
+          pinnedMutationNodeIds: [],
+          customCladeLabels: {},
+          selectedNodeId: null,
+          highlightedTipIds: [],
+          focalTipIds: [],
+        };
+        const derived = await refreshDerivedForTree(
+          subTree,
+          s.metadata,
+          s.alignment,
+          s.features,
+          nextViewState
+        );
+        const inferred = inferBranchUnit(subTree, derived.tempEst);
+        const preservedUnit: BranchUnit =
+          s.viewState.branchUnit === 'years' ? 'years' : inferred.branchUnit;
+        const finalView: VphyViewState = {
+          ...nextViewState,
+          branchUnit: preservedUnit,
+          calendarAnchor:
+            inferred.calendarAnchor ?? s.viewState.calendarAnchor ?? subTree.calendarAnchor ?? null,
+        };
+        const { scene, layoutMs } = recomputeScene({
+          ...s,
+          tree: subTree,
+          ...derived,
+          viewState: finalView,
+        });
+        set((prev) => ({
+          busy: false,
+          busyMessage: '',
+          tree: subTree,
+          fullTreeSnapshot: nextFullTreeSnapshot,
+          rootHistory: [...prev.rootHistory.slice(-14), prevSnapshot],
+          ...derived,
+          viewState: finalView,
+          scene,
+          cameraResetNonce: prev.cameraResetNonce + 1,
+          metrics: {
+            lastWorkerParseMs: res.elapsedMs,
+            lastLayoutMs: layoutMs,
+            lastOpLabel: `Focused subtree (${subTree.tipCount} tips)`,
+          },
+        }));
+        showToast(
+          `Focused subtree (${subTree.tipCount}/${nextFullTreeSnapshot.tree.tipCount} tips) — Return to Full Tree anytime`
+        );
+      } catch (err) {
+        set({ busy: false, busyMessage: '', error: (err as Error).message });
+      }
+    },
+
+    returnToFullTree: async () => {
+      const s = get();
+      if (!s.fullTreeSnapshot || !s.tree) return;
+      const target = s.fullTreeSnapshot;
+      const prevSnapshot: RootHistoryEntry = {
+        tree: s.tree,
+        collapsedNodeIds: s.viewState.collapsedNodeIds,
+        pinnedMutationNodeIds: s.viewState.pinnedMutationNodeIds ?? [],
+        customCladeLabels: s.viewState.customCladeLabels ?? {},
+        branchUnit: s.viewState.branchUnit ?? s.tree.branchUnit,
+        calendarAnchor: s.viewState.calendarAnchor ?? s.tree.calendarAnchor ?? null,
+        label: 'Return to full tree',
+        previousFullTreeSnapshot: s.fullTreeSnapshot,
+      };
+      set({ busy: true, busyMessage: 'Restoring full tree…' });
+      try {
+        const nextViewState: VphyViewState = {
+          ...s.viewState,
+          collapsedNodeIds: target.collapsedNodeIds,
+          pinnedMutationNodeIds: target.pinnedMutationNodeIds,
+          customCladeLabels: target.customCladeLabels,
+          branchUnit: target.branchUnit,
+          calendarAnchor: target.calendarAnchor,
+          selectedNodeId: null,
+          highlightedTipIds: [],
+          focalTipIds: [],
+        };
+        const derived = await refreshDerivedForTree(
+          target.tree,
+          s.metadata,
+          s.alignment,
+          s.features,
+          nextViewState
+        );
+        const { scene, layoutMs } = recomputeScene({
+          ...s,
+          tree: target.tree,
+          ...derived,
+          viewState: nextViewState,
+        });
+        set((prev) => ({
+          busy: false,
+          busyMessage: '',
+          tree: target.tree,
+          fullTreeSnapshot: null,
+          rootHistory: [...prev.rootHistory.slice(-14), prevSnapshot],
+          ...derived,
+          viewState: nextViewState,
+          scene,
+          cameraResetNonce: prev.cameraResetNonce + 1,
+          metrics: {
+            lastWorkerParseMs: 0,
+            lastLayoutMs: layoutMs,
+            lastOpLabel: `Returned to full tree (${target.tree.tipCount} tips)`,
+          },
+        }));
+        showToast(`Returned to full tree (${target.tree.tipCount.toLocaleString()} tips)`);
+      } catch (err) {
+        set({ busy: false, busyMessage: '', error: (err as Error).message });
+      }
+    },
+
+    pruneTipNodes: async (tipIds, reasonLabel) => {
+      const s = get();
+      if (!s.tree) return;
+      const validTips = Array.from(
+        new Set(tipIds.filter((id) => id >= 0 && id < s.tree!.nodeCount && s.tree!.isTip[id] === 1))
+      );
+      if (validTips.length === 0) return;
+      if (s.tree.tipCount - validTips.length < 2) {
+        showToast('Cannot prune — at least 2 tips must remain in the phylogeny');
+        return;
+      }
+      const prevSnapshot: RootHistoryEntry = {
+        tree: s.tree,
+        collapsedNodeIds: s.viewState.collapsedNodeIds,
+        pinnedMutationNodeIds: s.viewState.pinnedMutationNodeIds ?? [],
+        customCladeLabels: s.viewState.customCladeLabels ?? {},
+        branchUnit: s.viewState.branchUnit ?? s.tree.branchUnit,
+        calendarAnchor: s.viewState.calendarAnchor ?? s.tree.calendarAnchor ?? null,
+        label: reasonLabel ?? `Prune ${validTips.length} tip${validTips.length === 1 ? '' : 's'}`,
+        previousFullTreeSnapshot: s.fullTreeSnapshot,
+      };
+      set({ busy: true, busyMessage: `Pruning ${validTips.length} tip(s)…` });
+      try {
+        const res = await phyloWorker.call({
+          type: 'pruneTips',
+          tree: s.tree,
+          tipIndices: validTips,
+        });
+        const prunedTree = res.data.tree;
+        const nextViewState: VphyViewState = {
+          ...s.viewState,
+          collapsedNodeIds: [],
+          pinnedMutationNodeIds: [],
+          customCladeLabels: {},
+          selectedNodeId: null,
+          highlightedTipIds: [],
+          focalTipIds: [],
+        };
+        const derived = await refreshDerivedForTree(
+          prunedTree,
+          s.metadata,
+          s.alignment,
+          s.features,
+          nextViewState
+        );
+        const inferred = inferBranchUnit(prunedTree, derived.tempEst);
+        const preservedUnit: BranchUnit =
+          s.viewState.branchUnit === 'years' ? 'years' : inferred.branchUnit;
+        const finalView: VphyViewState = {
+          ...nextViewState,
+          branchUnit: preservedUnit,
+          calendarAnchor:
+            inferred.calendarAnchor ?? s.viewState.calendarAnchor ?? prunedTree.calendarAnchor ?? null,
+        };
+        const { scene, layoutMs } = recomputeScene({
+          ...s,
+          tree: prunedTree,
+          ...derived,
+          viewState: finalView,
+        });
+        set((prev) => ({
+          busy: false,
+          busyMessage: '',
+          tree: prunedTree,
+          rootHistory: [...prev.rootHistory.slice(-14), prevSnapshot],
+          ...derived,
+          viewState: finalView,
+          scene,
+          metrics: {
+            lastWorkerParseMs: res.elapsedMs,
+            lastLayoutMs: layoutMs,
+            lastOpLabel: `Pruned ${validTips.length} tip${validTips.length === 1 ? '' : 's'}`,
+          },
+        }));
+        showToast(
+          `Pruned ${validTips.length} tip${validTips.length === 1 ? '' : 's'} (${prunedTree.tipCount} remaining) — click Undo anytime`
+        );
+      } catch (err) {
+        set({ busy: false, busyMessage: '', error: (err as Error).message });
+      }
+    },
+
     undoReroot: async () => {
       const s = get();
       if (s.rootHistory.length === 0) return;
       const previous = s.rootHistory[s.rootHistory.length - 1]!;
       const remaining = s.rootHistory.slice(0, -1);
-      set({ busy: true, busyMessage: 'Restoring previous rooting…' });
+      const tipCountChanged = s.tree !== null && previous.tree.tipCount !== s.tree.tipCount;
+      set({ busy: true, busyMessage: `Undoing ${previous.label.toLowerCase()}…` });
       try {
         const nextViewState: VphyViewState = {
           ...s.viewState,
@@ -1814,6 +2214,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           branchUnit: previous.branchUnit,
           calendarAnchor: previous.calendarAnchor,
           selectedNodeId: null,
+          highlightedTipIds: [],
+          focalTipIds: [],
         };
         const derived = await refreshDerivedForTree(
           previous.tree,
@@ -1828,17 +2230,19 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           ...derived,
           viewState: nextViewState,
         });
-        set({
+        set((prev) => ({
           busy: false,
           busyMessage: '',
           tree: previous.tree,
+          fullTreeSnapshot: previous.previousFullTreeSnapshot ?? null,
           rootHistory: remaining,
           ...derived,
           viewState: nextViewState,
           scene,
-          metrics: { lastWorkerParseMs: 0, lastLayoutMs: layoutMs, lastOpLabel: 'Undid reroot' },
-        });
-        showToast(`Undid ${previous.label.toLowerCase()} (restored previous rooting)`);
+          cameraResetNonce: tipCountChanged ? prev.cameraResetNonce + 1 : prev.cameraResetNonce,
+          metrics: { lastWorkerParseMs: 0, lastLayoutMs: layoutMs, lastOpLabel: `Undid ${previous.label.toLowerCase()}` },
+        }));
+        showToast(`Undid ${previous.label.toLowerCase()} (restored previous tree)`);
       } catch (err) {
         set({ busy: false, busyMessage: '', error: (err as Error).message });
       }
@@ -1896,6 +2300,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         branchUnit: s.viewState.branchUnit ?? s.tree.branchUnit,
         calendarAnchor: s.viewState.calendarAnchor ?? s.tree.calendarAnchor ?? null,
         label: `Best-fit root (${objective})`,
+        previousFullTreeSnapshot: s.fullTreeSnapshot,
       };
       set({ busy: true, busyMessage: `Optimizing TempEst root (${objective})…` });
       try {

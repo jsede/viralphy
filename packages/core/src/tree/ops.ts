@@ -4,7 +4,13 @@
  * All algorithms are O(N) iterative (zero recursion stack risk on 5,000+ tip trees).
  */
 
-import type { BranchColorMode, MetadataTable, NodeAnnotation, PhyloTree } from '../types.js';
+import type {
+  BranchColorMode,
+  MetadataTable,
+  NodeAnnotation,
+  PhyloTree,
+  TipLabelFormatConfig,
+} from '../types.js';
 import { buildPhyloTree, type MutableNodeRecord } from '../parsers/builder.js';
 import { extractDateFromLabel, parseDecimalDate } from './dates.js';
 
@@ -678,3 +684,272 @@ export function resolveTipDates(
 
   return out;
 }
+
+/**
+ * Extract the clade rooted at `cladeNodeIndex` into a standalone PhyloTree (O(N) iterative).
+ * Preserves all node names, branch lengths, BEAST/IQ-TREE annotations, and branch-length units.
+ */
+export function extractSubtree(tree: PhyloTree, cladeNodeIndex: number): PhyloTree {
+  if (cladeNodeIndex < 0 || cladeNodeIndex >= tree.nodeCount) {
+    throw new Error(`Invalid cladeNodeIndex ${cladeNodeIndex}`);
+  }
+  if (cladeNodeIndex === tree.rootIndex) {
+    return tree;
+  }
+  if (tree.isTip[cladeNodeIndex]) {
+    throw new Error('Cannot extract a subtree from a single tip node.');
+  }
+
+  const records: MutableNodeRecord[] = [];
+  const allocRec = (
+    origNode: number,
+    parentRec: number,
+    bl: number
+  ): number => {
+    const id = records.length;
+    records.push({
+      parent: parentRec,
+      children: [],
+      branchLength: bl,
+      name: tree.names[origNode] ?? '',
+      annotation: tree.annotations[origNode] ?? null,
+    });
+    if (parentRec !== -1) {
+      records[parentRec]!.children.push(id);
+    }
+    return id;
+  };
+
+  let tipCount = 0;
+  let maxTipDate: number | undefined;
+
+  const rootRec = allocRec(cladeNodeIndex, -1, Number.NaN);
+  const stack: Array<{ orig: number; rec: number }> = [{ orig: cladeNodeIndex, rec: rootRec }];
+
+  while (stack.length > 0) {
+    const { orig, rec } = stack.pop()!;
+    const ch = getChildren(tree, orig);
+    // Push in reverse so child order matches original tree order
+    const childRecs: Array<{ orig: number; rec: number }> = [];
+    for (let k = 0; k < ch.length; k++) {
+      const c = ch[k]!;
+      const cRec = allocRec(c, rec, tree.branchLength[c]!);
+      if (tree.isTip[c]) {
+        tipCount++;
+        const d = tree.annotations[c]?.numDate ?? extractDateFromLabel(tree.names[c] ?? '');
+        if (d !== null && Number.isFinite(d) && (maxTipDate === undefined || d > maxTipDate)) {
+          maxTipDate = d;
+        }
+      }
+      childRecs.push({ orig: c, rec: cRec });
+    }
+    for (let k = childRecs.length - 1; k >= 0; k--) {
+      stack.push(childRecs[k]!);
+    }
+  }
+
+  if (tipCount < 2) {
+    throw new Error('Cannot extract a subtree with fewer than 2 tips.');
+  }
+
+  const effectiveAnchor = maxTipDate ?? tree.calendarAnchor ?? tree.maxTipDate;
+  return buildPhyloTree(records, rootRec, tree.sourceFormat, maxTipDate ?? tree.maxTipDate, {
+    branchUnit: tree.branchUnit,
+    calendarAnchor: effectiveAnchor,
+  });
+}
+
+/**
+ * Prune one or more tip nodes from a tree while suppressing redundant degree-2 internal nodes
+ * by summing incident branch lengths so patristic distances among all surviving tips are
+ * preserved to machine precision (O(N) iterative).
+ */
+export function pruneTips(
+  tree: PhyloTree,
+  tipIndicesToDrop: ReadonlySet<number> | readonly number[]
+): PhyloTree {
+  const dropSet =
+    tipIndicesToDrop instanceof Set ? tipIndicesToDrop : new Set<number>(tipIndicesToDrop);
+
+  // Filter dropSet to valid tip indices only
+  let droppedTipCount = 0;
+  for (const idx of dropSet) {
+    if (idx >= 0 && idx < tree.nodeCount && tree.isTip[idx]) {
+      droppedTipCount++;
+    }
+  }
+  if (droppedTipCount === 0) return tree;
+  if (tree.tipCount - droppedTipCount < 2) {
+    throw new Error('Cannot prune tree below 2 remaining tips.');
+  }
+
+  // Postorder: count kept children per node
+  const post = getPostorderIndices(tree);
+  const keptDescTips = new Int32Array(tree.nodeCount);
+  for (let i = 0; i < post.length; i++) {
+    const u = post[i]!;
+    if (tree.isTip[u]) {
+      keptDescTips[u] = dropSet.has(u) ? 0 : 1;
+    } else {
+      let sum = 0;
+      for (let c = tree.firstChild[u]!; c !== -1; c = tree.nextSibling[c]!) {
+        sum += keptDescTips[c]!;
+      }
+      keptDescTips[u] = sum;
+    }
+  }
+
+  // Advance root past unary kept chains
+  let startNode = tree.rootIndex;
+  while (!tree.isTip[startNode]) {
+    const keptCh: number[] = [];
+    for (let c = tree.firstChild[startNode]!; c !== -1; c = tree.nextSibling[c]!) {
+      if (keptDescTips[c]! > 0) keptCh.push(c);
+    }
+    if (keptCh.length === 1) {
+      startNode = keptCh[0]!;
+    } else {
+      break;
+    }
+  }
+
+  const records: MutableNodeRecord[] = [];
+  let maxTipDate: number | undefined;
+
+  const allocRec = (
+    parentRec: number,
+    bl: number,
+    name: string,
+    annotation: NodeAnnotation | null
+  ): number => {
+    const id = records.length;
+    records.push({
+      parent: parentRec,
+      children: [],
+      branchLength: bl,
+      name,
+      annotation,
+    });
+    if (parentRec !== -1) {
+      records[parentRec]!.children.push(id);
+    }
+    return id;
+  };
+
+  const rootRec = allocRec(-1, Number.NaN, tree.names[startNode] ?? '', tree.annotations[startNode] ?? null);
+  const stack: Array<{ orig: number; rec: number }> = [{ orig: startNode, rec: rootRec }];
+
+  while (stack.length > 0) {
+    const { orig, rec } = stack.pop()!;
+    const keptChildren: number[] = [];
+    for (let c = tree.firstChild[orig]!; c !== -1; c = tree.nextSibling[c]!) {
+      if (keptDescTips[c]! > 0) keptChildren.push(c);
+    }
+
+    const nextPush: Array<{ orig: number; rec: number }> = [];
+    for (let k = 0; k < keptChildren.length; k++) {
+      let curr = keptChildren[k]!;
+      let accumBl = tree.branchLength[curr]!;
+      let hasFiniteBl = Number.isFinite(accumBl);
+      let safeAccum = hasFiniteBl ? Math.max(0, accumBl) : 0;
+      let fallbackAnn: NodeAnnotation | null = tree.annotations[curr] ?? null;
+
+      // Contract any degree-2 kept internal chain, summing branch lengths cleanly
+      while (!tree.isTip[curr]) {
+        const subKept: number[] = [];
+        for (let sc = tree.firstChild[curr]!; sc !== -1; sc = tree.nextSibling[sc]!) {
+          if (keptDescTips[sc]! > 0) subKept.push(sc);
+        }
+        if (subKept.length !== 1) break;
+        const onlyChild = subKept[0]!;
+        const nextBl = tree.branchLength[onlyChild]!;
+        if (Number.isFinite(nextBl)) {
+          safeAccum += Math.max(0, nextBl);
+          hasFiniteBl = true;
+        }
+        curr = onlyChild;
+        if (tree.annotations[curr]) {
+          fallbackAnn = tree.annotations[curr] ?? fallbackAnn;
+        }
+      }
+
+      const finalBl = hasFiniteBl ? safeAccum : Number.NaN;
+      const finalAnn = tree.isTip[curr]
+        ? (tree.annotations[curr] ?? null)
+        : (tree.annotations[curr] ?? fallbackAnn);
+
+      if (tree.isTip[curr]) {
+        const d = tree.annotations[curr]?.numDate ?? extractDateFromLabel(tree.names[curr] ?? '');
+        if (d !== null && Number.isFinite(d) && (maxTipDate === undefined || d > maxTipDate)) {
+          maxTipDate = d;
+        }
+      }
+
+      const childRec = allocRec(rec, finalBl, tree.names[curr] ?? '', finalAnn);
+      if (!tree.isTip[curr]) {
+        nextPush.push({ orig: curr, rec: childRec });
+      }
+    }
+
+    for (let k = nextPush.length - 1; k >= 0; k--) {
+      stack.push(nextPush[k]!);
+    }
+  }
+
+  const effectiveAnchor = maxTipDate ?? tree.calendarAnchor ?? tree.maxTipDate;
+  return buildPhyloTree(records, rootRec, tree.sourceFormat, maxTipDate ?? tree.maxTipDate, {
+    branchUnit: tree.branchUnit,
+    calendarAnchor: effectiveAnchor,
+  });
+}
+
+/**
+ * Non-destructive publication tip label formatter.
+ * Transforms display text (token extraction for GISAID/GenBank pipes/slashes, underscore cleanup,
+ * optional metadata suffix) while leaving underlying `tree.names` intact for metadata, FASTA,
+ * TempEst, search, and Newick/NEXUS export.
+ */
+export function formatTipDisplayLabel(
+  rawTipName: string,
+  format?: TipLabelFormatConfig | null,
+  metadata?: MetadataTable | null
+): string {
+  if (!format) return rawTipName;
+  let label = rawTipName;
+
+  if (format.delimiter && format.keepTokens && format.keepTokens.length > 0) {
+    const parts = rawTipName.split(format.delimiter);
+    if (parts.length > 1) {
+      const picked: string[] = [];
+      for (let i = 0; i < format.keepTokens.length; i++) {
+        const idx1 = format.keepTokens[i]!;
+        if (idx1 >= 1 && idx1 <= parts.length) {
+          const tok = parts[idx1 - 1]!.trim();
+          if (tok) picked.push(tok);
+        }
+      }
+      if (picked.length > 0) {
+        const joiner = format.delimiter === '_' ? '_' : ' / ';
+        label = picked.join(joiner);
+      }
+    }
+  }
+
+  if (format.replaceUnderscores) {
+    const cleaned = label.replace(/_+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (cleaned) label = cleaned;
+  }
+
+  if (format.appendColumn && metadata) {
+    const mv = metadata.rowsByTipName[rawTipName]?.[format.appendColumn];
+    if (mv !== null && mv !== undefined) {
+      const valStr = String(mv).trim();
+      if (valStr && !label.endsWith(`(${valStr})`)) {
+        label = `${label} (${valStr})`;
+      }
+    }
+  }
+
+  return label || rawTipName;
+}
+

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ZoomIn, ZoomOut, Maximize, MoveHorizontal, X } from 'lucide-react';
+import { ZoomIn, ZoomOut, Maximize, MoveHorizontal, X, ArrowLeft } from 'lucide-react';
 import { resolveNodeSupport, supportTypeDisplayLabel } from '@viralphy/core';
 import type { BBox } from '@viralphy/scene-graph';
 import {
@@ -62,8 +62,10 @@ export const TreeViewport: React.FC = () => {
 
   const scene = useWorkbenchStore((s) => s.scene);
   const tree = useWorkbenchStore((s) => s.tree);
+  const alignment = useWorkbenchStore((s) => s.alignment);
   const features = useWorkbenchStore((s) => s.features);
   const parsimony = useWorkbenchStore((s) => s.parsimony);
+  const fullTreeSnapshot = useWorkbenchStore((s) => s.fullTreeSnapshot);
   const searchMatches = useWorkbenchStore((s) => s.searchMatches);
   const clickMode = useWorkbenchStore((s) => s.clickMode);
   const viewportFitMode = useWorkbenchStore((s) => s.viewportFitMode);
@@ -74,6 +76,7 @@ export const TreeViewport: React.FC = () => {
   const setViewportFitMode = useWorkbenchStore((s) => s.setViewportFitMode);
   const selectNode = useWorkbenchStore((s) => s.selectNode);
   const clearSelections = useWorkbenchStore((s) => s.clearSelections);
+  const returnToFullTree = useWorkbenchStore((s) => s.returnToFullTree);
   const runRerootAtBranch = useWorkbenchStore((s) => s.runRerootAtBranch);
   const toggleCollapseNode = useWorkbenchStore((s) => s.toggleCollapseNode);
   const setHighlightedTips = useWorkbenchStore((s) => s.setHighlightedTips);
@@ -306,7 +309,8 @@ export const TreeViewport: React.FC = () => {
     }
     if (meta.role === 'mutation-pill' || meta.role === 'lollipop-dot' || meta.role === 'lollipop-stem' || meta.role === 'lollipop-label') {
       lines.push(`Mutation: ${String(meta.value ?? '')}`);
-      if (meta.genomeSite) lines.push(`Genome site: ${meta.genomeSite.toLocaleString()} bp`);
+      const siteUnit = alignment?.alphabet === 'aa' ? 'aa' : 'bp';
+      if (meta.genomeSite) lines.push(`${alignment?.alphabet === 'aa' ? 'Alignment site' : 'Genome site'}: ${meta.genomeSite.toLocaleString()} ${siteUnit}`);
       if (meta.nodeIndex !== undefined) lines.push(`Branch #${meta.nodeIndex} (click to inspect)`);
       return lines;
     }
@@ -511,6 +515,25 @@ export const TreeViewport: React.FC = () => {
         }}
         onDoubleClick={handleDoubleClick}
       />
+
+      {fullTreeSnapshot && tree && (
+        <div className="floating-subtree-banner" data-testid="subtree-banner" role="status">
+          <span>
+            Subtree: <strong className="mono">{tree.tipCount.toLocaleString()}</strong> /{' '}
+            <span className="mono">{fullTreeSnapshot.tree.tipCount.toLocaleString()}</span> tips
+          </span>
+          <button
+            type="button"
+            className="btn-return-full"
+            data-testid="btn-return-full-tree"
+            onClick={() => void returnToFullTree()}
+            title="Restore the full phylogeny with previous collapses, clade labels, and mutation pins"
+          >
+            <ArrowLeft size={11} />
+            Return to Full Tree
+          </button>
+        </div>
+      )}
 
       {hasActiveSelections && (
         <button

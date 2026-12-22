@@ -212,6 +212,62 @@ function assertGeometryInvariants(
       }
     }
   }
+
+  // 6. Inline branch mutation pills: zero overlaps with each other, tip labels, headers, or legend, and inside page
+  for (let i = 0; i < snap.mutationPillBoxes.length; i++) {
+    const a = snap.mutationPillBoxes[i]!;
+    expect(
+      isObbInsideRect(a.obb, content, 0.5),
+      `${label}: mutation pill "${a.text}" clipped outside content margins`
+    ).toBe(true);
+    for (let j = i + 1; j < snap.mutationPillBoxes.length; j++) {
+      const b = snap.mutationPillBoxes[j]!;
+      expect(
+        obbsOverlap(a.obb, b.obb, -1e-3),
+        `${label}: overlapping mutation pills "${a.text}" and "${b.text}"`
+      ).toBe(false);
+    }
+    for (const lbl of snap.tipLabelBoxes) {
+      expect(
+        obbsOverlap(a.obb, lbl.obb, -1e-3),
+        `${label}: mutation pill "${a.text}" overlaps tip/bracket label "${lbl.text}"`
+      ).toBe(false);
+    }
+    if (snap.regions.legend) {
+      expect(
+        boxesOverlapStrict(a.bbox, snap.regions.legend),
+        `${label}: mutation pill "${a.text}" overlaps legend`
+      ).toBe(false);
+    }
+  }
+
+  // 7. Genome Lollipop Strip labels: zero pairwise overlaps, zero overlap with headers/legend, strictly inside content
+  for (let i = 0; i < snap.lollipopLabelBoxes.length; i++) {
+    const a = snap.lollipopLabelBoxes[i]!;
+    expect(
+      isObbInsideRect(a.obb, content, 0.5),
+      `${label}: lollipop label "${a.text}" clipped outside content margins`
+    ).toBe(true);
+    for (let j = i + 1; j < snap.lollipopLabelBoxes.length; j++) {
+      const b = snap.lollipopLabelBoxes[j]!;
+      expect(
+        obbsOverlap(a.obb, b.obb, -1e-3),
+        `${label}: overlapping lollipop labels "${a.text}" and "${b.text}"`
+      ).toBe(false);
+    }
+    for (const hdr of snap.trackHeaderBoxes) {
+      expect(
+        obbsOverlap(a.obb, hdr.obb, -1e-3),
+        `${label}: lollipop label "${a.text}" overlaps track header "${hdr.text}"`
+      ).toBe(false);
+    }
+    if (snap.regions.legend) {
+      expect(
+        boxesOverlapStrict(a.bbox, snap.regions.legend),
+        `${label}: lollipop label "${a.text}" overlaps legend`
+      ).toBe(false);
+    }
+  }
 }
 
 function runPdfAudit(
@@ -255,8 +311,8 @@ function runPdfAudit(
 function assertLayeredSvg(svg: string, name: string): void {
   expect(svg.startsWith('<?xml version="1.0"')).toBe(true);
   expect(svg).toContain('<svg ');
-  expect(svg, `${name}: SVG text must emit full Arial/Helvetica fallback font stack`).toContain(
-    'font-family="Liberation Sans, Arial, Helvetica, sans-serif"'
+  expect(svg, `${name}: SVG text must emit Arial-first fallback font stack`).toContain(
+    `font-family="Arial, 'Liberation Sans', Helvetica, sans-serif"`
   );
   for (const layerName of SCENE_LAYER_NAMES) {
     expect(svg, `${name}: missing SVG layer ${layerName}`).toContain(`id="${layerName}"`);
@@ -1300,5 +1356,239 @@ describe('Gate 2: SceneGraph geometry invariants, rbush spatial index, PDFKit & 
         expect(r.stroke).toBe('#94A3B8');
       }
     }
+  });
+
+  it('v0.6: Lineage Mutations (Inline Branch Pills + Top & Bottom Genome Lollipop Strip) passes geometry & vector PDF/SVG audits', async () => {
+    const mlDir = resolve(REPO_ROOT, 'qa/fixtures/ml_outbreak_205_11orf');
+    const readMl = (f: string) => readFileSync(resolve(mlDir, f), 'utf-8');
+    const tree = parseNewick(readMl('tree.nwk'));
+    const meta = parseMetadataTable(readMl('metadata.tsv'), tree);
+    const aln = parseFasta(readMl('alignment.fasta'));
+    const features = parseGff3(readMl('genome.gff3'));
+    const parsimony = reconstructParsimonyMutations(tree, aln, features);
+
+    for (const lollipopPosition of ['top', 'bottom'] as const) {
+      const scene = buildSceneGraph({
+        tree,
+        metadata: meta,
+        alignment: aln,
+        features,
+        parsimony,
+        layoutMode: 'rectangular',
+        journalPreset: 'double-column',
+        palette: 'nature-editorial',
+        branchColorMode: 'fitch-ancestral',
+        colorBranchesBy: 'clade',
+        tipNodeColorBy: 'clade',
+        branchMutationMode: 'major-clades',
+        branchMutationFilter: 'nonsyn-aa',
+        branchMutationSynapomorphiesOnly: true,
+        branchMutationMaxPerBranch: 3,
+        genomeTrackMode: 'lollipop-strip',
+        lollipopPosition,
+        tipLabelMode: 'auto',
+        showLegends: true,
+        tracks: [],
+      });
+
+      const snap = extractDebugSceneSnapshot(scene);
+      assertGeometryInvariants(snap, `v06_lineage_mutations_${lollipopPosition}`);
+      expect(snap.branchMutationMode).toBe('major-clades');
+      expect(snap.genomeTrackMode).toBe('lollipop-strip');
+      expect(snap.mutationPillBoxes.length).toBeGreaterThan(0);
+      expect(snap.lollipopLabelBoxes.length).toBeGreaterThan(0);
+      expect(scene.stats.mutationPillCount).toBeGreaterThan(0);
+      expect(scene.stats.lollipopMutationCount).toBeGreaterThan(0);
+      expect(scene.regions.snpHighlighter).toBeNull();
+      expect(scene.regions.genomeMap).not.toBeNull();
+
+      const svg = exportSceneToSvg(scene);
+      assertLayeredSvg(svg, `v06_lineage_mutations_${lollipopPosition}`);
+      const pdfBytes = await exportSceneToPdf(scene, { title: `v06_lineage_mutations_${lollipopPosition}` });
+      runPdfAudit(
+        pdfBytes,
+        `v06_lineage_mutations_${lollipopPosition}`,
+        [
+          ...scene.visibleTipLabelTexts,
+          ...scene.visibleAxisTexts,
+          ...scene.visibleLegendTexts,
+          ...scene.visibleMutationPillTexts,
+          ...scene.visibleLollipopTexts,
+        ],
+        scene.widthPt,
+        scene.heightPt
+      );
+    }
+  });
+
+  it('v0.6: Circular layout with Concentric Vector Metadata Rings + complete bottom legend emits pure vector arcs and zero raster images', async () => {
+    const mlDir = resolve(REPO_ROOT, 'qa/fixtures/ml_outbreak_205_11orf');
+    const readMl = (f: string) => readFileSync(resolve(mlDir, f), 'utf-8');
+    const tree = parseNewick(readMl('tree.nwk'));
+    const meta = parseMetadataTable(readMl('metadata.tsv'), tree);
+    const aln = parseFasta(readMl('alignment.fasta'));
+    const features = parseGff3(readMl('genome.gff3'));
+
+    const tracks: VphyTrackConfig[] = [
+      { column: 'clade', visible: true, kind: 'categorical' },
+      { column: 'host', visible: true, kind: 'categorical' },
+      { column: 'ct_value', visible: true, kind: 'continuous', palette: 'Blues' },
+    ];
+
+    const scene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      alignment: aln,
+      features,
+      layoutMode: 'circular',
+      journalPreset: 'double-column',
+      palette: 'nature-editorial',
+      branchColorMode: 'fitch-ancestral',
+      colorBranchesBy: 'clade',
+      tipNodeColorBy: 'clade',
+      genomeTrackMode: 'snp-matrix', // must pause gracefully in Circular without crashing or rendering linear SNP matrix
+      showSnpTrack: true,
+      showLegends: true,
+      tracks,
+    });
+
+    const snap = extractDebugSceneSnapshot(scene);
+    assertGeometryInvariants(snap, 'v06_circular_concentric_rings', ['clade', 'host', 'ct_value']);
+    expect(snap.circularRingCount).toBe(3);
+    expect(snap.ringSectorCount).toBeGreaterThan(10);
+    expect(snap.genomeTrackMode).toBe('off');
+    expect(snap.regions.snpHighlighter).toBeNull();
+    expect(snap.regions.metadataTracks).not.toBeNull();
+    expect(snap.regions.legend).not.toBeNull();
+    expect(snap.visibleLegendTexts.length).toBeGreaterThan(5);
+
+    const svg = exportSceneToSvg(scene);
+    assertLayeredSvg(svg, 'v06_circular_concentric_rings');
+    // True circular SVG A arc commands emitted for concentric annular rings
+    expect(svg).toMatch(/<path d="M [^"]+ A [^"]+ L [^"]+ A [^"]+ Z"/);
+
+    const pdfBytes = await exportSceneToPdf(scene, { title: 'v06_circular_concentric_rings' });
+    runPdfAudit(
+      pdfBytes,
+      'v06_circular_concentric_rings',
+      [
+        ...scene.visibleTipLabelTexts,
+        ...scene.visibleTrackHeaderTexts,
+        ...scene.visibleLegendTexts,
+      ],
+      scene.widthPt,
+      scene.heightPt,
+      ['clade', 'host', 'ct_value']
+    );
+  });
+
+  it('v0.6: Support-by-Weight, Numerals Only, Custom Clade Callout Labels + Subtext, and Classic Monograph pass all audits', async () => {
+    const mlDir = resolve(REPO_ROOT, 'qa/fixtures/ml_outbreak_205_11orf');
+    const readMl = (f: string) => readFileSync(resolve(mlDir, f), 'utf-8');
+    const tree = parseNewick(readMl('tree.nwk'));
+    const meta = parseMetadataTable(readMl('metadata.tsv'), tree);
+
+    // Find an internal clade with ~15-60 tips for a custom narrative callout label
+    let customCladeNode = -1;
+    for (let u = 0; u < tree.nodeCount; u++) {
+      if (tree.isTip[u] || u === tree.rootIndex) continue;
+      let count = 0;
+      const st = [u];
+      while (st.length > 0) {
+        const cur = st.pop()!;
+        if (tree.isTip[cur]) count++;
+        else for (let c = tree.firstChild[cur]!; c !== -1; c = tree.nextSibling[c]!) st.push(c);
+      }
+      if (count >= 20 && count <= 60) {
+        customCladeNode = u;
+        break;
+      }
+    }
+    expect(customCladeNode).toBeGreaterThan(-1);
+
+    const monographScene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      palette: 'monochrome-accent',
+      branchGeometry: 'orthogonal',
+      tipAlignment: 'at-tips',
+      tipLabelMode: 'all',
+      supportDisplayMode: 'branch-weight',
+      showCladeWashes: true,
+      showLegends: true,
+      customCladeLabels: { [customCladeNode]: '2024–25 Re-emergence Wave' },
+      tracks: [],
+    });
+
+    const snap = extractDebugSceneSnapshot(monographScene);
+    assertGeometryInvariants(snap, 'v06_classic_monograph');
+    expect(snap.supportDisplayMode).toBe('branch-weight');
+
+    // Distinct branch weights emitted (0.95 pt high, 0.55 pt mid, 0.32 pt low) and zero support dots
+    const branches = monographScene.layers.find((l) => l.name === 'branches')!.nodes;
+    const widths = new Set(
+      branches.filter((n) => n.kind === 'line').map((n) => Number(n.strokeWidth.toFixed(2)))
+    );
+    expect(widths.has(0.95)).toBe(true);
+    expect(widths.size).toBeGreaterThanOrEqual(2);
+    const supLayer = monographScene.layers.find((l) => l.name === 'node-supports')!.nodes;
+    expect(supLayer.filter((n) => n.kind === 'circle')).toHaveLength(0);
+
+    // Custom clade callout title + epidemiological subtext present
+    expect(snap.visibleCladeBracketTexts.some((t) => t.includes('2024–25 Re-emergence Wave'))).toBe(true);
+    expect(snap.visibleCladeBracketTexts.some((t) => t.includes('n = '))).toBe(true);
+    expect(snap.cladeWashSummary).toEqual({ source: 'custom', column: null, count: 1 });
+
+    // Without custom clade labels, Classic Monograph auto-washes emit a self-explanatory '<column> (shaded):' legend key
+    const autoWashScene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      palette: 'monochrome-accent',
+      branchGeometry: 'orthogonal',
+      tipAlignment: 'at-tips',
+      tipLabelMode: 'all',
+      supportDisplayMode: 'branch-weight',
+      showCladeWashes: true,
+      showLegends: true,
+      tracks: [],
+    });
+    const autoWashSnap = extractDebugSceneSnapshot(autoWashScene);
+    assertGeometryInvariants(autoWashSnap, 'v06_classic_monograph_autowash');
+    expect(autoWashSnap.cladeWashSummary).toMatchObject({
+      source: 'auto-monophyletic',
+      column: 'clade',
+    });
+    expect(autoWashSnap.cladeWashSummary!.count).toBeGreaterThanOrEqual(5);
+    expect(autoWashSnap.visibleLegendTexts).toContain('clade (shaded):');
+
+    const pdfBytes = await exportSceneToPdf(monographScene, { title: 'v06_classic_monograph' });
+    runPdfAudit(
+      pdfBytes,
+      'v06_classic_monograph',
+      [
+        ...monographScene.visibleTipLabelTexts,
+        ...monographScene.visibleAxisTexts,
+        ...monographScene.visibleLegendTexts,
+      ],
+      monographScene.widthPt,
+      monographScene.heightPt
+    );
+
+    // Numerals Only mode emits text numerals without dots
+    const numeralsScene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      supportDisplayMode: 'numerals-only',
+      showLegends: true,
+    });
+    const numNodes = numeralsScene.layers.find((l) => l.name === 'node-supports')!.nodes;
+    expect(numNodes.filter((n) => n.kind === 'circle')).toHaveLength(0);
+    expect(numNodes.filter((n) => n.kind === 'text').length).toBeGreaterThan(0);
   });
 });

@@ -304,6 +304,12 @@ export const TreeViewport: React.FC = () => {
       }
       return lines;
     }
+    if (meta.role === 'mutation-pill' || meta.role === 'lollipop-dot' || meta.role === 'lollipop-stem' || meta.role === 'lollipop-label') {
+      lines.push(`Mutation: ${String(meta.value ?? '')}`);
+      if (meta.genomeSite) lines.push(`Genome site: ${meta.genomeSite.toLocaleString()} bp`);
+      if (meta.nodeIndex !== undefined) lines.push(`Branch #${meta.nodeIndex} (click to inspect)`);
+      return lines;
+    }
     if (meta.role === 'recomb-bar') {
       lines.push(`Recombination: ${String(meta.value ?? meta.featureId ?? '')}`);
       return lines;
@@ -311,10 +317,11 @@ export const TreeViewport: React.FC = () => {
     if (meta.tipName) {
       lines.push(meta.tipName);
     } else if (meta.nodeIndex !== undefined && tree) {
+      const customLbl = viewState.customCladeLabels?.[meta.nodeIndex]?.trim();
       lines.push(
         tree.isTip[meta.nodeIndex]
           ? tree.names[meta.nodeIndex] || `Tip #${meta.nodeIndex}`
-          : `Internal Node #${meta.nodeIndex}`
+          : customLbl || `Internal Node #${meta.nodeIndex}`
       );
     }
     if (meta.column) {
@@ -575,14 +582,15 @@ export const TreeViewport: React.FC = () => {
           <span>
             {scene.widthMm.toFixed(0)} × {scene.heightMm.toFixed(0)} mm ({scene.widthPt.toFixed(1)} × {scene.heightPt.toFixed(1)} pt)
           </span>
-          <span>
+          <span data-testid="viewport-label-readout">
             {scene.resolvedTipLabelMode === 'clade-brackets' && scene.bracketSummary
               ? scene.bracketSummary.captionText
               : scene.resolvedTipLabelMode === 'focal'
                 ? `${scene.stats.visibleTipLabels}/${scene.stats.totalFocalCandidates} focal callouts`
                 : scene.resolvedTipLabelMode === 'off'
                   ? 'labels off'
-                  : `${scene.stats.visibleTipLabels}/${scene.stats.renderedTips} labels`}
+                  : `${scene.stats.visibleTipLabels}/${scene.stats.renderedTips} labels shown`}
+            {scene.circularRingCount > 0 ? ` · ${scene.circularRingCount} ring${scene.circularRingCount === 1 ? '' : 's'}` : ''}
           </span>
           <span>Scroll pan · Ctrl+Wheel zoom · Shift+Drag brush</span>
         </div>

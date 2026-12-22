@@ -118,6 +118,7 @@ export function extractAnnotationMetadata(tree: PhyloTree): MetadataTable | null
       matchedCount: tree.tipCount,
       unmatchedTreeTips: [],
       unmatchedMetadataRows: [],
+      duplicateMetadataIds: [],
       fuzzySuggestions: [],
     },
   };

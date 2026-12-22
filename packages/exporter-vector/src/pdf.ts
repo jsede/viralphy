@@ -9,6 +9,7 @@
 
 import PDFDocument from 'pdfkit';
 import {
+  arcToCubicBeziers,
   getLiberationSansBytes,
   type SceneCircle,
   type SceneGraph,
@@ -103,7 +104,36 @@ function renderNodeToPdf(doc: PdfDoc, node: SceneNode): void {
       if (p.dash && p.dash.length >= 2) {
         doc.dash(p.dash[0]!, { space: p.dash[1]! });
       }
-      if (p.cubicCurve) {
+      if (p.annularSector) {
+        const { cx, cy, innerR, outerR, startAngle, endAngle } = p.annularSector;
+        const ox0 = cx + outerR * Math.cos(startAngle);
+        const oy0 = cy + outerR * Math.sin(startAngle);
+        doc.moveTo(ox0, oy0);
+        const outerSegs = arcToCubicBeziers(cx, cy, outerR, startAngle, endAngle);
+        for (let i = 0; i < outerSegs.length; i++) {
+          const s = outerSegs[i]!;
+          doc.bezierCurveTo(s.c1x, s.c1y, s.c2x, s.c2y, s.x, s.y);
+        }
+        const ix1 = cx + innerR * Math.cos(endAngle);
+        const iy1 = cy + innerR * Math.sin(endAngle);
+        doc.lineTo(ix1, iy1);
+        const innerSegs = arcToCubicBeziers(cx, cy, innerR, endAngle, startAngle);
+        for (let i = 0; i < innerSegs.length; i++) {
+          const s = innerSegs[i]!;
+          doc.bezierCurveTo(s.c1x, s.c1y, s.c2x, s.c2y, s.x, s.y);
+        }
+        doc.closePath();
+      } else if (p.circularArc) {
+        const { cx, cy, r, startAngle, endAngle } = p.circularArc;
+        const x0 = cx + r * Math.cos(startAngle);
+        const y0 = cy + r * Math.sin(startAngle);
+        doc.moveTo(x0, y0);
+        const segs = arcToCubicBeziers(cx, cy, r, startAngle, endAngle);
+        for (let i = 0; i < segs.length; i++) {
+          const s = segs[i]!;
+          doc.bezierCurveTo(s.c1x, s.c1y, s.c2x, s.c2y, s.x, s.y);
+        }
+      } else if (p.cubicCurve) {
         const [x0, y0, c1x, c1y, c2x, c2y, x1, y1] = p.cubicCurve;
         doc.moveTo(x0, y0).bezierCurveTo(c1x, c1y, c2x, c2y, x1, y1);
       } else {
@@ -189,7 +219,7 @@ export async function exportSceneToPdf(
         Title: options.title ?? 'viralphy Figure',
         Author: options.author ?? 'viralphy (client-side phylogenetics workbench)',
         Subject: options.subject ?? `${scene.layoutMode} (${scene.widthMm}x${scene.heightMm} mm)`,
-        Creator: 'viralphy v0.5',
+        Creator: 'viralphy v0.6',
         Producer: 'viralphy SceneGraph -> PDFKit TrueType Vector Writer',
       },
     });

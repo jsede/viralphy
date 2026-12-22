@@ -102,6 +102,12 @@ def main() -> None:
         "ml_outbreak_205_editorial_minimal_174mm.svg",
         "ml_outbreak_205_spotlight_focus_174mm.pdf",
         "ml_outbreak_205_spotlight_focus_174mm.svg",
+        "ml_outbreak_205_lineage_mutations_174mm.pdf",
+        "ml_outbreak_205_lineage_mutations_174mm.svg",
+        "ml_outbreak_205_circular_rings_174mm.pdf",
+        "ml_outbreak_205_circular_rings_174mm.svg",
+        "ml_outbreak_205_classic_monograph_174mm.pdf",
+        "ml_outbreak_205_classic_monograph_174mm.svg",
     ]
 
     for pdf_path in pdfs:
@@ -175,6 +181,30 @@ def main() -> None:
             missing_proofs.append(fname)
             all_passed = False
 
+    # Verify fresh-context .vphy round-trip canvas parity (target SSIM >= 0.99)
+    vphy_before = E2E_DIR / "vphy_roundtrip_before.png"
+    vphy_after = E2E_DIR / "vphy_roundtrip_after.png"
+    vphy_roundtrip: Dict[str, Any]
+    if vphy_before.exists() and vphy_after.exists():
+        rt_parity = compute_ssim(vphy_before, vphy_after)
+        rt_ok = rt_parity["ssim"] >= 0.99
+        if not rt_ok:
+            all_passed = False
+        vphy_roundtrip = {
+            "passed": rt_ok,
+            "threshold": 0.99,
+            "ssim": rt_parity["ssim"],
+            "meanAbsDiffRgb": rt_parity["meanAbsDiffRgb"],
+            "resolutionPx": rt_parity["pdfResolution"],
+        }
+    else:
+        all_passed = False
+        vphy_roundtrip = {
+            "passed": False,
+            "threshold": 0.99,
+            "error": "Missing vphy_roundtrip_before.png or vphy_roundtrip_after.png",
+        }
+
     # Also copy key UI screenshots for visual verification
     for ui_png in sorted(E2E_DIR.glob("ui_*.png")):
         shutil.copy2(ui_png, REPORTS_DIR / ui_png.name)
@@ -184,6 +214,7 @@ def main() -> None:
         "ssimThreshold": SSIM_THRESHOLD,
         "e2e": e2e_metrics,
         "pdfAudits": results,
+        "vphyRoundTrip": vphy_roundtrip,
         "vectorProofs": staged_proofs,
         "missingProofs": missing_proofs,
     }
@@ -196,13 +227,20 @@ def main() -> None:
         status = "PASS" if r["passed"] else "FAIL"
         font_names = ",".join(f"{f['name']}({f['type']},emb={f['emb']})" for f in r["fonts"])
         print(
-            f"  [{status}] {r['slug']:30s}  SSIM={r['ssim']:.4f}  imgs={r['imageXObjectCount']}  "
+            f"  [{status}] {r['slug']:38s}  SSIM={r['ssim']:.4f}  imgs={r['imageXObjectCount']}  "
             f"txt={r['expectedTextCount'] - r['missingTextCount']}/{r['expectedTextCount']}  "
             f"hdrs={r['requiredTrackHeaderCount'] - len(r['missingTrackHeaders'])}/{r['requiredTrackHeaderCount']}  "
             f"fonts=[{font_names}]"
         )
         for err in r["errors"]:
             print(f"         ERROR: {err}")
+
+    if vphy_roundtrip.get("passed"):
+        print(
+            f"  [PASS] Fresh-context .vphy round-trip canvas parity: SSIM={vphy_roundtrip['ssim']:.5f} (>= 0.99)"
+        )
+    else:
+        print(f"  [FAIL] Fresh-context .vphy round-trip canvas parity failed: {vphy_roundtrip}")
 
     if missing_proofs:
         print(f"  [FAIL] Missing required vector proofs: {missing_proofs}")

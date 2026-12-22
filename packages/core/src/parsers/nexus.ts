@@ -5,7 +5,12 @@
  */
 
 import type { PhyloTree } from '../types.js';
-import { formatBeastAnnotation, parseNewick } from './newick.js';
+import {
+  escapeNewickLabel,
+  formatBeastAnnotation,
+  formatBranchLengthValue,
+  parseNewick,
+} from './newick.js';
 
 export function parseNexus(input: string): PhyloTree {
   // Locate the BEGIN TREES; ... END; block case-insensitively
@@ -128,16 +133,18 @@ export function serializeNexus(tree: PhyloTree, treeName = 'TREE1'): string {
         if (annStr) out.push(annStr);
         const bl = tree.branchLength[u]!;
         if (u !== tree.rootIndex && Number.isFinite(bl)) {
-          out.push(`:${Number(bl.toFixed(6))}`);
+          out.push(`:${formatBranchLengthValue(bl, 8)}`);
         }
       }
     } else {
       out.push(')');
+      const label = tree.names[u] ?? '';
+      if (label) out.push(escapeNewickLabel(label));
       const annStr = formatBeastAnnotation(tree, u);
       if (annStr) out.push(annStr);
       const bl = tree.branchLength[u]!;
       if (u !== tree.rootIndex && Number.isFinite(bl)) {
-        out.push(`:${Number(bl.toFixed(6))}`);
+        out.push(`:${formatBranchLengthValue(bl, 8)}`);
       }
     }
   }

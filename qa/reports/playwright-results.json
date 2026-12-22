@@ -114,13 +114,13 @@
       "specs": [],
       "suites": [
         {
-          "title": "viralphy Milestone 4 & v0.4 Autonomous E2E, Zero-Egress, Perf & Vector QA",
+          "title": "viralphy Milestone 4 & v0.6 Figure Studio Autonomous E2E, Zero-Egress, Perf & Vector QA",
           "file": "workbench.spec.ts",
-          "line": 401,
+          "line": 461,
           "column": 6,
           "specs": [
             {
-              "title": "enforces zero network egress, verifies 3 demos + 5 torture/regression fixtures, autofit, perf budget, geometry & real PDF/SVG export",
+              "title": "enforces zero network egress, verifies 3 demos + 5 torture/regression fixtures, v0.6 studio modes, fresh-context .vphy parity, autofit, perf budget, geometry & real PDF/SVG export",
               "ok": true,
               "tags": [],
               "tests": [
@@ -135,12 +135,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 37009,
+                      "duration": 47741,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-21T13:25:31.987Z",
+                      "startTime": "2026-12-21T23:37:48.937Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -148,9 +148,9 @@
                   "status": "expected"
                 }
               ],
-              "id": "921e070f285a8b470d11-80a3752d98d5308586e2",
+              "id": "921e070f285a8b470d11-04deed78e699cc067665",
               "file": "workbench.spec.ts",
-              "line": 402,
+              "line": 462,
               "column": 3
             }
           ]
@@ -160,8 +160,8 @@
   ],
   "errors": [],
   "stats": {
-    "startTime": "2026-12-21T13:25:31.175Z",
-    "duration": 38309.571,
+    "startTime": "2026-12-21T23:37:48.128Z",
+    "duration": 49017.08,
     "expected": 1,
     "skipped": 0,
     "unexpected": 0,

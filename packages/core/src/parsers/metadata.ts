@@ -211,14 +211,21 @@ export function parseMetadataTable(input: string, tree?: PhyloTree | null, expli
     });
   }
 
-  // Build rows indexed by tip ID
+  // Build rows indexed by tip ID (track duplicates transparently while retaining last row)
   const rowsByTipName: Record<string, Record<string, string | number | null>> = {};
   const metaIds: string[] = [];
+  const seenMetaIds = new Set<string>();
+  const duplicateMetaIdSet = new Set<string>();
   for (let r = 0; r < rawRows.length; r++) {
     const fields = rawRows[r]!;
     const id = (fields[idColIndex] ?? '').trim();
     if (!id) continue;
-    metaIds.push(id);
+    if (seenMetaIds.has(id)) {
+      duplicateMetaIdSet.add(id);
+    } else {
+      seenMetaIds.add(id);
+      metaIds.push(id);
+    }
     const rec: Record<string, string | number | null> = {};
     for (let c = 0; c < headers.length; c++) {
       if (c === idColIndex) continue;
@@ -237,7 +244,8 @@ export function parseMetadataTable(input: string, tree?: PhyloTree | null, expli
   }
 
   // Compute match report + fuzzy suggestions for unmatched tips
-  const metaIdSet = new Set(metaIds);
+  const metaIdSet = seenMetaIds;
+  const duplicateMetadataIds = Array.from(duplicateMetaIdSet);
   const unmatchedTreeTips: string[] = [];
   const unmatchedMetadataRows: string[] = [];
   let matchedCount = 0;
@@ -289,10 +297,11 @@ export function parseMetadataTable(input: string, tree?: PhyloTree | null, expli
     rawRowCount: rawRows.length,
     matchReport: {
       totalTreeTips: treeTipNames.length,
-      totalMetadataRows: metaIds.length,
+      totalMetadataRows: rawRows.length,
       matchedCount,
       unmatchedTreeTips,
       unmatchedMetadataRows,
+      duplicateMetadataIds,
       fuzzySuggestions,
     },
   };

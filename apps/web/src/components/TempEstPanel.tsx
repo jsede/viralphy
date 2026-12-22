@@ -201,7 +201,14 @@ export const TempEstPanel: React.FC = () => {
               <svg
                 ref={svgRef}
                 viewBox={`0 0 ${W} ${H}`}
-                style={{ width: '100%', height: '100%', display: 'block', userSelect: 'none', cursor: 'crosshair' }}
+                style={{
+                  width: '100%',
+                  height: '100%',
+                  display: 'block',
+                  userSelect: 'none',
+                  cursor: 'crosshair',
+                  fontFamily: 'Arial, "Liberation Sans", Helvetica, sans-serif',
+                }}
                 onPointerDown={handleBrushStart}
                 onPointerMove={handleBrushMove}
                 onPointerUp={handleBrushEnd}

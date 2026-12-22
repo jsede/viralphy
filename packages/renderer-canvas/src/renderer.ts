@@ -367,7 +367,45 @@ function renderSceneDirectVector(
         flushLines();
         ctx.globalAlpha = p.opacity ?? 1;
         lastFillAlpha = ctx.globalAlpha;
-        if (p.cubicCurve) {
+        if (p.annularSector) {
+          const { cx, cy, innerR, outerR, startAngle, endAngle } = p.annularSector;
+          ctx.beginPath();
+          ctx.arc(cx, cy, outerR, startAngle, endAngle, false);
+          ctx.arc(cx, cy, innerR, endAngle, startAngle, true);
+          ctx.closePath();
+          if (p.fill) {
+            ctx.fillStyle = p.fill;
+            lastFillStyle = p.fill;
+            ctx.fill();
+          }
+          if (p.stroke) {
+            ctx.strokeStyle = p.stroke;
+            ctx.lineWidth = p.strokeWidth ?? 0.6;
+            ctx.lineCap = p.lineCap ?? 'butt';
+            ctx.lineJoin = p.lineJoin ?? 'miter';
+            ctx.setLineDash(p.dash ? [...p.dash] : []);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
+        } else if (p.circularArc) {
+          const { cx, cy, r, startAngle, endAngle } = p.circularArc;
+          ctx.beginPath();
+          ctx.arc(cx, cy, r, startAngle, endAngle, endAngle < startAngle);
+          if (p.fill) {
+            ctx.fillStyle = p.fill;
+            lastFillStyle = p.fill;
+            ctx.fill();
+          }
+          if (p.stroke) {
+            ctx.strokeStyle = p.stroke;
+            ctx.lineWidth = p.strokeWidth ?? 0.6;
+            ctx.lineCap = p.lineCap ?? 'butt';
+            ctx.lineJoin = p.lineJoin ?? 'miter';
+            ctx.setLineDash(p.dash ? [...p.dash] : []);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
+        } else if (p.cubicCurve) {
           const [x0, y0, c1x, c1y, c2x, c2y, x1, y1] = p.cubicCurve;
           ctx.beginPath();
           ctx.moveTo(x0, y0);
@@ -425,7 +463,7 @@ function renderSceneDirectVector(
         const scaledFontPx = t.fontSize * totalScale;
         ctx.save();
         ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.font = `${weightStr} ${scaledFontPx}px "Liberation Sans", Arial, sans-serif`;
+        ctx.font = `${weightStr} ${scaledFontPx}px Arial, "Liberation Sans", Helvetica, sans-serif`;
 
         if (t.rotationDeg && Math.abs(t.rotationDeg) > 1e-4) {
           const px = (t.x * camera.scale + camera.offsetX) * dpr;
@@ -558,7 +596,7 @@ export function renderSceneToCanvas(
       ctx.rect(pageMinX, pageMinY, pageMaxX - pageMinX, pageMaxY - pageMinY);
       ctx.clip();
       ctx.globalAlpha = fadeAlpha;
-      ctx.font = `400 ${fontPx.toFixed(1)}px "Liberation Sans", Arial, sans-serif`;
+      ctx.font = `400 ${fontPx.toFixed(1)}px Arial, "Liberation Sans", Helvetica, sans-serif`;
       ctx.textBaseline = 'middle';
       ctx.textAlign = 'left';
 

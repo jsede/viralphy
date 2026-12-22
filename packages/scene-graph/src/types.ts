@@ -32,6 +32,7 @@ import type {
   SupportType,
   TipAlignment,
   TipFontSizePreset,
+  TipLabelFormatConfig,
   TipLabelMode,
   TreeLayoutMode,
   VphyTrackConfig,
@@ -84,6 +85,7 @@ export interface SceneMetadataTag {
     | 'background'
     | 'clade-wash'
     | 'branch'
+    | 'branch-break'
     | 'tip-marker'
     | 'collapsed-clade'
     | 'hpd-bar'
@@ -94,6 +96,7 @@ export interface SceneMetadataTag {
     | 'callout-line'
     | 'axis-label'
     | 'axis-line'
+    | 'panel-label'
     | 'track-cell'
     | 'ring-sector'
     | 'track-header'
@@ -175,6 +178,7 @@ export interface SceneCircle extends SceneNodeBase {
 }
 
 export type FontWeight = 'normal' | 'bold';
+export type FontStyle = 'normal' | 'italic';
 export type TextAnchor = 'start' | 'middle' | 'end';
 
 export interface SceneText extends SceneNodeBase {
@@ -195,6 +199,7 @@ export interface SceneText extends SceneNodeBase {
   readonly fontSize: number;
   readonly fontFamily: 'Arial' | 'Liberation Sans';
   readonly fontWeight: FontWeight;
+  readonly fontStyle?: FontStyle;
   readonly fill: string;
   readonly textAnchor: TextAnchor;
   /** Optional rotation in degrees around (x, y) */
@@ -324,6 +329,8 @@ export interface SceneGraph {
   readonly journalPreset: JournalPresetId;
   readonly resolvedTipLabelMode: ResolvedTipLabelMode;
   readonly effectiveBranchStrokePt: number;
+  readonly truncatedBranchCount: number;
+  readonly panelLabel: string | null;
   readonly bracketSummary: BracketSummary | null;
   readonly cladeWashSummary: CladeWashSummary | null;
   readonly legendOverflow: readonly LegendOverflowItem[];
@@ -378,6 +385,11 @@ export interface LayoutInput {
   readonly palette?: EditorialPaletteId;
   readonly tipAlignment?: TipAlignment;
   readonly tipFontSize?: TipFontSizePreset;
+  readonly tipLabelFormat?: TipLabelFormatConfig | null;
+  readonly categoryColorOverrides?: Readonly<Record<string, Readonly<Record<string, string>>>>;
+  readonly panelLabel?: string | null;
+  readonly compressLongBranches?: boolean;
+  readonly referenceTipName?: string | null;
   readonly branchGeometry?: BranchGeometryStyle;
   readonly branchColorMode?: BranchColorMode;
   readonly tipNodeColorBy?: string | null;
@@ -467,6 +479,8 @@ export interface DebugSceneSnapshot {
   readonly effectiveSupportScale: ResolvedSupportScale;
   readonly resolvedTipLabelMode: ResolvedTipLabelMode;
   readonly effectiveBranchStrokePt: number;
+  readonly truncatedBranchCount: number;
+  readonly panelLabel: string | null;
   readonly bracketSummary: BracketSummary | null;
   readonly cladeWashSummary: CladeWashSummary | null;
   readonly legendOverflow: readonly LegendOverflowItem[];

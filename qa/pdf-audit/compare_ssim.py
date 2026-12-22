@@ -108,6 +108,12 @@ def main() -> None:
         "ml_outbreak_205_circular_rings_174mm.svg",
         "ml_outbreak_205_classic_monograph_174mm.pdf",
         "ml_outbreak_205_classic_monograph_174mm.svg",
+        "demo2_wildlife_paramyxo_circular_v07_174mm.pdf",
+        "demo2_wildlife_paramyxo_circular_v07_174mm.svg",
+        "demo3_recomb_multitier_lollipops_174mm.pdf",
+        "demo3_recomb_multitier_lollipops_174mm.svg",
+        "v07_iqtree_protein_panel_a_174mm.pdf",
+        "v07_iqtree_protein_panel_a_174mm.svg",
     ]
 
     for pdf_path in pdfs:

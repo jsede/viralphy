@@ -26,6 +26,8 @@ export type WorkerRequestPayload =
   | { readonly type: 'midpointRoot'; readonly tree: PhyloTree }
   | { readonly type: 'rerootAtBranch'; readonly tree: PhyloTree; readonly childNodeIndex: number; readonly fraction: number }
   | { readonly type: 'ladderize'; readonly tree: PhyloTree; readonly direction: 'up' | 'down' }
+  | { readonly type: 'extractSubtree'; readonly tree: PhyloTree; readonly cladeNodeIndex: number }
+  | { readonly type: 'pruneTips'; readonly tree: PhyloTree; readonly tipIndices: readonly number[] }
   | { readonly type: 'computeTempEst'; readonly tree: PhyloTree; readonly dateByTipName: Record<string, number> }
   | {
       readonly type: 'optimizeBestFitRoot';
@@ -38,6 +40,7 @@ export type WorkerRequestPayload =
       readonly tree: PhyloTree;
       readonly alignment: AlignmentData;
       readonly features: readonly GenomeFeature[];
+      readonly referenceTipName?: string | null;
     }
   | {
       readonly type: 'searchTree';
@@ -65,6 +68,8 @@ export type WorkerResultMap = {
   midpointRoot: { readonly tree: PhyloTree };
   rerootAtBranch: { readonly tree: PhyloTree };
   ladderize: { readonly tree: PhyloTree };
+  extractSubtree: { readonly tree: PhyloTree };
+  pruneTips: { readonly tree: PhyloTree };
   computeTempEst: { readonly tempEst: TempEstResult };
   optimizeBestFitRoot: { readonly optimization: RootOptimizationResult };
   reconstructParsimony: { readonly parsimony: ParsimonyResult };

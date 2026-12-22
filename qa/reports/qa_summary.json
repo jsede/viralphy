@@ -7,9 +7,9 @@
     "consoleErrorCount": 0,
     "pageErrorCount": 0,
     "benchmark5000Tips": {
-      "workerParseMs": 102.2,
-      "layoutMs": 47.6,
-      "panZoomMedianFrameMs": 16.7,
+      "workerParseMs": 114,
+      "layoutMs": 36.1,
+      "panZoomMedianFrameMs": 16.6,
       "panZoomP95FrameMs": 16.9
     },
     "exports": [
@@ -444,6 +444,87 @@
         "visibleAxisLabels": 1,
         "visibleTrackHeaders": 4,
         "visibleLegendTexts": 25
+      },
+      {
+        "slug": "demo2_wildlife_paramyxo_circular_v07_174mm",
+        "geometry": {
+          "tipLabelOverlaps": 0,
+          "trackHeaderOverlaps": 0,
+          "clippedTrackHeaders": 0,
+          "clippedHpds": 0,
+          "clippedLabels": 0,
+          "maxTrackYErrorPt": 0,
+          "legendOverlaps": 0,
+          "mutationPillOverlaps": 0,
+          "clippedMutationPills": 0,
+          "lollipopOverlaps": 0,
+          "clippedLollipops": 0
+        },
+        "widthMm": 174,
+        "heightMm": 125,
+        "layoutMode": "circular",
+        "resolvedTipLabelMode": "all",
+        "effectiveBranchStrokePt": 0.65,
+        "treeWidthPt": 276.17,
+        "visibleTipLabels": 27,
+        "visibleCladeBrackets": 0,
+        "visibleAxisLabels": 1,
+        "visibleTrackHeaders": 3,
+        "visibleLegendTexts": 25
+      },
+      {
+        "slug": "demo3_recomb_multitier_lollipops_174mm",
+        "geometry": {
+          "tipLabelOverlaps": 0,
+          "trackHeaderOverlaps": 0,
+          "clippedTrackHeaders": 0,
+          "clippedHpds": 0,
+          "clippedLabels": 0,
+          "maxTrackYErrorPt": 0,
+          "legendOverlaps": 0,
+          "mutationPillOverlaps": 0,
+          "clippedMutationPills": 0,
+          "lollipopOverlaps": 0,
+          "clippedLollipops": 0
+        },
+        "widthMm": 297,
+        "heightMm": 210,
+        "layoutMode": "rectangular",
+        "resolvedTipLabelMode": "all",
+        "effectiveBranchStrokePt": 0.72,
+        "treeWidthPt": 746.32,
+        "visibleTipLabels": 24,
+        "visibleCladeBrackets": 0,
+        "visibleAxisLabels": 10,
+        "visibleTrackHeaders": 0,
+        "visibleLegendTexts": 12
+      },
+      {
+        "slug": "v07_iqtree_protein_panel_a_174mm",
+        "geometry": {
+          "tipLabelOverlaps": 0,
+          "trackHeaderOverlaps": 0,
+          "clippedTrackHeaders": 0,
+          "clippedHpds": 0,
+          "clippedLabels": 0,
+          "maxTrackYErrorPt": 0,
+          "legendOverlaps": 0,
+          "mutationPillOverlaps": 0,
+          "clippedMutationPills": 0,
+          "lollipopOverlaps": 0,
+          "clippedLollipops": 0
+        },
+        "widthMm": 174,
+        "heightMm": 125,
+        "layoutMode": "rectangular",
+        "resolvedTipLabelMode": "all",
+        "effectiveBranchStrokePt": 0.65,
+        "treeWidthPt": 395.99,
+        "visibleTipLabels": 9,
+        "visibleCladeBrackets": 0,
+        "visibleAxisLabels": 9,
+        "visibleTrackHeaders": 2,
+        "visibleLegendTexts": 14
       }
     ]
   },
@@ -581,6 +662,94 @@
       "errors": []
     },
     {
+      "slug": "demo2_wildlife_paramyxo_circular_v07_174mm",
+      "passed": true,
+      "widthMm": 174,
+      "heightMm": 125,
+      "layoutMode": "circular",
+      "journalPreset": "double-column",
+      "resolvedTipLabelMode": "all",
+      "effectiveBranchStrokePt": 0.65,
+      "treeWidthPt": 276.17,
+      "pdfBytes": 40723,
+      "fonts": [
+        {
+          "name": "BZZZZZ+LiberationSans",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        },
+        {
+          "name": "CZZZZZ+LiberationSans-Bold",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        }
+      ],
+      "imageXObjectCount": 0,
+      "expectedTextCount": 56,
+      "missingTextCount": 0,
+      "requiredTrackHeaderCount": 3,
+      "missingTrackHeaders": [],
+      "ssim": 0.98776,
+      "ssimPassed": true,
+      "meanAbsDiffRgb": 1.082,
+      "resolutionPx": [
+        2056,
+        1477
+      ],
+      "renderedPng": "qa/reports/render_300dpi_demo2_wildlife_paramyxo_circular_v07_174mm.png",
+      "errors": []
+    },
+    {
+      "slug": "demo3_recomb_multitier_lollipops_174mm",
+      "passed": true,
+      "widthMm": 297,
+      "heightMm": 210,
+      "layoutMode": "rectangular",
+      "journalPreset": "a4-landscape",
+      "resolvedTipLabelMode": "all",
+      "effectiveBranchStrokePt": 0.72,
+      "treeWidthPt": 746.32,
+      "pdfBytes": 37812,
+      "fonts": [
+        {
+          "name": "BZZZZZ+LiberationSans",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        },
+        {
+          "name": "CZZZZZ+LiberationSans-Bold",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        }
+      ],
+      "imageXObjectCount": 0,
+      "expectedTextCount": 79,
+      "missingTextCount": 0,
+      "requiredTrackHeaderCount": 0,
+      "missingTrackHeaders": [],
+      "ssim": 0.98893,
+      "ssimPassed": true,
+      "meanAbsDiffRgb": 0.811,
+      "resolutionPx": [
+        3508,
+        2481
+      ],
+      "renderedPng": "qa/reports/render_300dpi_demo3_recomb_multitier_lollipops_174mm.png",
+      "errors": []
+    },
+    {
       "slug": "ml_outbreak_205_11orf_174mm",
       "passed": true,
       "widthMm": 174,
@@ -678,7 +847,7 @@
       "resolvedTipLabelMode": "all",
       "effectiveBranchStrokePt": 0.646,
       "treeWidthPt": 276.17,
-      "pdfBytes": 123064,
+      "pdfBytes": 122050,
       "fonts": [
         {
           "name": "BZZZZZ+LiberationSans",
@@ -702,9 +871,9 @@
       "missingTextCount": 0,
       "requiredTrackHeaderCount": 4,
       "missingTrackHeaders": [],
-      "ssim": 0.98232,
+      "ssim": 0.98254,
       "ssimPassed": true,
-      "meanAbsDiffRgb": 1.569,
+      "meanAbsDiffRgb": 1.557,
       "resolutionPx": [
         2056,
         1477
@@ -810,7 +979,7 @@
       "resolvedTipLabelMode": "clade-brackets",
       "effectiveBranchStrokePt": 0.646,
       "treeWidthPt": 435.79,
-      "pdfBytes": 65800,
+      "pdfBytes": 66821,
       "fonts": [
         {
           "name": "BZZZZZ+LiberationSans",
@@ -830,13 +999,13 @@
         }
       ],
       "imageXObjectCount": 0,
-      "expectedTextCount": 57,
+      "expectedTextCount": 55,
       "missingTextCount": 0,
       "requiredTrackHeaderCount": 0,
       "missingTrackHeaders": [],
-      "ssim": 0.98528,
+      "ssim": 0.98498,
       "ssimPassed": true,
-      "meanAbsDiffRgb": 1.179,
+      "meanAbsDiffRgb": 1.166,
       "resolutionPx": [
         2056,
         1477
@@ -1030,7 +1199,7 @@
       "resolvedTipLabelMode": "all",
       "effectiveBranchStrokePt": 0.65,
       "treeWidthPt": 286.39,
-      "pdfBytes": 22774,
+      "pdfBytes": 24240,
       "fonts": [
         {
           "name": "BZZZZZ+LiberationSans",
@@ -1054,9 +1223,9 @@
       "missingTextCount": 0,
       "requiredTrackHeaderCount": 0,
       "missingTrackHeaders": [],
-      "ssim": 0.99552,
+      "ssim": 0.99413,
       "ssimPassed": true,
-      "meanAbsDiffRgb": 0.357,
+      "meanAbsDiffRgb": 0.477,
       "resolutionPx": [
         2056,
         1477
@@ -1151,6 +1320,58 @@
       ],
       "renderedPng": "qa/reports/render_300dpi_recomb_viral_30kb_a4.png",
       "errors": []
+    },
+    {
+      "slug": "v07_iqtree_protein_panel_a_174mm",
+      "passed": true,
+      "widthMm": 174,
+      "heightMm": 125,
+      "layoutMode": "rectangular",
+      "journalPreset": "double-column",
+      "resolvedTipLabelMode": "all",
+      "effectiveBranchStrokePt": 0.65,
+      "treeWidthPt": 395.99,
+      "pdfBytes": 37396,
+      "fonts": [
+        {
+          "name": "CZZZZZ+LiberationSans-Bold",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        },
+        {
+          "name": "BZZZZZ+LiberationSans",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        },
+        {
+          "name": "DZZZZZ+LiberationSans-Italic",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        }
+      ],
+      "imageXObjectCount": 0,
+      "expectedTextCount": 46,
+      "missingTextCount": 0,
+      "requiredTrackHeaderCount": 2,
+      "missingTrackHeaders": [],
+      "ssim": 0.98914,
+      "ssimPassed": true,
+      "meanAbsDiffRgb": 0.858,
+      "resolutionPx": [
+        2056,
+        1477
+      ],
+      "renderedPng": "qa/reports/render_300dpi_v07_iqtree_protein_panel_a_174mm.png",
+      "errors": []
     }
   ],
   "vphyRoundTrip": {
@@ -1218,19 +1439,19 @@
     },
     {
       "file": "qa/reports/proofs/ml_outbreak_205_lineage_mutations_174mm.pdf",
-      "bytes": 65800
+      "bytes": 66821
     },
     {
       "file": "qa/reports/proofs/ml_outbreak_205_lineage_mutations_174mm.svg",
-      "bytes": 133767
+      "bytes": 134035
     },
     {
       "file": "qa/reports/proofs/ml_outbreak_205_circular_rings_174mm.pdf",
-      "bytes": 123064
+      "bytes": 122050
     },
     {
       "file": "qa/reports/proofs/ml_outbreak_205_circular_rings_174mm.svg",
-      "bytes": 277210
+      "bytes": 276953
     },
     {
       "file": "qa/reports/proofs/ml_outbreak_205_classic_monograph_174mm.pdf",
@@ -1239,6 +1460,30 @@
     {
       "file": "qa/reports/proofs/ml_outbreak_205_classic_monograph_174mm.svg",
       "bytes": 86537
+    },
+    {
+      "file": "qa/reports/proofs/demo2_wildlife_paramyxo_circular_v07_174mm.pdf",
+      "bytes": 40723
+    },
+    {
+      "file": "qa/reports/proofs/demo2_wildlife_paramyxo_circular_v07_174mm.svg",
+      "bytes": 45160
+    },
+    {
+      "file": "qa/reports/proofs/demo3_recomb_multitier_lollipops_174mm.pdf",
+      "bytes": 37812
+    },
+    {
+      "file": "qa/reports/proofs/demo3_recomb_multitier_lollipops_174mm.svg",
+      "bytes": 45385
+    },
+    {
+      "file": "qa/reports/proofs/v07_iqtree_protein_panel_a_174mm.pdf",
+      "bytes": 37396
+    },
+    {
+      "file": "qa/reports/proofs/v07_iqtree_protein_panel_a_174mm.svg",
+      "bytes": 21887
     }
   ],
   "missingProofs": []

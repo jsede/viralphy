@@ -491,3 +491,69 @@ export const ORF_STROKES: readonly string[] = [
   '#94A3B8',
   '#94A3B8',
 ];
+
+/**
+ * Light-ground publication biochemical amino-acid colors (editorialized Zappo/Clustal):
+ * Hydrophobic (slate-blue), Polar (sage-teal), Basic + (terracotta), Acidic - (plum),
+ * Gly/Stop (ochre), Gap/Ambiguous (neutral slate).
+ */
+export const AA_BIOCHEM_COLORS: Readonly<Record<string, string>> = {
+  // Hydrophobic
+  A: '#3B6E8C',
+  V: '#3B6E8C',
+  I: '#3B6E8C',
+  L: '#3B6E8C',
+  M: '#3B6E8C',
+  F: '#2F5D7C',
+  W: '#2F5D7C',
+  P: '#5A7D9A',
+  // Polar uncharged
+  S: '#4A8B71',
+  T: '#4A8B71',
+  N: '#4A8B71',
+  Q: '#4A8B71',
+  Y: '#2F8A99',
+  C: '#2F8A99',
+  // Basic (+)
+  K: '#C85A32',
+  R: '#C85A32',
+  H: '#B85A77',
+  // Acidic (-)
+  D: '#7B5B8A',
+  E: '#7B5B8A',
+  // Glycine & Stop
+  G: '#D49A3A',
+  '*': '#DC2626',
+  // Gaps & ambiguity
+  '-': '#94A3B8',
+  X: '#CBD5E1',
+  B: '#CBD5E1',
+  Z: '#CBD5E1',
+  J: '#CBD5E1',
+};
+
+export const AA_BIOCHEM_LEGEND_ITEMS: readonly { readonly label: string; readonly color: string }[] = [
+  { label: 'Hydrophobic', color: '#3B6E8C' },
+  { label: 'Polar', color: '#4A8B71' },
+  { label: 'Basic (+)', color: '#C85A32' },
+  { label: 'Acidic (-)', color: '#7B5B8A' },
+  { label: 'Gly / Stop', color: '#D49A3A' },
+  { label: 'Gap', color: '#94A3B8' },
+];
+
+/** Curated 12-swatch publication color picker palette for per-category custom overrides */
+export const CURATED_SWATCH_COLORS: readonly string[] = [
+  '#3B6E8C', // Slate Blue
+  '#C85A32', // Terracotta
+  '#4A8B71', // Sage
+  '#D49A3A', // Ochre
+  '#7B5B8A', // Plum
+  '#2F8A99', // Teal
+  '#B85A77', // Rose
+  '#0072B2', // Okabe Blue
+  '#DC2626', // Alert Red
+  '#009E73', // Okabe Green
+  '#475569', // Dark Slate
+  '#94A3B8', // Muted Grey
+];
+

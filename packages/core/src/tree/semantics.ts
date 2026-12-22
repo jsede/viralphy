@@ -57,8 +57,26 @@ export function parseNumericSupportLabel(label: string): number | null {
 }
 
 /**
+ * Parse IQ-TREE slash-separated dual support labels such as "95.4/98", "100/100", or "0.95/98"
+ * representing [SH-aLRT, UFBoot] (both values in [0, 100]).
+ */
+export function parseDualSupportLabel(label: string): readonly [number, number] | null {
+  const s = label.trim();
+  if (!s || !DUAL_NUMERIC_SUPPORT_RE.test(s)) return null;
+  const parts = s.split('/');
+  if (parts.length !== 2) return null;
+  const a = Number(parts[0]!.trim());
+  const b = Number(parts[1]!.trim());
+  if (!Number.isFinite(a) || !Number.isFinite(b) || a < 0 || a > 100 || b < 0 || b > 100) {
+    return null;
+  }
+  return [a, b];
+}
+
+/**
  * Conservatively infer dataset-level default support type and numeric scale from parsed annotations & labels.
  * - BEAST/MrBayes NEXUS with explicit [&posterior=...] -> 'posterior' ('0-1')
+ * - IQ-TREE slash-separated dual labels ("95.4/98") -> 'sh-alrt-ufboot' ('0-100')
  * - Explicit [&sh_alrt=...] -> 'sh-alrt'
  * - Explicit [&bootstrap=...] / [&ufboot=...] -> 'bootstrap'
  * - Generic Newick with numeric internal labels -> 'support' ('0-1' if max <= 1 else '0-100')
@@ -74,6 +92,7 @@ export function inferSupportDefaults(
   let hasExplicitPosterior = false;
   let hasExplicitShAlrt = false;
   let hasExplicitBootstrap = false;
+  let dualSupportCount = 0;
   let hasNumericRawSupport = false;
   let hasNonNumericInternalLabel = false;
   let maxNumericSupport = -1;
@@ -84,6 +103,11 @@ export function inferSupportDefaults(
     const isRoot = u === rootIndex;
 
     if (ann) {
+      if (ann.dualSupport) {
+        dualSupportCount++;
+        const m = Math.max(ann.dualSupport[0], ann.dualSupport[1]);
+        if (m > maxNumericSupport) maxNumericSupport = m;
+      }
       if (
         ann.explicitSupportKind === 'posterior' ||
         (sourceFormat === 'nexus' && ann.posterior !== undefined && Number.isFinite(ann.posterior))
@@ -114,12 +138,19 @@ export function inferSupportDefaults(
     if (!isRoot) {
       const rawName = (names[u] ?? '').trim();
       if (rawName !== '') {
-        const parsed = parseNumericSupportLabel(rawName);
-        if (parsed !== null) {
-          hasNumericRawSupport = true;
-          if (parsed > maxNumericSupport) maxNumericSupport = parsed;
+        const dual = parseDualSupportLabel(rawName);
+        if (dual !== null) {
+          dualSupportCount++;
+          const m = Math.max(dual[0], dual[1]);
+          if (m > maxNumericSupport) maxNumericSupport = m;
         } else {
-          hasNonNumericInternalLabel = true;
+          const parsed = parseNumericSupportLabel(rawName);
+          if (parsed !== null) {
+            hasNumericRawSupport = true;
+            if (parsed > maxNumericSupport) maxNumericSupport = parsed;
+          } else {
+            hasNonNumericInternalLabel = true;
+          }
         }
       }
     }
@@ -128,6 +159,8 @@ export function inferSupportDefaults(
   let defaultSupportType: SupportType = 'support';
   if (hasExplicitPosterior) {
     defaultSupportType = 'posterior';
+  } else if (dualSupportCount > 0) {
+    defaultSupportType = 'sh-alrt-ufboot';
   } else if (hasExplicitShAlrt) {
     defaultSupportType = 'sh-alrt';
   } else if (hasExplicitBootstrap) {
@@ -150,6 +183,8 @@ export function supportTypeDisplayLabel(type: SupportType): string {
       return 'Posterior';
     case 'sh-alrt':
       return 'SH-aLRT';
+    case 'sh-alrt-ufboot':
+      return 'SH-aLRT / UFBoot';
     case 'bootstrap':
       return 'Bootstrap';
     case 'node-id':
@@ -168,6 +203,10 @@ export interface ResolvedNodeSupport {
   readonly numericValue: number | null;
   /** Support normalized to [0, 1] for threshold comparison (null when missing or non-numeric) */
   readonly normalized01: number | null;
+  /** Optional IQ-TREE dual support values [SH-aLRT, UFBoot] in native scale */
+  readonly dualValues?: readonly [number, number] | null;
+  /** Optional dual normalized [0..1] pair for compound threshold evaluation */
+  readonly dualNormalized01?: readonly [number, number] | null;
   /** Compact label for on-tree rendering */
   readonly displayShort: string | null;
   /** Detailed label for Branch Inspector / tooltip */
@@ -176,9 +215,39 @@ export interface ResolvedNodeSupport {
   readonly isNonNumericId: boolean;
 }
 
+export type SupportTier = 'strong' | 'moderate' | 'low' | 'none';
+
+/**
+ * Classify a resolved node support into publication tiers ('strong' / 'moderate' / 'low' / 'none').
+ * - Standard single metric: strong >= 0.95, moderate >= threshold01, low < threshold01.
+ * - IQ-TREE dual SH-aLRT/UFBoot: strong when SH-aLRT >= 80% AND UFBoot >= 95% (Guindon/Minh standard);
+ *   moderate when both >= threshold01 (default 70%/70%); low otherwise.
+ */
+export function evaluateSupportTier(
+  resolved: ResolvedNodeSupport,
+  threshold01 = 0.7
+): SupportTier {
+  if (resolved.type === 'node-id') return 'none';
+  if (resolved.type === 'sh-alrt-ufboot' && resolved.dualNormalized01) {
+    const [sh01, uf01] = resolved.dualNormalized01;
+    if (sh01 >= 0.8 && uf01 >= 0.95) return 'strong';
+    if (sh01 >= threshold01 && uf01 >= threshold01) return 'moderate';
+    return 'low';
+  }
+  if (resolved.normalized01 === null) return 'none';
+  if (resolved.normalized01 >= 0.95) return 'strong';
+  if (resolved.normalized01 >= threshold01) return 'moderate';
+  return 'low';
+}
+
+function fmtCompactPct(v: number): string {
+  const rounded = Math.round(v);
+  return Math.abs(v - rounded) < 1e-4 ? String(rounded) : v.toFixed(1);
+}
+
 /**
  * Resolve an internal node's support value cleanly under the active dataset supportType & supportScale.
- * Strictly distinguishes numeric 0, missing/unlabeled nodes, and non-numeric node IDs.
+ * Strictly distinguishes numeric 0, missing/unlabeled nodes, non-numeric node IDs, and IQ-TREE dual supports.
  */
 export function resolveNodeSupport(
   tree: PhyloTree,
@@ -199,15 +268,56 @@ export function resolveNodeSupport(
       rawLabel,
       numericValue: null,
       normalized01: null,
+      dualValues: null,
+      dualNormalized01: null,
       displayShort: rawLabel !== '' ? rawLabel : null,
       displayDetail: rawLabel !== '' ? rawLabel : null,
       isMissing: rawLabel === '',
-      isNonNumericId: rawLabel !== '' && !isStrictNumericLabel(rawLabel),
+      isNonNumericId: rawLabel !== '' && !isNumericSupportLikeLabel(rawLabel),
+    };
+  }
+
+  const parsedDual = ann?.dualSupport ?? (rawLabel !== '' ? parseDualSupportLabel(rawLabel) : null);
+
+  if (effectiveType === 'sh-alrt-ufboot' && parsedDual !== null) {
+    const [rawA, rawB] = parsedDual;
+    const normA =
+      effectiveScale === '0-100'
+        ? Math.max(0, Math.min(1, rawA / 100))
+        : Math.max(0, Math.min(1, rawA > 1 ? rawA / 100 : rawA));
+    const normB =
+      effectiveScale === '0-100'
+        ? Math.max(0, Math.min(1, rawB / 100))
+        : Math.max(0, Math.min(1, rawB > 1 ? rawB / 100 : rawB));
+    const displayShort =
+      effectiveScale === '0-100'
+        ? `${fmtCompactPct(rawA)}/${fmtCompactPct(rawB)}`
+        : `${normA.toFixed(2)}/${normB.toFixed(2)}`;
+    const displayDetail =
+      effectiveScale === '0-100'
+        ? `${fmtCompactPct(rawA)}% / ${fmtCompactPct(rawB)}%`
+        : `${normA.toFixed(2)} / ${normB.toFixed(2)}`;
+    return {
+      type: effectiveType,
+      scale: effectiveScale,
+      rawLabel,
+      numericValue: Math.min(rawA, rawB),
+      normalized01: Math.min(normA, normB),
+      dualValues: parsedDual,
+      dualNormalized01: [normA, normB],
+      displayShort,
+      displayDetail,
+      isMissing: false,
+      isNonNumericId: false,
     };
   }
 
   let numericValue: number | null = null;
-  if (effectiveType === 'posterior' && ann?.posterior !== undefined && Number.isFinite(ann.posterior)) {
+  if (effectiveType === 'sh-alrt' && parsedDual !== null) {
+    numericValue = parsedDual[0];
+  } else if (effectiveType === 'bootstrap' && parsedDual !== null) {
+    numericValue = parsedDual[1];
+  } else if (effectiveType === 'posterior' && ann?.posterior !== undefined && Number.isFinite(ann.posterior)) {
     numericValue = ann.posterior;
   } else if (
     (effectiveType === 'bootstrap' || effectiveType === 'sh-alrt') &&
@@ -221,18 +331,22 @@ export function resolveNodeSupport(
     numericValue = ann.bootstrap;
   } else if (ann?.rawSupport !== undefined && Number.isFinite(ann.rawSupport)) {
     numericValue = ann.rawSupport;
+  } else if (parsedDual !== null) {
+    numericValue = parsedDual[1];
   } else if (rawLabel !== '') {
     numericValue = parseNumericSupportLabel(rawLabel);
   }
 
   if (numericValue === null) {
-    const isNonNumericId = rawLabel !== '' && !isStrictNumericLabel(rawLabel);
+    const isNonNumericId = rawLabel !== '' && !isNumericSupportLikeLabel(rawLabel);
     return {
       type: effectiveType,
       scale: effectiveScale,
       rawLabel,
       numericValue: null,
       normalized01: null,
+      dualValues: null,
+      dualNormalized01: null,
       displayShort: null,
       displayDetail: null,
       isMissing: !isNonNumericId,
@@ -271,6 +385,8 @@ export function resolveNodeSupport(
     rawLabel,
     numericValue,
     normalized01,
+    dualValues: parsedDual,
+    dualNormalized01: null,
     displayShort,
     displayDetail,
     isMissing: false,

@@ -14,6 +14,7 @@ import { extractDateFromLabel } from '../tree/dates.js';
 import {
   inferBranchUnitFromArrays,
   inferSupportDefaults,
+  parseDualSupportLabel,
   parseNumericSupportLabel,
 } from '../tree/semantics.js';
 
@@ -184,6 +185,7 @@ export function mergeAnnotations(a: NodeAnnotation | null, b: NodeAnnotation | n
     posterior: b.posterior ?? a.posterior,
     bootstrap: b.bootstrap ?? a.bootstrap,
     rawSupport: b.rawSupport ?? a.rawSupport,
+    dualSupport: b.dualSupport ?? a.dualSupport,
     explicitSupportKind: b.explicitSupportKind ?? a.explicitSupportKind,
     height: b.height ?? a.height,
     heightMedian: b.heightMedian ?? a.heightMedian,
@@ -274,13 +276,27 @@ export function buildPhyloTree(
       for (let k = 0; k < deg - 1; k++) {
         nextSibling[oldToNew[ch[k]!]!] = oldToNew[ch[k + 1]!]!;
       }
-      if (rec.name !== '' && ann?.posterior === undefined && ann?.bootstrap === undefined && ann?.rawSupport === undefined) {
-        const numericLabel = parseNumericSupportLabel(rec.name);
-        if (numericLabel !== null) {
+      if (
+        rec.name !== '' &&
+        ann?.posterior === undefined &&
+        ann?.bootstrap === undefined &&
+        ann?.rawSupport === undefined &&
+        ann?.dualSupport === undefined
+      ) {
+        const dualLabel = parseDualSupportLabel(rec.name);
+        if (dualLabel !== null) {
           ann = mergeAnnotations(ann, {
-            rawSupport: numericLabel,
+            dualSupport: dualLabel,
             traits: {},
           });
+        } else {
+          const numericLabel = parseNumericSupportLabel(rec.name);
+          if (numericLabel !== null) {
+            ann = mergeAnnotations(ann, {
+              rawSupport: numericLabel,
+              traits: {},
+            });
+          }
         }
       }
     }

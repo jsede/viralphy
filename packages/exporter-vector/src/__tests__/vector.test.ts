@@ -1591,4 +1591,317 @@ describe('Gate 2: SceneGraph geometry invariants, rbush spatial index, PDFKit & 
     expect(numNodes.filter((n) => n.kind === 'circle')).toHaveLength(0);
     expect(numNodes.filter((n) => n.kind === 'text').length).toBeGreaterThan(0);
   });
+
+  it('v0.7: IQ-TREE dual support (95/98 numerals + >=80/95% key) and Protein-Only FASTA (pills, AA lollipop strip, biochemical residue matrix) pass all audits', async () => {
+    const iqTree = parseNewick(
+      '(((Alpha_1:0.015,Alpha_2:0.018)95.4/98:0.032,(Alpha_3:0.012,Alpha_4:0.014)84.2/96:0.025)99.1/100:0.045,((Beta_1:0.020,Beta_2:0.019)76.0/92:0.028,(Outgroup_1:0.024,Outgroup_2:0.022)62.0/58:0.030)88.5/95:0.035);'
+    );
+    expect(iqTree.defaultSupportType).toBe('sh-alrt-ufboot');
+
+    // Protein-only RdRp alignment (no GFF3 needed!) with clean synapomorphies on Alpha and Beta clades
+    const baseSeq =
+      'MKDEVLQPFWYRGHNSTCAVILMKDEVLQPFWYRGHNSTCAVILMKDEVLQPFWYRGHNSTCAVILMKDEVLQPFWYRGHNSTCAVIL';
+    const mutate = (seq: string, edits: Array<[number, string]>) => {
+      const arr = seq.split('');
+      for (const [pos1, aa] of edits) arr[pos1 - 1] = aa;
+      return arr.join('');
+    };
+    const fastaLines = [
+      `>Alpha_1\n${mutate(baseSeq, [[8, 'L'], [24, 'K'], [52, 'V']])}`,
+      `>Alpha_2\n${mutate(baseSeq, [[8, 'L'], [24, 'K'], [52, 'V']])}`,
+      `>Alpha_3\n${mutate(baseSeq, [[8, 'L'], [24, 'K'], [60, 'D']])}`,
+      `>Alpha_4\n${mutate(baseSeq, [[8, 'L'], [24, 'K'], [60, 'D']])}`,
+      `>Beta_1\n${mutate(baseSeq, [[14, 'R'], [38, 'E']])}`,
+      `>Beta_2\n${mutate(baseSeq, [[14, 'R'], [38, 'E']])}`,
+      `>Outgroup_1\n${baseSeq}`,
+      `>Outgroup_2\n${baseSeq}`,
+    ].join('\n');
+    const aln = parseFasta(fastaLines);
+    expect(aln.alphabet).toBe('aa');
+    const pars = reconstructParsimonyMutations(iqTree, aln, []);
+    expect(pars.totalMutations).toBeGreaterThanOrEqual(4);
+
+    // 1. Dual-support Numerals + Protein Lollipop Strip + Inline AA Mutation Pills
+    const lolliScene = buildSceneGraph({
+      tree: iqTree,
+      alignment: aln,
+      parsimony: pars,
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      supportDisplayMode: 'numerals-only',
+      supportType: 'sh-alrt-ufboot',
+      branchMutationMode: 'major-clades',
+      branchMutationFilter: 'nonsyn-aa',
+      genomeTrackMode: 'lollipop-strip',
+      lollipopPosition: 'top',
+      showLegends: true,
+    });
+    const lolliSnap = extractDebugSceneSnapshot(lolliScene);
+    assertGeometryInvariants(lolliSnap, 'v07_iqtree_protein_lollipop');
+    expect(lolliSnap.effectiveSupportType).toBe('sh-alrt-ufboot');
+    const supTexts = lolliScene.layers
+      .find((l) => l.name === 'node-supports')!
+      .nodes.filter((n) => n.kind === 'text')
+      .map((n) => n.text);
+    expect(supTexts.some((t) => t === '95.4/98' || t === '99.1/100')).toBe(true);
+    expect(lolliSnap.visibleLegendTexts.some((t) => t.includes('SH-aLRT / UFBoot'))).toBe(true);
+    expect(lolliSnap.visibleLegendTexts.some((t) => t.includes('≥70/70%'))).toBe(true);
+    expect(lolliSnap.visibleMutationPillTexts.length).toBeGreaterThan(0);
+    expect(lolliSnap.visibleLollipopTexts.length).toBeGreaterThan(0);
+    expect(lolliSnap.visibleAxisTexts).toContain('Protein Substitutions');
+    expect(lolliSnap.visibleAxisTexts.some((t) => /\baa\b/.test(t))).toBe(true);
+
+    const lolliPdf = await exportSceneToPdf(lolliScene, { title: 'v07_iqtree_protein_lollipop' });
+    runPdfAudit(
+      lolliPdf,
+      'v07_iqtree_protein_lollipop',
+      [
+        ...lolliScene.visibleTipLabelTexts,
+        ...lolliScene.visibleAxisTexts,
+        ...lolliScene.visibleLegendTexts,
+        ...lolliScene.visibleMutationPillTexts,
+        ...lolliScene.visibleLollipopTexts,
+      ],
+      lolliScene.widthPt,
+      lolliScene.heightPt
+    );
+
+    // 2. Protein Biochemical Residue Matrix + Node-Dots dual-support legend (>=80/95%)
+    const matrixScene = buildSceneGraph({
+      tree: iqTree,
+      alignment: aln,
+      parsimony: pars,
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      supportDisplayMode: 'node-dots',
+      supportType: 'sh-alrt-ufboot',
+      genomeTrackMode: 'snp-matrix',
+      showSnpTrack: true,
+      showLegends: true,
+    });
+    const matrixSnap = extractDebugSceneSnapshot(matrixScene);
+    assertGeometryInvariants(matrixSnap, 'v07_protein_residue_matrix');
+    expect(matrixSnap.regions.snpHighlighter).not.toBeNull();
+    expect(matrixSnap.visibleLegendTexts).toContain('Protein AA:');
+    expect(matrixSnap.visibleLegendTexts.some((t) => t.includes('≥80/95%'))).toBe(true);
+    expect(matrixSnap.visibleAxisTexts.some((t) => t.includes('aa'))).toBe(true);
+  });
+
+  it('v0.7: 27-tip Circular layout with 3 rings displays 100% verbatim (zero ellipsis) tip names and Clustered Lollipops stack across multiple tiers', async () => {
+    // A. Realistic 27-tip Wildlife Paramyxovirus circular tree with long names (28–38 chars) + 3 rings
+    const tipNames = Array.from(
+      { length: 27 },
+      (_, i) => `Paramyxo_Pteropus_alecto_QLD_${String(i + 1).padStart(2, '0')}`
+    );
+    const buildBalanced = (list: string[]): string => {
+      if (list.length === 1) return `${list[0]}:${(0.03 + (list[0]!.charCodeAt(list[0]!.length - 1) % 5) * 0.008).toFixed(3)}`;
+      const mid = Math.floor(list.length / 2);
+      return `(${buildBalanced(list.slice(0, mid))},${buildBalanced(list.slice(mid))})0.96:0.025`;
+    };
+    const paramyxoTree = parseNewick(`${buildBalanced(tipNames)};`);
+    const metaRows = ['taxon\thost_order\tcountry\tgenome_completeness'];
+    const hosts = ['Chiroptera', 'Rodentia', 'Carnivora', 'Cetartiodactyla'];
+    const countries = ['Australia', 'Malaysia', 'Ghana', 'Brazil'];
+    tipNames.forEach((n, i) => {
+      metaRows.push(`${n}\t${hosts[i % hosts.length]}\t${countries[i % countries.length]}\t${(92 + (i % 8)).toFixed(1)}`);
+    });
+    const paramyxoMeta = parseMetadataTable(metaRows.join('\n'), paramyxoTree);
+
+    const circScene = buildSceneGraph({
+      tree: paramyxoTree,
+      metadata: paramyxoMeta,
+      layoutMode: 'circular',
+      journalPreset: 'double-column',
+      palette: 'nature-editorial',
+      colorBranchesBy: 'host_order',
+      branchColorMode: 'fitch-ancestral',
+      tipNodeColorBy: 'host_order',
+      showLegends: true,
+      tracks: [
+        { column: 'host_order', visible: true, kind: 'categorical' },
+        { column: 'country', visible: true, kind: 'categorical' },
+        { column: 'genome_completeness', visible: true, kind: 'continuous', palette: 'Blues' },
+      ],
+    });
+    const circSnap = extractDebugSceneSnapshot(circScene);
+    assertGeometryInvariants(circSnap, 'v07_circular_paramyxo_verbatim', [
+      'host_order',
+      'country',
+      'genome_completeness',
+    ]);
+    expect(circSnap.visibleTipLabelTexts).toHaveLength(27);
+    expect(
+      circSnap.visibleTipLabelTexts.filter((t) => t.includes('…')),
+      'Dynamic radial label budget must render all 27 Paramyxo tip labels verbatim without ellipsis truncation'
+    ).toHaveLength(0);
+
+    const circPdf = await exportSceneToPdf(circScene, { title: 'v07_circular_paramyxo_verbatim' });
+    runPdfAudit(
+      circPdf,
+      'v07_circular_paramyxo_verbatim',
+      [
+        ...circScene.visibleTipLabelTexts,
+        ...circScene.visibleTrackHeaderTexts,
+        ...circScene.visibleLegendTexts,
+      ],
+      circScene.widthPt,
+      circScene.heightPt,
+      ['host_order', 'country', 'genome_completeness']
+    );
+
+    // B. Dense clustered ORF1a mutations: verify multi-tier vertical stagger & bounded leader drift
+    const denseTree = parseNewick(
+      '(((S1:0.01,S2:0.01)0.99:0.04,(S3:0.01,S4:0.01)0.99:0.04)0.99:0.05,(R1:0.02,R2:0.02)0.98:0.04);'
+    );
+    const len = 3000;
+    const refArr = Array.from({ length: len }, (_, idx) => ['A', 'C', 'G', 'T'][idx % 4]!);
+    const makeSeq = (sites: number[]) => {
+      const a = [...refArr];
+      for (const s of sites) a[s - 1] = a[s - 1] === 'A' ? 'G' : 'A';
+      return a.join('');
+    };
+    // Pack 9 mutations tightly inside sites 210..450 (all inside a narrow 8% band of ORF1a)
+    const clusterA = [211, 241, 271, 301, 331];
+    const clusterB = [361, 391, 421, 451];
+    const denseFasta = [
+      `>S1\n${makeSeq(clusterA)}`,
+      `>S2\n${makeSeq(clusterA)}`,
+      `>S3\n${makeSeq(clusterB)}`,
+      `>S4\n${makeSeq(clusterB)}`,
+      `>R1\n${makeSeq([])}`,
+      `>R2\n${makeSeq([])}`,
+    ].join('\n');
+    const denseGff = [
+      '##gff-version 3',
+      'viral\tref\tCDS\t100\t1500\t.\t+\t0\tID=ORF1a;Name=ORF1a',
+      'viral\tref\tCDS\t1550\t2900\t.\t+\t0\tID=S;Name=Spike',
+    ].join('\n');
+    const denseAln = parseFasta(denseFasta);
+    const denseFeats = parseGff3(denseGff);
+    const densePars = reconstructParsimonyMutations(denseTree, denseAln, denseFeats);
+
+    const clusterScene = buildSceneGraph({
+      tree: denseTree,
+      alignment: denseAln,
+      features: denseFeats,
+      parsimony: densePars,
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      branchMutationMode: 'major-clades',
+      branchMutationFilter: 'all-nt',
+      branchMutationMaxPerBranch: 6,
+      genomeTrackMode: 'lollipop-strip',
+      lollipopPosition: 'top',
+      showLegends: true,
+    });
+    const clusterSnap = extractDebugSceneSnapshot(clusterScene);
+    assertGeometryInvariants(clusterSnap, 'v07_multitier_clustered_lollipops');
+    expect(clusterSnap.lollipopLabelBoxes.length).toBeGreaterThanOrEqual(6);
+
+    // Verify labels actually stagger across >= 2 distinct vertical baseline tiers (instead of one jammed horizontal line!)
+    const distinctY = new Set(clusterSnap.lollipopLabelBoxes.map((b) => Math.round(b.bbox.minY)));
+    expect(distinctY.size).toBeGreaterThanOrEqual(2);
+
+    // Verify horizontal drift from each dot to its label stays tightly bounded (< 48 pt)
+    const genomeLayer = clusterScene.layers.find((l) => l.name === 'genome-map')!.nodes;
+    const dotXByLabel = new Map<string, number>();
+    for (const n of genomeLayer) {
+      if (n.kind === 'circle' && n.meta?.role === 'lollipop-dot' && typeof n.meta.value === 'string') {
+        dotXByLabel.set(n.meta.value, n.cx);
+      }
+    }
+    for (const lb of clusterSnap.lollipopLabelBoxes) {
+      const dotX = dotXByLabel.get(lb.text);
+      if (dotX !== undefined) {
+        const labelMidX = (lb.bbox.minX + lb.bbox.maxX) / 2;
+        expect(Math.abs(labelMidX - dotX), `Excessive horizontal drift for lollipop "${lb.text}"`).toBeLessThan(48);
+      }
+    }
+  });
+
+  it('v0.7: Bundled vector Italic TrueType font, Journal Panel Tag, Long-Branch Break (//), Custom Category Colors, and Track Reorder pass full vector audit', async () => {
+    // Include one extreme 15x outgroup branch to trigger explicit Long-Branch Break (//)
+    const tree = parseNewick(
+      '(((Alpha_01|HostA|2024:0.012,Alpha_02|HostA|2024:0.014)0.98:0.018,(Beta_01|HostB|2024:0.015,Beta_02|HostB|2024:0.011)0.95:0.016)0.99:0.022,Outgroup_Distal|Wildlife|2020:0.420);'
+    );
+    const meta = parseMetadataTable(
+      [
+        'taxon\thost\tregion',
+        'Alpha_01|HostA|2024\tHuman\tNSW',
+        'Alpha_02|HostA|2024\tHuman\tQLD',
+        'Beta_01|HostB|2024\tSwine\tVIC',
+        'Beta_02|HostB|2024\tSwine\tNSW',
+        'Outgroup_Distal|Wildlife|2020\tBat\tNT',
+      ].join('\n'),
+      tree
+    );
+    const customHex = '#7C2D12';
+    const scene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      panelLabel: 'a',
+      compressLongBranches: true,
+      tipLabelFormat: {
+        delimiter: '|',
+        keepTokens: [1],
+        replaceUnderscores: true,
+        appendColumn: 'region',
+        italic: true,
+      },
+      categoryColorOverrides: {
+        host: { Human: customHex },
+      },
+      colorBranchesBy: 'host',
+      showLegends: true,
+      tracks: [
+        { column: 'region', visible: true, kind: 'categorical' },
+        { column: 'host', visible: true, kind: 'categorical' },
+      ],
+    });
+    const snap = extractDebugSceneSnapshot(scene);
+    assertGeometryInvariants(snap, 'v07_italic_panel_break_colors', ['region', 'host']);
+    expect(snap.panelLabel).toBe('a');
+    expect(snap.truncatedBranchCount).toBeGreaterThanOrEqual(1);
+    expect(snap.visibleTipLabelTexts).toContain('Alpha 01 (NSW)');
+    expect(snap.visibleTipLabelTexts).toContain('Outgroup Distal (NT)');
+    expect(snap.visibleLegendTexts.some((t) => t.includes('//'))).toBe(true);
+
+    // Track reorder respected: 'region' appears to the left of 'host'
+    const regionHdr = snap.trackHeaderBoxes.find((h) => h.text === 'region')!;
+    const hostHdr = snap.trackHeaderBoxes.find((h) => h.text === 'host')!;
+    expect(regionHdr.bbox.minX).toBeLessThan(hostHdr.bbox.minX);
+
+    // Custom category color override propagated to metadata cells & SVG
+    const svg = exportSceneToSvg(scene);
+    assertLayeredSvg(svg, 'v07_italic_panel_break_colors');
+    expect(svg).toContain('font-style="italic"');
+    expect(svg.toUpperCase()).toContain(customHex);
+
+    // Branch break // glyphs emitted in branches layer
+    const branchNodes = scene.layers.find((l) => l.name === 'branches')!.nodes;
+    expect(branchNodes.some((n) => n.meta?.role === 'branch-break')).toBe(true);
+
+    // Export PDF and confirm LiberationSans-Italic is embedded + verbatim text + zero raster images
+    const pdfBytes = await exportSceneToPdf(scene, { title: 'v07_italic_panel_break_colors' });
+    runPdfAudit(
+      pdfBytes,
+      'v07_italic_panel_break_colors',
+      [
+        'a',
+        ...scene.visibleTipLabelTexts,
+        ...scene.visibleAxisTexts,
+        ...scene.visibleTrackHeaderTexts,
+        ...scene.visibleLegendTexts,
+      ],
+      scene.widthPt,
+      scene.heightPt,
+      ['region', 'host']
+    );
+
+    const pdfPath = resolve(TMP_OUT_DIR, 'v07_italic_panel_break_colors.pdf');
+    const fontsOut = execFileSync('pdffonts', [pdfPath], { encoding: 'utf-8' });
+    expect(fontsOut).toMatch(/Italic/i);
+  });
 });

@@ -34,6 +34,13 @@ import {
   inferBranchUnit,
   inferSupportDefaults,
   resolveNodeSupport,
+  parseDualSupportLabel,
+  evaluateSupportTier,
+  extractSubtree,
+  pruneTips,
+  formatTipDisplayLabel,
+  detectAlignmentAlphabet,
+  buildReferenceCoordinateMap,
   classifyBranchMutation,
   shouldAutoEnableMetadataColumn,
   formatCollapsedCladeLabel,
@@ -1291,5 +1298,286 @@ describe('v0.6 Deep Scientific Validation, Dirty Import Resilience & Cross-Forma
     expect(restored.viewState.genomeTrackMode).toBe('lollipop-strip');
     expect(restored.viewState.lollipopPosition).toBe('bottom');
     expect(restored.viewState.customCladeLabels).toEqual({ 19: '2024–25 Re-emergence Wave' });
+  });
+});
+
+describe('v0.7 Virology Workbench: IQ-TREE Dual Support, Subtree/Prune, Protein Fitch, Ref Numbering & Label Formatting', () => {
+  it('parses IQ-TREE dual SH-aLRT / UFBoot labels, auto-detects sh-alrt-ufboot, and evaluates compound Guindon/Minh tiers', () => {
+    expect(parseDualSupportLabel('95.4/98')).toEqual([95.4, 98]);
+    expect(parseDualSupportLabel('80/95')).toEqual([80, 95]);
+    expect(parseDualSupportLabel('0/100')).toEqual([0, 100]);
+    expect(parseDualSupportLabel('120/95')).toBeNull();
+    expect(parseDualSupportLabel('Clade/Alpha')).toBeNull();
+
+    const tree = parseNewick(
+      '((A:0.01,B:0.01)95.4/98:0.02,((C:0.01,D:0.01)78.5/99:0.02,(E:0.01,F:0.01)82/65:0.02)80/95:0.03);'
+    );
+    expect(tree.defaultSupportType).toBe('sh-alrt-ufboot');
+    expect(tree.defaultSupportScale).toBe('0-100');
+
+    const nStrong = tree.names.indexOf('95.4/98');
+    const nEdgeStrong = tree.names.indexOf('80/95');
+    const nMod = tree.names.indexOf('78.5/99');
+    const nWeak = tree.names.indexOf('82/65');
+    expect(tree.annotations[nStrong]?.dualSupport).toEqual([95.4, 98]);
+
+    const rStrong = resolveNodeSupport(tree, nStrong, 'sh-alrt-ufboot', 'auto');
+    expect(rStrong.displayShort).toBe('95.4/98');
+    expect(rStrong.displayDetail).toBe('95.4% / 98%');
+    expect(evaluateSupportTier(rStrong, 0.7)).toBe('strong');
+
+    const rEdgeStrong = resolveNodeSupport(tree, nEdgeStrong, 'sh-alrt-ufboot', 'auto');
+    expect(evaluateSupportTier(rEdgeStrong, 0.7)).toBe('strong');
+
+    // 78.5/99 fails SH-aLRT >= 80 for strong, passes both >= 70 for moderate!
+    const rMod = resolveNodeSupport(tree, nMod, 'sh-alrt-ufboot', 'auto');
+    expect(evaluateSupportTier(rMod, 0.7)).toBe('moderate');
+    expect(evaluateSupportTier(rMod, 0.8)).toBe('low');
+
+    // 82/65 fails UFBoot >= 70!
+    const rWeak = resolveNodeSupport(tree, nWeak, 'sh-alrt-ufboot', 'auto');
+    expect(evaluateSupportTier(rWeak, 0.7)).toBe('low');
+
+    // Component switching extracts SH-aLRT (95.4) or UFBoot (98) cleanly
+    const rShOnly = resolveNodeSupport(tree, nStrong, 'sh-alrt', 'auto');
+    expect(rShOnly.numericValue).toBeCloseTo(95.4, 5);
+    expect(rShOnly.normalized01).toBeCloseTo(0.954, 5);
+
+    const rUfOnly = resolveNodeSupport(tree, nStrong, 'bootstrap', 'auto');
+    expect(rUfOnly.numericValue).toBeCloseTo(98, 5);
+    expect(rUfOnly.normalized01).toBeCloseTo(0.98, 5);
+  });
+
+  it('extracts clades non-destructively and prunes tips with exact (< 1e-12) patristic distance invariance', () => {
+    // 1. Hand-crafted tree with known branch lengths including root contraction when basal outgroup is pruned
+    const tree = parseNewick(
+      '(((A:0.015,B:0.025)0.98:0.040,(C:0.030,D:0.010)0.91:0.050)0.99:0.060,(E:0.080,F:0.070)0.88:0.035);'
+    );
+    const abClade = tree.names.indexOf('0.98');
+    const abcdClade = tree.names.indexOf('0.99');
+
+    // Extract 4-tip clade (A,B,C,D)
+    const sub = extractSubtree(tree, abcdClade);
+    expect(sub.tipCount).toBe(4);
+    expect(sub.names.filter((_, i) => sub.isTip[i]).sort()).toEqual(['A', 'B', 'C', 'D']);
+    const subTips = ['A', 'B', 'C', 'D'];
+    for (let i = 0; i < subTips.length; i++) {
+      for (let j = i + 1; j < subTips.length; j++) {
+        const dOrig = pairwiseTipDistance(tree, subTips[i]!, subTips[j]!);
+        const dSub = pairwiseTipDistance(sub, subTips[i]!, subTips[j]!);
+        expect(Math.abs(dOrig - dSub)).toBeLessThan(1e-12);
+      }
+    }
+    expect(abClade).toBeGreaterThan(-1);
+
+    // Prune E, F (entire right basal clade!) + B (internal degree-2 contraction!) -> leaves A, C, D
+    const pruneIndices = [
+      tree.names.indexOf('E'),
+      tree.names.indexOf('F'),
+      tree.names.indexOf('B'),
+    ];
+    const pruned = pruneTips(tree, pruneIndices);
+    expect(pruned.tipCount).toBe(3);
+    const survivors = ['A', 'C', 'D'];
+    expect(pruned.names.filter((_, i) => pruned.isTip[i]).sort()).toEqual(survivors);
+
+    // Zero degree-2 internal nodes left behind
+    for (let u = 0; u < pruned.nodeCount; u++) {
+      if (!pruned.isTip[u]) {
+        expect(pruned.childCount[u]).toBeGreaterThanOrEqual(2);
+      }
+    }
+    // Exact patristic distance preservation across every surviving tip pair!
+    for (let i = 0; i < survivors.length; i++) {
+      for (let j = i + 1; j < survivors.length; j++) {
+        const dOrig = pairwiseTipDistance(tree, survivors[i]!, survivors[j]!);
+        const dPruned = pairwiseTipDistance(pruned, survivors[i]!, survivors[j]!);
+        expect(Math.abs(dOrig - dPruned)).toBeLessThan(1e-12);
+      }
+    }
+
+    // Also test pruning 5 tips on realistic 80-tip BEAST MCC fixture
+    const beast = parseNexus(readFixture('beast_mcc_80.nexus'));
+    const drop5 = Array.from(beast.tipIndices).slice(0, 5);
+    const keptNames = Array.from(beast.tipIndices)
+      .slice(5, 20)
+      .map((u) => beast.names[u]!);
+    const prunedBeast = pruneTips(beast, drop5);
+    expect(prunedBeast.tipCount).toBe(75);
+    for (let i = 0; i < keptNames.length; i++) {
+      for (let j = i + 1; j < keptNames.length; j++) {
+        const dOrig = pairwiseTipDistance(beast, keptNames[i]!, keptNames[j]!);
+        const dPruned = pairwiseTipDistance(prunedBeast, keptNames[i]!, keptNames[j]!);
+        expect(Math.abs(dOrig - dPruned)).toBeLessThan(1e-12);
+      }
+    }
+
+    // Guardrail: cannot prune down to < 2 tips
+    expect(() =>
+      pruneTips(tree, [
+        tree.names.indexOf('A'),
+        tree.names.indexOf('B'),
+        tree.names.indexOf('C'),
+        tree.names.indexOf('D'),
+        tree.names.indexOf('E'),
+      ])
+    ).toThrow(/below 2 remaining tips/i);
+  });
+
+  it('auto-detects protein FASTA (preserving U), runs 20-state AA Fitch parsimony, and maps reference coordinates with .1/.2 insertions', () => {
+    const protFasta = [
+      '>Ref_Tip',
+      'M-A--KPWDUF',
+      '>T1',
+      'MDAWPKPWDUF',
+      '>T2',
+      'MDAWPKLWDUF',
+      '>T3',
+      'M-A--KLWYUF',
+      '>T4',
+      'M-A--KPWYUF',
+    ].join('\n');
+
+    expect(detectAlignmentAlphabet(['MKDEVLPWQF', 'MKDEVLPWYF'])).toBe('aa');
+    expect(detectAlignmentAlphabet(['ACGTACGTNN---', 'ACGUACGU'])).toBe('nt');
+
+    const aln = parseFasta(protFasta);
+    expect(aln.alphabet).toBe('aa');
+    expect(aln.length).toBe(11);
+    // Crucial: U (selenocysteine) in protein alignment must NOT be converted to T!
+    const refOffset = aln.nameToIndex['Ref_Tip']! * aln.length;
+    expect(String.fromCharCode(aln.sequences[refOffset + 9]!)).toBe('U');
+
+    // Reference coordinate map skips gaps in Ref_Tip and labels insertions as 1.1, 2.1, 2.2
+    const coordMap = buildReferenceCoordinateMap(aln, 'Ref_Tip');
+    expect(coordMap).not.toBeNull();
+    expect(coordMap!.referenceLength).toBe(8);
+    expect(coordMap!.colToLabel).toEqual(['1', '1.1', '2', '2.1', '2.2', '3', '4', '5', '6', '7', '8']);
+
+    // Tree with ((T1,T2)C1, (T3,T4)C2) + Ref_Tip
+    // Site 7 (ref site 4): Ref=P, T1=P, T2=L, T3=L, T4=P -> homoplasy P4L on T2 and T3!
+    // Site 9 (ref site 6): Ref=D, T1=D, T2=D, T3=Y, T4=Y -> synapomorphy D6Y on C2!
+    const tree = parseNewick('(((T1:0.01,T2:0.01)C1:0.02,(T3:0.01,T4:0.01)C2:0.02)In:0.02,Ref_Tip:0.03);');
+    const pars = reconstructParsimonyMutations(tree, aln, [], 'Ref_Tip');
+    const c2 = tree.names.indexOf('C2');
+    const c2Muts = pars.branchMutations[c2] ?? [];
+    const d6y = c2Muts.find((m) => m.fromAa === 'D' && m.toAa === 'Y');
+    expect(d6y).toBeDefined();
+    expect(d6y!.site).toBe(9);
+    expect(d6y!.refSiteLabel).toBe('6');
+    expect(d6y!.aaLabel).toBe('D6Y');
+    expect(d6y!.consistencyIndex).toBe(1);
+    expect(d6y!.isHomoplasy).toBe(false);
+    expect(d6y!.classification).toBe('synapomorphy');
+
+    // Homoplasy at alignment site 7 (ref site 4): P4L occurs twice independently (T2 & T3)
+    const t2Muts = pars.branchMutations[tree.names.indexOf('T2')] ?? [];
+    const p4l = t2Muts.find((m) => m.site === 7);
+    expect(p4l).toBeDefined();
+    expect(p4l!.refSiteLabel).toBe('4');
+    expect(p4l!.aaLabel).toBe('P4L');
+    expect(p4l!.isHomoplasy).toBe(true);
+    expect(p4l!.consistencyIndex).toBeCloseTo(0.5, 5);
+  });
+
+  it('formats GISAID/GenBank tip labels non-destructively and preserves v0.7 state + caption disclosures', () => {
+    const raw = 'hCoV-19/Australia/VIC1234/2024|EPI_ISL_12345678|2024-03-14';
+    const tree = parseNewick(`(${raw}:0.01,Ref_Sample_02:0.02);`);
+    const meta = parseMetadataTable(`taxon\thost\n${raw}\tHuman\nRef_Sample_02\tBat\n`, tree);
+
+    expect(
+      formatTipDisplayLabel(
+        raw,
+        { delimiter: '|', keepTokens: [1], replaceUnderscores: true, appendColumn: 'host' },
+        meta
+      )
+    ).toBe('hCoV-19/Australia/VIC1234/2024 (Human)');
+    expect(
+      formatTipDisplayLabel(
+        'Ref_Sample_02',
+        { delimiter: '|', keepTokens: [1], replaceUnderscores: true, appendColumn: 'host' },
+        meta
+      )
+    ).toBe('Ref Sample 02 (Bat)');
+    // Underlying tree.names MUST remain untouched
+    expect(tree.names[tree.tipIndices[0]!]).toBe(raw);
+
+    // v0.7 caption disclosures
+    const caption = generateFigureCaption({
+      tipCount: 42,
+      collapsedCladeCount: 0,
+      layoutMode: 'rectangular',
+      branchGeometry: 'orthogonal',
+      widthMm: 174,
+      heightMm: 125,
+      branchUnit: 'substitutions',
+      supportDisplayMode: 'numerals-only',
+      supportType: 'sh-alrt-ufboot',
+      supportScale: '0-100',
+      supportThreshold: 0.7,
+      hasHpdBars: false,
+      palette: 'nature-editorial',
+      visibleTrackColumns: [],
+      branchMutationMode: 'major-clades',
+      branchMutationFilter: 'nonsyn-aa',
+      branchMutationSynapomorphiesOnly: true,
+      branchMutationMaxPerBranch: 3,
+      displayedMutationPillCount: 6,
+      genomeTrackMode: 'lollipop-strip',
+      genomeLengthBp: 480,
+      alignmentAlphabet: 'aa',
+      compressLongBranches: true,
+      truncatedBranchCount: 2,
+      referenceTipName: 'Ref_RdRp',
+      subtreeInfo: { extractedTips: 42, fullTreeTips: 205 },
+    });
+    expect(caption).toContain('from a 205-tip phylogeny');
+    expect(caption).toContain('SH-aLRT / UFBoot');
+    expect(caption).toContain('2 extreme outlier branches are visually truncated (//)');
+    expect(caption).toContain('480 aa');
+    expect(caption).toContain('Ref_RdRp');
+
+    // v0.7 .vphy round-trip
+    const session = createVphySession('v0.7 Virology Workbench', {
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      widthMm: 174,
+      heightMm: 125,
+      tipLabelFormat: { delimiter: '|', keepTokens: [1, 3], replaceUnderscores: true, italic: true },
+      categoryColorOverrides: { host: { Human: '#112233' } },
+      panelLabel: 'b',
+      compressLongBranches: true,
+      referenceTipName: 'Ref_RdRp',
+      ladderize: 'none',
+      collapsedNodeIds: [],
+      showTipLabels: true,
+      showHpdBars: false,
+      showNodeSupports: true,
+      showScaleBar: true,
+      showLegends: true,
+      supportThreshold: 0.7,
+      showSnpTrack: false,
+      snpTrackMode: 'nt',
+      genomeWindow: null,
+      showGenomeMap: false,
+      showRecombination: false,
+      tracks: [],
+      searchQuery: '',
+      selectedNodeId: null,
+      highlightedTipIds: [],
+      showTempEstPanel: false,
+      showCladeInspector: false,
+    });
+    const restored = parseVphySession(serializeVphySession(session));
+    expect(restored.viewState.tipLabelFormat).toEqual({
+      delimiter: '|',
+      keepTokens: [1, 3],
+      replaceUnderscores: true,
+      italic: true,
+    });
+    expect(restored.viewState.categoryColorOverrides).toEqual({ host: { Human: '#112233' } });
+    expect(restored.viewState.panelLabel).toBe('b');
+    expect(restored.viewState.compressLongBranches).toBe(true);
+    expect(restored.viewState.referenceTipName).toBe('Ref_RdRp');
   });
 });

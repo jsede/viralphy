@@ -7,7 +7,13 @@ export type DetectedFileKind = 'tree' | 'metadata' | 'recombination' | 'fasta' |
 export function detectDroppedFileKind(filename: string, content: string): DetectedFileKind {
   const lower = filename.toLowerCase();
   if (lower.endsWith('.vphy')) return 'vphy';
-  if (lower.endsWith('.fa') || lower.endsWith('.fasta') || lower.endsWith('.fna') || lower.endsWith('.aln')) {
+  if (
+    lower.endsWith('.fa') ||
+    lower.endsWith('.fasta') ||
+    lower.endsWith('.fna') ||
+    lower.endsWith('.faa') ||
+    lower.endsWith('.aln')
+  ) {
     return 'fasta';
   }
   if (lower.endsWith('.gff') || lower.endsWith('.gff3')) return 'gff3';
@@ -16,6 +22,8 @@ export function detectDroppedFileKind(filename: string, content: string): Detect
     lower.endsWith('.newick') ||
     lower.endsWith('.tree') ||
     lower.endsWith('.tre') ||
+    lower.endsWith('.treefile') ||
+    lower.endsWith('.contree') ||
     lower.endsWith('.nex') ||
     lower.endsWith('.nexus')
   ) {

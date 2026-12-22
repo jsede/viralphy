@@ -1,8 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Search,
   ArrowDownWideNarrow,
   ArrowUpNarrowWide,
+  ArrowUp,
+  ArrowDown,
   GitFork,
   Maximize2,
   MousePointerClick,
@@ -16,26 +18,31 @@ import {
   Dna,
   BookOpen,
   Undo2,
+  Palette,
+  SlidersHorizontal,
 } from 'lucide-react';
-import type {
-  BracketGroupingRule,
-  BranchColorMode,
-  BranchGeometryStyle,
-  BranchMutationCalloutMode,
-  BranchMutationFilterMode,
-  ContinuousPaletteName,
-  EditorialPaletteId,
-  GenomeTrackMode,
-  LollipopPosition,
-  SpotlightMode,
-  SupportDisplayMode,
-  SupportLabelDisplay,
-  SupportScale,
-  SupportType,
-  TipAlignment,
-  TipFontSizePreset,
-  TipLabelMode,
+import {
+  formatTipDisplayLabel,
+  type BracketGroupingRule,
+  type BranchColorMode,
+  type BranchGeometryStyle,
+  type BranchMutationCalloutMode,
+  type BranchMutationFilterMode,
+  type ContinuousPaletteName,
+  type EditorialPaletteId,
+  type GenomeTrackMode,
+  type LollipopPosition,
+  type SpotlightMode,
+  type SupportDisplayMode,
+  type SupportLabelDisplay,
+  type SupportScale,
+  type SupportType,
+  type TipAlignment,
+  type TipFontSizePreset,
+  type TipLabelFormatConfig,
+  type TipLabelMode,
 } from '@viralphy/core';
+import { buildCategoryColorMap, CURATED_SWATCH_COLORS } from '@viralphy/scene-graph';
 import { getBuiltInDemos } from '../demos/datasets.js';
 import { useWorkbenchStore } from '../store/workbenchStore.js';
 
@@ -72,6 +79,10 @@ export const LeftSidebar: React.FC = () => {
   const toggleTrackVisibility = useWorkbenchStore((s) => s.toggleTrackVisibility);
   const toggleTrackLegend = useWorkbenchStore((s) => s.toggleTrackLegend);
   const setTrackPalette = useWorkbenchStore((s) => s.setTrackPalette);
+  const reorderTrack = useWorkbenchStore((s) => s.reorderTrack);
+  const setCategoryColorOverride = useWorkbenchStore((s) => s.setCategoryColorOverride);
+  const resetCategoryColorOverrides = useWorkbenchStore((s) => s.resetCategoryColorOverrides);
+  const setReferenceTipName = useWorkbenchStore((s) => s.setReferenceTipName);
   const setClickMode = useWorkbenchStore((s) => s.setClickMode);
   const runMidpointRoot = useWorkbenchStore((s) => s.runMidpointRoot);
   const undoReroot = useWorkbenchStore((s) => s.undoReroot);
@@ -84,13 +95,23 @@ export const LeftSidebar: React.FC = () => {
 
   // Collapsible DEMO DATASETS accordion: auto-collapses once user files are loaded
   const [demoOpen, setDemoOpen] = useState(true);
+  const [labelFmtOpen, setLabelFmtOpen] = useState(false);
+  const [colorEditorCol, setColorEditorCol] = useState<string | null>(null);
+  const [editingCatValue, setEditingCatValue] = useState<string | null>(null);
+
   useEffect(() => {
     if (activeDemoId === null && tree !== null) {
       setDemoOpen(false);
     }
   }, [activeDemoId, tree]);
 
+  useEffect(() => {
+    setColorEditorCol(null);
+    setEditingCatValue(null);
+  }, [metadata]);
+
   const categoricalCols = metadata?.columns.filter((c) => c.kind === 'categorical') ?? [];
+  const allMetaCols = metadata?.columns ?? [];
   const traitCols =
     metadata?.columns.filter((c) => c.kind === 'categorical' || c.kind === 'continuous') ?? [];
   const shapeEligibleCols = categoricalCols.filter(
@@ -98,6 +119,7 @@ export const LeftSidebar: React.FC = () => {
   );
   const colMetaByName = new Map(metadata?.columns.map((c) => [c.name, c]) ?? []);
   const win = viewState.genomeWindow ?? (alignment ? ([1, alignment.length] as const) : null);
+  const isProteinAlignment = alignment?.alphabet === 'aa';
   const activeLabelMode: TipLabelMode = viewState.tipLabelMode ?? (viewState.showTipLabels ? 'auto' : 'off');
   const resolvedLabelMode = scene?.resolvedTipLabelMode ?? 'all';
   const activeTipAlignment: TipAlignment = viewState.tipAlignment ?? 'aligned';
@@ -110,7 +132,8 @@ export const LeftSidebar: React.FC = () => {
   const activeSupportLabels: SupportLabelDisplay = viewState.supportLabelDisplay ?? 'off';
   const activeBranchMutationMode: BranchMutationCalloutMode = viewState.branchMutationMode ?? 'off';
   const activeBranchMutationFilter: BranchMutationFilterMode =
-    viewState.branchMutationFilter ?? (features.length > 0 ? 'nonsyn-aa' : 'all-nt');
+    viewState.branchMutationFilter ??
+    (isProteinAlignment || features.length > 0 ? 'nonsyn-aa' : 'all-nt');
   const activeSynapomorphiesOnly = viewState.branchMutationSynapomorphiesOnly ?? true;
   const activeMaxMutPerBranch = viewState.branchMutationMaxPerBranch ?? 3;
   const pinnedMutationCount = viewState.pinnedMutationNodeIds?.length ?? 0;
@@ -122,6 +145,57 @@ export const LeftSidebar: React.FC = () => {
     viewState.spotlight?.mode === 'metadata'
       ? categoricalCols.find((c) => c.name === viewState.spotlight?.column) ?? null
       : null;
+
+  const labelFmt: TipLabelFormatConfig = viewState.tipLabelFormat ?? {};
+  const hasCustomLabelFormat = Boolean(
+    labelFmt.replaceUnderscores ||
+      labelFmt.italic ||
+      labelFmt.delimiter ||
+      labelFmt.appendColumn
+  );
+
+  const sampleTipName = useMemo(() => {
+    if (!tree) return '';
+    for (let i = 0; i < tree.nodeCount; i++) {
+      if (tree.isTip[i] && tree.names[i]) return tree.names[i]!;
+    }
+    return '';
+  }, [tree]);
+
+  const sampleFormattedLabel = useMemo(
+    () => (sampleTipName ? formatTipDisplayLabel(sampleTipName, labelFmt, metadata) : ''),
+    [sampleTipName, metadata, labelFmt]
+  );
+
+  const referenceTipOptions = useMemo(() => {
+    if (!alignment) return [] as string[];
+    const names = [...alignment.names].sort((a, b) => a.localeCompare(b));
+    const capped = names.slice(0, 200);
+    const activeRef = viewState.referenceTipName ?? null;
+    if (activeRef && alignment.nameToIndex[activeRef] !== undefined && !capped.includes(activeRef)) {
+      capped.unshift(activeRef);
+    }
+    return capped;
+  }, [alignment, viewState.referenceTipName]);
+
+  const updateLabelFormat = (patch: Partial<TipLabelFormatConfig>) => {
+    const next: TipLabelFormatConfig = { ...labelFmt, ...patch };
+    const isEmpty =
+      !next.replaceUnderscores && !next.italic && !next.delimiter && !next.appendColumn;
+    updateViewState({ tipLabelFormat: isEmpty ? null : next });
+  };
+
+  const toggleKeepToken = (tok: number) => {
+    const cur = labelFmt.keepTokens && labelFmt.keepTokens.length > 0 ? [...labelFmt.keepTokens] : [1];
+    const idx = cur.indexOf(tok);
+    if (idx >= 0) {
+      if (cur.length > 1) cur.splice(idx, 1);
+    } else {
+      cur.push(tok);
+      cur.sort((a, b) => a - b);
+    }
+    updateLabelFormat({ keepTokens: cur });
+  };
 
   const hasHpdData = Boolean(
     tree?.annotations.some((a) => Boolean(a?.height95Hpd || a?.length95Hpd))
@@ -352,11 +426,11 @@ export const LeftSidebar: React.FC = () => {
             disabled={!tree || busy || rootHistory.length === 0}
             title={
               rootHistory.length > 0
-                ? `Restore previous rooting (${rootHistory.length} step${rootHistory.length === 1 ? '' : 's'} in stack)`
-                : 'No rerooting steps to undo'
+                ? `Undo: ${rootHistory[rootHistory.length - 1]!.label} (${rootHistory.length} step${rootHistory.length === 1 ? '' : 's'} in tree history)`
+                : 'No rerooting, pruning, or subtree steps to undo'
             }
           >
-            <Undo2 size={11} /> Undo Reroot{rootHistory.length > 0 ? ` (${rootHistory.length})` : ''}
+            <Undo2 size={11} /> Undo{rootHistory.length > 0 ? ` (${rootHistory.length})` : ''}
           </button>
           <button
             id="btn-ladderize-down"
@@ -675,6 +749,163 @@ export const LeftSidebar: React.FC = () => {
             <option value="off">Off</option>
           </select>
         </div>
+
+        {/* Collapsible non-destructive Tip Label Format disclosure */}
+        {tree && activeLabelMode !== 'off' && (
+          <div>
+            <button
+              type="button"
+              className={`disclosure-btn ${hasCustomLabelFormat ? 'has-active' : ''}`}
+              data-testid="label-format-toggle"
+              aria-expanded={labelFmtOpen}
+              onClick={() => setLabelFmtOpen((o) => !o)}
+              title="Format displayed tip labels without altering underlying tip IDs (metadata/FASTA matching stays intact)"
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                <SlidersHorizontal size={11} />
+                <span>Label Format {labelFmtOpen ? '▾' : '▸'}</span>
+              </span>
+              {hasCustomLabelFormat ? (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10 }}>
+                  <span className="disclosure-dot" />
+                  Active
+                </span>
+              ) : (
+                <span style={{ fontSize: 10, color: 'var(--ink-muted)', fontWeight: 400 }}>
+                  Clean / Italic
+                </span>
+              )}
+            </button>
+
+            {labelFmtOpen && (
+              <div className="diag-box" style={{ marginBottom: 6, gap: 5 }} data-testid="label-format-panel">
+                <label className="checkbox-row" style={{ padding: 0, fontSize: 11 }}>
+                  <span>Replace &quot;_&quot; with spaces</span>
+                  <input
+                    type="checkbox"
+                    data-testid="toggle-label-underscores"
+                    checked={Boolean(labelFmt.replaceUnderscores)}
+                    onChange={(e) => updateLabelFormat({ replaceUnderscores: e.target.checked })}
+                  />
+                </label>
+
+                <label
+                  className="checkbox-row"
+                  style={{ padding: 0, fontSize: 11 }}
+                  title="Renders tip labels in bundled vector Liberation Sans Italic across Canvas, SVG, and PDF"
+                >
+                  <span>
+                    Italicize labels <span style={{ fontStyle: 'italic', color: 'var(--ink-muted)' }}>(species)</span>
+                  </span>
+                  <input
+                    type="checkbox"
+                    data-testid="toggle-label-italic"
+                    checked={Boolean(labelFmt.italic)}
+                    onChange={(e) => updateLabelFormat({ italic: e.target.checked })}
+                  />
+                </label>
+
+                <div className="field-row" style={{ marginTop: 0 }}>
+                  <span style={{ color: 'var(--ink-muted)' }}>Split Header</span>
+                  <select
+                    data-testid="select-label-delimiter"
+                    className="select-compact"
+                    style={{ maxWidth: 118, height: 22, fontSize: 10.5, padding: '0 4px' }}
+                    value={labelFmt.delimiter ?? ''}
+                    onChange={(e) => {
+                      const val = (e.target.value || null) as '|' | '/' | '_' | null;
+                      updateLabelFormat({
+                        delimiter: val,
+                        keepTokens: val ? (labelFmt.keepTokens?.length ? labelFmt.keepTokens : [1]) : undefined,
+                      });
+                    }}
+                  >
+                    <option value="">None (full ID)</option>
+                    <option value="|">Pipe (|)</option>
+                    <option value="/">Slash (/)</option>
+                    <option value="_">Underscore (_)</option>
+                  </select>
+                </div>
+
+                {labelFmt.delimiter && (
+                  <div className="field-row" style={{ marginTop: 0 }}>
+                    <span style={{ color: 'var(--ink-muted)' }}>Keep Token #</span>
+                    <div className="spotlight-chips">
+                      {[1, 2, 3, 4, 5].map((tok) => {
+                        const active = (labelFmt.keepTokens ?? [1]).includes(tok);
+                        return (
+                          <button
+                            key={tok}
+                            type="button"
+                            data-testid={`label-token-${tok}`}
+                            className={`spotlight-chip ${active ? 'active' : ''}`}
+                            style={{ padding: '1px 6px' }}
+                            onClick={() => toggleKeepToken(tok)}
+                            title={`Include field #${tok} from split header`}
+                          >
+                            {tok}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {allMetaCols.length > 0 && (
+                  <div className="field-row" style={{ marginTop: 0 }}>
+                    <span style={{ color: 'var(--ink-muted)' }}>Append Field</span>
+                    <select
+                      data-testid="select-label-append"
+                      className="select-compact"
+                      style={{ maxWidth: 118, height: 22, fontSize: 10.5, padding: '0 4px' }}
+                      value={labelFmt.appendColumn ?? ''}
+                      onChange={(e) => updateLabelFormat({ appendColumn: e.target.value || null })}
+                    >
+                      <option value="">None</option>
+                      {allMetaCols.map((c) => (
+                        <option key={c.name} value={c.name}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {sampleFormattedLabel && (
+                  <div
+                    style={{
+                      fontSize: 10,
+                      color: 'var(--ink-secondary)',
+                      borderTop: '1px dashed var(--border)',
+                      paddingTop: 4,
+                      wordBreak: 'break-all',
+                    }}
+                    data-testid="label-format-preview"
+                  >
+                    <span style={{ color: 'var(--ink-muted)' }}>Preview: </span>
+                    <span style={{ fontStyle: labelFmt.italic ? 'italic' : 'normal', fontWeight: 600 }}>
+                      {sampleFormattedLabel}
+                    </span>
+                  </div>
+                )}
+
+                {hasCustomLabelFormat && (
+                  <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                    <button
+                      type="button"
+                      className="btn btn-xs"
+                      data-testid="btn-reset-label-format"
+                      style={{ padding: '1px 6px', fontSize: 10 }}
+                      onClick={() => updateViewState({ tipLabelFormat: null })}
+                    >
+                      Reset format
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         {showBracketPicker && (
           <div className="diag-box" style={{ marginTop: 2, marginBottom: 6, gap: 5 }}>
@@ -1196,7 +1427,7 @@ export const LeftSidebar: React.FC = () => {
               id="support-type-select"
               data-testid="support-type-select"
               className="select-compact"
-              style={{ height: 22, fontSize: 11, padding: '0 4px', maxWidth: 88 }}
+              style={{ height: 22, fontSize: 11, padding: '0 4px', maxWidth: 102 }}
               value={activeSupportType}
               onChange={(e) => updateViewState({ supportType: e.target.value as SupportType })}
               disabled={!tree}
@@ -1204,6 +1435,7 @@ export const LeftSidebar: React.FC = () => {
             >
               <option value="support">Support</option>
               <option value="posterior">Posterior</option>
+              <option value="sh-alrt-ufboot">SH-aLRT / UFBoot</option>
               <option value="sh-alrt">SH-aLRT</option>
               <option value="bootstrap">Bootstrap</option>
               <option value="node-id">Node ID</option>
@@ -1212,10 +1444,10 @@ export const LeftSidebar: React.FC = () => {
               id="support-scale-select"
               data-testid="support-scale-select"
               className="select-compact"
-              style={{ height: 22, fontSize: 11, padding: '0 4px', width: 58 }}
+              style={{ height: 22, fontSize: 11, padding: '0 4px', width: 54 }}
               value={activeSupportScale}
               onChange={(e) => updateViewState({ supportScale: e.target.value as SupportScale })}
-              disabled={!tree || activeSupportType === 'node-id'}
+              disabled={!tree || activeSupportType === 'node-id' || activeSupportType === 'sh-alrt-ufboot'}
               aria-label="Node support scale"
             >
               <option value="auto">Auto</option>
@@ -1224,6 +1456,12 @@ export const LeftSidebar: React.FC = () => {
             </select>
           </div>
         </div>
+
+        {activeSupportType === 'sh-alrt-ufboot' && activeSupportDisplay !== 'off' && (
+          <div className="field-hint" data-testid="dual-support-hint">
+            IQ-TREE compound tiers: Strong ≥80/95% · Mid ≥{Math.round((viewState.supportThreshold ?? 0.7) * 100)}/{Math.round((viewState.supportThreshold ?? 0.7) * 100)}%
+          </div>
+        )}
 
         {activeSupportDisplay !== 'off' && activeSupportType !== 'node-id' && (
           <div className="field-row" style={{ marginTop: 2, marginBottom: 4 }}>
@@ -1240,9 +1478,11 @@ export const LeftSidebar: React.FC = () => {
             >
               {[0.5, 0.7, 0.8, 0.9].map((v) => (
                 <option key={v} value={v}>
-                  {effectiveSupportScale === '0-100'
-                    ? `≥ ${Math.round(v * 100)}${activeSupportType === 'bootstrap' ? '%' : ''}`
-                    : `≥ ${v.toFixed(2)}`}
+                  {activeSupportType === 'sh-alrt-ufboot'
+                    ? `≥ ${Math.round(v * 100)}/${Math.round(v * 100)}%`
+                    : effectiveSupportScale === '0-100'
+                      ? `≥ ${Math.round(v * 100)}${activeSupportType === 'bootstrap' ? '%' : ''}`
+                      : `≥ ${v.toFixed(2)}`}
                 </option>
               ))}
             </select>
@@ -1283,26 +1523,28 @@ export const LeftSidebar: React.FC = () => {
             {(activeBranchMutationMode !== 'off' || activeGenomeTrackMode === 'lollipop-strip') &&
               viewState.layoutMode !== 'circular' && (
                 <div className="diag-box" style={{ marginTop: 4, gap: 5 }} data-testid="branch-mutation-options">
-                  <div className="field-row" style={{ marginTop: 0 }}>
-                    <span style={{ color: 'var(--ink-muted)' }}>Filter</span>
-                    <select
-                      id="branch-mutation-filter-select"
-                      data-testid="branch-mutation-filter-select"
-                      className="select-compact"
-                      style={{ height: 22, fontSize: 10.5, padding: '0 4px', maxWidth: 130 }}
-                      value={activeBranchMutationFilter}
-                      onChange={(e) =>
-                        updateViewState({
-                          branchMutationFilter: e.target.value as BranchMutationFilterMode,
-                        })
-                      }
-                    >
-                      <option value="nonsyn-aa" disabled={features.length === 0}>
-                        Non-synonymous AA
-                      </option>
-                      <option value="all-nt">All NT</option>
-                    </select>
-                  </div>
+                  {!isProteinAlignment && (
+                    <div className="field-row" style={{ marginTop: 0 }}>
+                      <span style={{ color: 'var(--ink-muted)' }}>Filter</span>
+                      <select
+                        id="branch-mutation-filter-select"
+                        data-testid="branch-mutation-filter-select"
+                        className="select-compact"
+                        style={{ height: 22, fontSize: 10.5, padding: '0 4px', maxWidth: 130 }}
+                        value={activeBranchMutationFilter}
+                        onChange={(e) =>
+                          updateViewState({
+                            branchMutationFilter: e.target.value as BranchMutationFilterMode,
+                          })
+                        }
+                      >
+                        <option value="nonsyn-aa" disabled={features.length === 0}>
+                          Non-synonymous AA
+                        </option>
+                        <option value="all-nt">All NT</option>
+                      </select>
+                    </div>
+                  )}
 
                   <label className="checkbox-row" style={{ padding: 0, fontSize: 11 }}>
                     <span>CI = 1.0 synapomorphies only</span>
@@ -1353,6 +1595,65 @@ export const LeftSidebar: React.FC = () => {
               )}
           </div>
         )}
+
+        {/* Explicit Long-Branch Axis Break (//) */}
+        <label
+          className="checkbox-row"
+          title="Shorten extreme outlier branches (>4× median branch length) with explicit // vector break marks and a legend disclosure. Never silently applied."
+        >
+          <span>Break Long Branches (//)</span>
+          <input
+            type="checkbox"
+            data-testid="toggle-compress-long-branches"
+            checked={
+              viewState.layoutMode === 'circular' || viewState.layoutMode === 'cladogram'
+                ? false
+                : Boolean(viewState.compressLongBranches)
+            }
+            disabled={!tree || viewState.layoutMode === 'circular' || viewState.layoutMode === 'cladogram'}
+            onChange={(e) => updateViewState({ compressLongBranches: e.target.checked })}
+          />
+        </label>
+        {viewState.compressLongBranches &&
+          viewState.layoutMode !== 'circular' &&
+          viewState.layoutMode !== 'cladogram' && (
+            <div className="field-hint" data-testid="long-branch-readout">
+              {scene && scene.truncatedBranchCount > 0
+                ? `Broken ${scene.truncatedBranchCount} extreme outlier branch${scene.truncatedBranchCount === 1 ? '' : 'es'} with //`
+                : 'No extreme outlier branches (>4× median) detected'}
+            </div>
+          )}
+
+        {/* Journal Panel Tag (e.g. a, b, A, B) */}
+        <div className="field-row" style={{ marginTop: 2, marginBottom: 4 }}>
+          <span>Panel Tag</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+            <input
+              type="text"
+              data-testid="input-panel-label"
+              className="input-text"
+              style={{ width: 64, height: 22, fontSize: 11, padding: '0 6px' }}
+              placeholder="a, A, b…"
+              maxLength={6}
+              disabled={!tree}
+              value={viewState.panelLabel ?? ''}
+              onChange={(e) => updateViewState({ panelLabel: e.target.value || null })}
+              title="Optional bold journal multi-panel tag anchored cleanly at top-left (e.g. a, b, A, B)"
+            />
+            {viewState.panelLabel && (
+              <button
+                type="button"
+                className="btn btn-xs"
+                data-testid="btn-clear-panel-label"
+                style={{ padding: '1px 5px', fontSize: 10 }}
+                onClick={() => updateViewState({ panelLabel: null })}
+                aria-label="Clear panel tag"
+              >
+                ×
+              </button>
+            )}
+          </div>
+        </div>
 
         <label
           className="checkbox-row"
@@ -1418,54 +1719,210 @@ export const LeftSidebar: React.FC = () => {
             </div>
           )}
 
-          {viewState.tracks.map((tr) => {
+          {viewState.tracks.map((tr, trIdx) => {
             const colMeta = colMetaByName.get(tr.column);
-            const uniqueCount = colMeta?.uniqueValues?.length ?? 0;
+            const uniqueVals = colMeta?.uniqueValues ?? [];
+            const uniqueCount = uniqueVals.length;
             const isHighCard = tr.kind === 'categorical' && uniqueCount > 12;
             const hasOverflow = overflowByCol.has(tr.column);
+            const colOverrides = viewState.categoryColorOverrides?.[tr.column] ?? {};
+            const hasOverrides = Object.keys(colOverrides).length > 0;
+            const isColorEditorOpen = colorEditorCol === tr.column;
+            const canEditColors = tr.kind === 'categorical' && uniqueCount >= 1 && uniqueCount <= 24;
+            const effectiveColorMap = canEditColors
+              ? {
+                  ...buildCategoryColorMap(
+                    uniqueVals,
+                    tr.categoryColors,
+                    0,
+                    tr.column,
+                    activePalette
+                  ),
+                  ...colOverrides,
+                }
+              : null;
+            const activeEditVal =
+              isColorEditorOpen && editingCatValue && uniqueVals.includes(editingCatValue)
+                ? editingCatValue
+                : uniqueVals[0] ?? null;
+
             return (
-              <div key={tr.column} className="track-item" data-testid={`track-row-${tr.column}`}>
-                <label className="track-label">
-                  <input
-                    type="checkbox"
-                    data-testid={`track-toggle-${tr.column}`}
-                    checked={tr.visible}
-                    onChange={() => toggleTrackVisibility(tr.column)}
-                  />
-                  <span
-                    title={
-                      tr.kind === 'categorical'
-                        ? `${tr.column} (${uniqueCount} unique values${isHighCard ? ' — skipped by default to avoid legend overflow' : ''})`
-                        : `${tr.column} (continuous)`
-                    }
-                  >
-                    {tr.column}
-                    {tr.kind === 'categorical' && (
-                      <span className="track-count-tag"> · {uniqueCount}</span>
-                    )}
-                  </span>
-                </label>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                  {tr.kind === 'continuous' ? (
-                    <select
-                      className="select-compact"
-                      style={{ height: 22, fontSize: 10.5, padding: '0 4px' }}
-                      value={tr.palette ?? 'Blues'}
-                      onChange={(e) => setTrackPalette(tr.column, e.target.value as ContinuousPaletteName)}
-                    >
-                      <option value="Blues">Blues</option>
-                      <option value="YlGnBu">YlGnBu</option>
-                      <option value="ViridisSoft">ViridisSoft</option>
-                    </select>
-                  ) : (
+              <div key={tr.column} data-testid={`track-row-${tr.column}`}>
+                <div className="track-item">
+                  <label className="track-label">
+                    <input
+                      type="checkbox"
+                      data-testid={`track-toggle-${tr.column}`}
+                      checked={tr.visible}
+                      onChange={() => toggleTrackVisibility(tr.column)}
+                    />
                     <span
-                      className={`track-kind-pill ${hasOverflow ? 'track-kind-warn' : ''}`}
-                      title={hasOverflow ? 'Legend categories overflowed — expand legend or omit key' : undefined}
+                      title={
+                        tr.kind === 'categorical'
+                          ? `${tr.column} (${uniqueCount} unique values${isHighCard ? ' — skipped by default to avoid legend overflow' : ''})`
+                          : `${tr.column} (continuous)`
+                      }
                     >
-                      {tr.hideLegend ? 'no key' : isHighCard ? 'high' : 'cat'}
+                      {tr.column}
+                      {tr.kind === 'categorical' && (
+                        <span className="track-count-tag"> · {uniqueCount}</span>
+                      )}
                     </span>
-                  )}
+                  </label>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
+                    {viewState.tracks.length > 1 && (
+                      <>
+                        <button
+                          type="button"
+                          className="icon-mini-btn"
+                          data-testid={`track-up-${tr.column}`}
+                          disabled={trIdx === 0}
+                          onClick={() => reorderTrack(tr.column, 'up')}
+                          title={
+                            viewState.layoutMode === 'circular'
+                              ? `Move ${tr.column} ring inward`
+                              : `Move ${tr.column} track left`
+                          }
+                          aria-label={`Move ${tr.column} up`}
+                        >
+                          <ArrowUp size={10} />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-mini-btn"
+                          data-testid={`track-down-${tr.column}`}
+                          disabled={trIdx === viewState.tracks.length - 1}
+                          onClick={() => reorderTrack(tr.column, 'down')}
+                          title={
+                            viewState.layoutMode === 'circular'
+                              ? `Move ${tr.column} ring outward`
+                              : `Move ${tr.column} track right`
+                          }
+                          aria-label={`Move ${tr.column} down`}
+                        >
+                          <ArrowDown size={10} />
+                        </button>
+                      </>
+                    )}
+                    {tr.kind === 'continuous' ? (
+                      <select
+                        className="select-compact"
+                        style={{ height: 22, fontSize: 10.5, padding: '0 4px' }}
+                        value={tr.palette ?? 'Blues'}
+                        onChange={(e) => setTrackPalette(tr.column, e.target.value as ContinuousPaletteName)}
+                      >
+                        <option value="Blues">Blues</option>
+                        <option value="YlGnBu">YlGnBu</option>
+                        <option value="ViridisSoft">ViridisSoft</option>
+                      </select>
+                    ) : (
+                      <>
+                        {canEditColors && (
+                          <button
+                            type="button"
+                            className={`icon-mini-btn ${isColorEditorOpen ? 'active' : ''}`}
+                            data-testid={`track-colors-${tr.column}`}
+                            onClick={() => {
+                              if (isColorEditorOpen) {
+                                setColorEditorCol(null);
+                                setEditingCatValue(null);
+                              } else {
+                                setColorEditorCol(tr.column);
+                                setEditingCatValue(uniqueVals[0] ?? null);
+                              }
+                            }}
+                            title={`Customize category colors for ${tr.column} (applied across tracks, rings, branches & legends)`}
+                            aria-label={`Customize colors for ${tr.column}`}
+                          >
+                            <Palette size={10} />
+                            {hasOverrides && <span className="mini-active-dot" />}
+                          </button>
+                        )}
+                        <span
+                          className={`track-kind-pill ${hasOverflow ? 'track-kind-warn' : ''}`}
+                          title={hasOverflow ? 'Legend categories overflowed — expand legend or omit key' : undefined}
+                        >
+                          {tr.hideLegend ? 'no key' : isHighCard ? 'high' : 'cat'}
+                        </span>
+                      </>
+                    )}
+                  </div>
                 </div>
+
+                {isColorEditorOpen && effectiveColorMap && (
+                  <div className="color-override-panel" data-testid={`color-override-panel-${tr.column}`}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                      <span style={{ fontSize: 10, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                        Category colors ({tr.column})
+                      </span>
+                      {hasOverrides && (
+                        <button
+                          type="button"
+                          className="btn btn-xs"
+                          data-testid={`reset-colors-${tr.column}`}
+                          style={{ padding: '1px 5px', fontSize: 9.5 }}
+                          onClick={() => resetCategoryColorOverrides(tr.column)}
+                        >
+                          Reset
+                        </button>
+                      )}
+                    </div>
+                    <div className="cat-color-list">
+                      {uniqueVals.map((val) => {
+                        const swatchHex = effectiveColorMap[val] ?? '#64748B';
+                        const isSelectedCat = activeEditVal === val;
+                        return (
+                          <button
+                            key={val}
+                            type="button"
+                            data-testid={`cat-color-pill-${tr.column}-${val}`}
+                            className={`cat-color-pill ${isSelectedCat ? 'active' : ''}`}
+                            onClick={() => setEditingCatValue(val)}
+                            title={`${val}: ${swatchHex}`}
+                          >
+                            <span className="cat-swatch-circle" style={{ background: swatchHex }} />
+                            <span className="cat-color-pill-text">{val}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {activeEditVal && (
+                      <div className="swatch-grid">
+                        {CURATED_SWATCH_COLORS.map((hex) => {
+                          const curHex = (effectiveColorMap[activeEditVal] ?? '').toUpperCase();
+                          return (
+                            <button
+                              key={hex}
+                              type="button"
+                              data-testid={`swatch-${tr.column}-${hex.slice(1)}`}
+                              className={`swatch-dot ${curHex === hex.toUpperCase() ? 'selected' : ''}`}
+                              style={{ background: hex }}
+                              onClick={() => setCategoryColorOverride(tr.column, activeEditVal, hex)}
+                              title={`Set "${activeEditVal}" to ${hex}`}
+                              aria-label={`Set ${activeEditVal} to ${hex}`}
+                            />
+                          );
+                        })}
+                        <input
+                          type="color"
+                          data-testid={`custom-color-input-${tr.column}`}
+                          value={effectiveColorMap[activeEditVal] ?? '#1E293B'}
+                          onChange={(e) => setCategoryColorOverride(tr.column, activeEditVal, e.target.value)}
+                          title={`Pick custom hex color for "${activeEditVal}"`}
+                          style={{
+                            width: 18,
+                            height: 18,
+                            padding: 0,
+                            border: '1px solid var(--border-strong)',
+                            borderRadius: 3,
+                            background: 'transparent',
+                            cursor: 'pointer',
+                          }}
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             );
           })}
@@ -1527,22 +1984,35 @@ export const LeftSidebar: React.FC = () => {
         </section>
       )}
 
-      {/* 5. Genome & SNP Track Controls */}
+      {/* 5. Genome & SNP Track / Protein Alignment Controls */}
       {(alignment || features.length > 0) && (
         <section className="sidebar-section">
           <h2 className="section-title">
-            <span>Genome &amp; SNP Track</span>
-            {alignment && <span className="mono">{(alignment.length / 1000).toFixed(1)} kb</span>}
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              <span>{isProteinAlignment ? 'Protein Alignment' : 'Genome & SNP Track'}</span>
+              {isProteinAlignment && (
+                <span className="alphabet-pill" data-testid="protein-alphabet-badge">
+                  AA
+                </span>
+              )}
+            </span>
+            {alignment && (
+              <span className="mono">
+                {isProteinAlignment
+                  ? `${alignment.length.toLocaleString()} aa`
+                  : `${(alignment.length / 1000).toFixed(1)} kb`}
+              </span>
+            )}
           </h2>
 
           {viewState.layoutMode === 'circular' && activeGenomeTrackMode !== 'off' && (
             <div className="circular-notice" data-testid="circular-snp-paused-notice">
-              Linear SNP matrix paused in Circular view — restored when returning to Rectangular
+              Linear {isProteinAlignment ? 'residue' : 'SNP'} matrix paused in Circular view — restored when returning to Rectangular
             </div>
           )}
 
           <div className="field-row" style={{ marginTop: 0, marginBottom: 6 }}>
-            <span>Genome Track Mode</span>
+            <span>{isProteinAlignment ? 'Alignment Track' : 'Genome Track Mode'}</span>
             <select
               id="genome-track-mode-select"
               data-testid="genome-track-mode-select"
@@ -1559,12 +2029,39 @@ export const LeftSidebar: React.FC = () => {
               disabled={!tree || viewState.layoutMode === 'circular'}
             >
               <option value="snp-matrix" disabled={!alignment}>
-                SNP Matrix
+                {isProteinAlignment ? 'Residue Matrix' : 'SNP Matrix'}
               </option>
               <option value="lollipop-strip">Lollipop Strip</option>
               <option value="off">Off</option>
             </select>
           </div>
+
+          {alignment && referenceTipOptions.length > 0 && (
+            <div className="field-row" style={{ marginTop: 0, marginBottom: 6 }}>
+              <span
+                style={{ color: 'var(--ink-muted)' }}
+                title="Number alignment mutations relative to a reference sequence (skips gaps in reference; insertions appear as 144.1)"
+              >
+                Site Numbering
+              </span>
+              <select
+                id="reference-tip-select"
+                data-testid="select-reference-tip"
+                className="select-compact"
+                style={{ height: 22, fontSize: 10.5, padding: '0 4px', maxWidth: 132 }}
+                value={viewState.referenceTipName ?? ''}
+                onChange={(e) => void setReferenceTipName(e.target.value || null)}
+                disabled={busy}
+              >
+                <option value="">Alignment cols</option>
+                {referenceTipOptions.map((name) => (
+                  <option key={name} value={name}>
+                    Ref: {name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           {activeGenomeTrackMode === 'lollipop-strip' && viewState.layoutMode !== 'circular' && (
             <div className="field-row" style={{ marginTop: 0, marginBottom: 6 }}>
@@ -1592,52 +2089,61 @@ export const LeftSidebar: React.FC = () => {
             </div>
           )}
 
-          {activeGenomeTrackMode === 'snp-matrix' && viewState.layoutMode !== 'circular' && (
+          {activeGenomeTrackMode === 'snp-matrix' &&
+            viewState.layoutMode !== 'circular' &&
+            (!isProteinAlignment || features.length > 0) && (
+              <label className="checkbox-row">
+                <span>GFF3 ORF Map ({features.length})</span>
+                <input
+                  type="checkbox"
+                  checked={viewState.showGenomeMap}
+                  onChange={(e) => updateViewState({ showGenomeMap: e.target.checked })}
+                  disabled={features.length === 0}
+                />
+              </label>
+            )}
+
+          {(!isProteinAlignment || recombination.length > 0) && (
             <label className="checkbox-row">
-              <span>GFF3 ORF Map ({features.length})</span>
+              <span>Recombination ({recombination.length})</span>
               <input
                 type="checkbox"
-                checked={viewState.showGenomeMap}
-                onChange={(e) => updateViewState({ showGenomeMap: e.target.checked })}
-                disabled={features.length === 0}
+                checked={viewState.showRecombination}
+                onChange={(e) => updateViewState({ showRecombination: e.target.checked })}
+                disabled={recombination.length === 0 || viewState.layoutMode === 'circular'}
               />
             </label>
           )}
 
-          <label className="checkbox-row">
-            <span>Recombination ({recombination.length})</span>
-            <input
-              type="checkbox"
-              checked={viewState.showRecombination}
-              onChange={(e) => updateViewState({ showRecombination: e.target.checked })}
-              disabled={recombination.length === 0 || viewState.layoutMode === 'circular'}
-            />
-          </label>
-
-          {activeGenomeTrackMode === 'snp-matrix' && viewState.layoutMode !== 'circular' && (
-            <div className="field-row" style={{ marginBottom: 6 }}>
-              <span>Highlight Mode</span>
-              <div className="segmented">
-                <button
-                  className={viewState.snpTrackMode === 'nt' ? 'active' : ''}
-                  onClick={() => updateViewState({ snpTrackMode: 'nt' })}
-                >
-                  NT
-                </button>
-                <button
-                  className={viewState.snpTrackMode === 'aa' ? 'active' : ''}
-                  onClick={() => updateViewState({ snpTrackMode: 'aa' })}
-                >
-                  AA / Codon
-                </button>
+          {activeGenomeTrackMode === 'snp-matrix' &&
+            viewState.layoutMode !== 'circular' &&
+            !isProteinAlignment && (
+              <div className="field-row" style={{ marginBottom: 6 }}>
+                <span>Highlight Mode</span>
+                <div className="segmented">
+                  <button
+                    className={viewState.snpTrackMode === 'nt' ? 'active' : ''}
+                    onClick={() => updateViewState({ snpTrackMode: 'nt' })}
+                  >
+                    NT
+                  </button>
+                  <button
+                    className={viewState.snpTrackMode === 'aa' ? 'active' : ''}
+                    onClick={() => updateViewState({ snpTrackMode: 'aa' })}
+                  >
+                    AA / Codon
+                  </button>
+                </div>
               </div>
-            </div>
-          )}
+            )}
 
           {win && alignment && (
             <div>
               <div style={{ fontSize: 10.5, color: 'var(--ink-muted)', marginBottom: 4 }} data-testid="genome-window-readout">
-                Window: <span className="mono">{win[0].toLocaleString()}–{win[1].toLocaleString()} bp</span>
+                Window:{' '}
+                <span className="mono">
+                  {win[0].toLocaleString()}–{win[1].toLocaleString()} {isProteinAlignment ? 'aa' : 'bp'}
+                </span>
               </div>
 
               <div className="btn-row" style={{ marginBottom: 6 }}>

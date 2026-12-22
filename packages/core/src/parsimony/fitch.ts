@@ -15,6 +15,7 @@ import type {
 } from '../types.js';
 import { getPostorderIndices, getSubtreeTipCounts } from '../tree/ops.js';
 import { classifyBranchMutation } from '../tree/semantics.js';
+import { buildReferenceCoordinateMap, type ReferenceCoordinateMap } from '../parsers/fasta.js';
 
 // Nucleotide bitmasks: A=1, C=2, G=4, T=8
 const BIT_A = 1;
@@ -22,6 +23,248 @@ const BIT_C = 2;
 const BIT_G = 4;
 const BIT_T = 8;
 const BIT_ANY = 15;
+
+// 21-state Amino Acid bitmasks (20 standard AAs + stop '*')
+const AA_ALPHABET = 'ACDEFGHIKLMNPQRSTVWY*';
+const AA_STATE_COUNT = 21;
+const AA_BIT_ANY = (1 << AA_STATE_COUNT) - 1;
+const AA_ASCII_TO_MASK = new Uint32Array(128).fill(AA_BIT_ANY);
+const AA_IDX_TO_CHAR: readonly string[] = AA_ALPHABET.split('');
+const AA_IDX_TO_ASCII = new Uint8Array(AA_STATE_COUNT);
+for (let i = 0; i < AA_STATE_COUNT; i++) {
+  const code = AA_ALPHABET.charCodeAt(i);
+  AA_ASCII_TO_MASK[code] = 1 << i;
+  AA_IDX_TO_ASCII[i] = code;
+}
+// Standard protein IUPAC ambiguity codes
+AA_ASCII_TO_MASK[66] = AA_ASCII_TO_MASK[68]! | AA_ASCII_TO_MASK[78]!; // B = D | N
+AA_ASCII_TO_MASK[90] = AA_ASCII_TO_MASK[69]! | AA_ASCII_TO_MASK[81]!; // Z = E | Q
+AA_ASCII_TO_MASK[74] = AA_ASCII_TO_MASK[73]! | AA_ASCII_TO_MASK[76]!; // J = I | L
+// X (88), '-' (45), '?' (63), '.' (46), U (85) remain AA_BIT_ANY so missing/gaps never hallucinate substitutions
+
+function pickSingleAaIndex(mask: number, preferredIdx: number): number {
+  if (preferredIdx >= 0 && preferredIdx < AA_STATE_COUNT && (mask & (1 << preferredIdx)) !== 0) {
+    return preferredIdx;
+  }
+  for (let i = 0; i < AA_STATE_COUNT; i++) {
+    if ((mask & (1 << i)) !== 0) return i;
+  }
+  return 0;
+}
+
+function isSingleBit32(m: number): boolean {
+  return m !== 0 && (m & (m - 1)) === 0;
+}
+
+function countBits32(m: number): number {
+  let x = m;
+  let cnt = 0;
+  while (x !== 0) {
+    x &= x - 1;
+    cnt++;
+  }
+  return cnt;
+}
+
+function reconstructProteinParsimony(
+  tree: PhyloTree,
+  alignment: AlignmentData,
+  tipToSeqIdx: Int32Array,
+  mappedTipCount: number,
+  refCoordMap: ReferenceCoordinateMap | null
+): ParsimonyResult {
+  const n = tree.nodeCount;
+  const seqLen = alignment.length;
+  const varSites = alignment.variableSites;
+  const numVar = varSites.length;
+
+  const post = getPostorderIndices(tree);
+  const pre = new Int32Array(n);
+  {
+    const st: number[] = [tree.rootIndex];
+    let cur = 0;
+    while (st.length > 0) {
+      const u = st.pop()!;
+      pre[cur++] = u;
+      const ch: number[] = [];
+      for (let c = tree.firstChild[u]!; c !== -1; c = tree.nextSibling[c]!) ch.push(c);
+      for (let k = ch.length - 1; k >= 0; k--) st.push(ch[k]!);
+    }
+  }
+
+  const fitchMask = new Uint32Array(n);
+  const assignedIdx = new Int8Array(n);
+  const rootVariableStates = new Uint8Array(numVar);
+  const siteStats: Record<number, SiteParsimonyStats> = {};
+  const rawBranchMuts: Map<
+    number,
+    Array<{ site0: number; fromIdx: number; toIdx: number }>
+  > = new Map();
+  const derivedCounts = new Map<string, number>();
+  const bitVotes = new Int32Array(AA_STATE_COUNT);
+
+  for (let v = 0; v < numVar; v++) {
+    const site0 = varSites[v]!;
+    let observedMask = 0;
+
+    // 1. Bottom-up generalized 21-state Fitch pass (exact for binary and multifurcating nodes)
+    for (let i = 0; i < n; i++) {
+      const u = post[i]!;
+      if (tree.isTip[u]) {
+        const sIdx = tipToSeqIdx[u]!;
+        if (sIdx >= 0) {
+          const code = alignment.sequences[sIdx * seqLen + site0]!;
+          const m = code < 128 ? AA_ASCII_TO_MASK[code]! : AA_BIT_ANY;
+          fitchMask[u] = m;
+          if (isSingleBit32(m)) {
+            observedMask |= m;
+          }
+        } else {
+          fitchMask[u] = AA_BIT_ANY;
+        }
+      } else if (tree.childCount[u] === 2) {
+        const c1 = tree.firstChild[u]!;
+        const c2 = tree.nextSibling[c1]!;
+        const m1 = fitchMask[c1]!;
+        const m2 = fitchMask[c2]!;
+        const inter = m1 & m2;
+        fitchMask[u] = inter !== 0 ? inter : m1 | m2 || AA_BIT_ANY;
+      } else {
+        bitVotes.fill(0);
+        let maxVote = 0;
+        let informed = 0;
+        for (let c = tree.firstChild[u]!; c !== -1; c = tree.nextSibling[c]!) {
+          const cm = fitchMask[c]!;
+          if (cm === AA_BIT_ANY) continue;
+          informed++;
+          for (let b = 0; b < AA_STATE_COUNT; b++) {
+            if ((cm & (1 << b)) !== 0) {
+              const nv = ++bitVotes[b]!;
+              if (nv > maxVote) maxVote = nv;
+            }
+          }
+        }
+        if (informed === 0 || maxVote === 0) {
+          fitchMask[u] = AA_BIT_ANY;
+        } else {
+          let bestMask = 0;
+          for (let b = 0; b < AA_STATE_COUNT; b++) {
+            if (bitVotes[b] === maxVote) bestMask |= 1 << b;
+          }
+          fitchMask[u] = bestMask || AA_BIT_ANY;
+        }
+      }
+    }
+
+    const distinctStates = countBits32(observedMask);
+    const minSteps = Math.max(0, distinctStates - 1);
+
+    // 2. Top-down assignment pass
+    const consCode = alignment.consensus[site0]!;
+    const consMask = consCode < 128 ? AA_ASCII_TO_MASK[consCode]! : 1;
+    const consIdx = isSingleBit32(consMask) ? pickSingleAaIndex(consMask, -1) : -1;
+    const rootStateIdx = pickSingleAaIndex(fitchMask[tree.rootIndex]!, consIdx);
+    assignedIdx[tree.rootIndex] = rootStateIdx;
+    rootVariableStates[v] = AA_IDX_TO_ASCII[rootStateIdx]!;
+
+    let totalSteps = 0;
+    for (let i = 1; i < n; i++) {
+      const u = pre[i]!;
+      const p = tree.parent[u]!;
+      const pIdx = assignedIdx[p]!;
+      const uMask = fitchMask[u]!;
+      let uIdx: number;
+      if ((uMask & (1 << pIdx)) !== 0) {
+        uIdx = pIdx;
+      } else {
+        uIdx = pickSingleAaIndex(uMask, consIdx);
+      }
+      assignedIdx[u] = uIdx;
+
+      if (uIdx !== pIdx) {
+        totalSteps++;
+        let list = rawBranchMuts.get(u);
+        if (!list) {
+          list = [];
+          rawBranchMuts.set(u, list);
+        }
+        list.push({ site0, fromIdx: pIdx, toIdx: uIdx });
+        const key = `${site0}:${uIdx}`;
+        derivedCounts.set(key, (derivedCounts.get(key) ?? 0) + 1);
+      }
+    }
+
+    const ci = totalSteps > 0 ? Math.min(1, minSteps / totalSteps) : 1;
+    siteStats[site0 + 1] = {
+      site: site0 + 1,
+      minSteps,
+      totalSteps,
+      consistencyIndex: ci,
+    };
+  }
+
+  const subTipCounts = getSubtreeTipCounts(tree);
+  const branchMutations: Record<number, BranchMutation[]> = {};
+  let totalMutations = 0;
+  let homoplasicMutationCount = 0;
+
+  for (const [nodeIdx, muts] of rawBranchMuts.entries()) {
+    const descendantTipCount = subTipCounts[nodeIdx] ?? (tree.isTip[nodeIdx] ? 1 : 2);
+    const out: BranchMutation[] = [];
+
+    for (let k = 0; k < muts.length; k++) {
+      const m = muts[k]!;
+      const site1 = m.site0 + 1;
+      const refSiteLabel = refCoordMap?.colToLabel[m.site0];
+      const displaySite = refSiteLabel ?? String(site1);
+      const fromAa = AA_IDX_TO_CHAR[m.fromIdx]!;
+      const toAa = AA_IDX_TO_CHAR[m.toIdx]!;
+      const label = `${fromAa}${displaySite}${toAa}`;
+      const occ = derivedCounts.get(`${m.site0}:${m.toIdx}`) ?? 1;
+      const stats = siteStats[site1]!;
+      const isHomoplasy = occ > 1 || stats.consistencyIndex < 0.9999;
+
+      if (isHomoplasy) homoplasicMutationCount++;
+      totalMutations++;
+
+      const classification = classifyBranchMutation(
+        { isHomoplasy, consistencyIndex: stats.consistencyIndex },
+        descendantTipCount
+      );
+
+      out.push({
+        site: site1,
+        refSiteLabel,
+        fromNt: fromAa,
+        toNt: toAa,
+        ntLabel: label,
+        codonPosition: refCoordMap ? (refCoordMap.colToRefPos[m.site0] || site1) : site1,
+        fromAa,
+        toAa,
+        aaLabel: label,
+        isSynonymous: false,
+        isHomoplasy,
+        occurrenceCount: occ,
+        consistencyIndex: stats.consistencyIndex,
+        descendantTipCount,
+        classification,
+      });
+    }
+
+    out.sort((a, b) => a.site - b.site);
+    branchMutations[nodeIdx] = out;
+  }
+
+  return {
+    branchMutations,
+    siteStats,
+    totalMutations,
+    homoplasicMutationCount,
+    mappedTipCount,
+    variableSites: varSites,
+    rootVariableStates,
+  };
+}
 
 const ASCII_TO_MASK = new Uint8Array(128).fill(BIT_ANY);
 ASCII_TO_MASK[65] = BIT_A; // A
@@ -187,7 +430,8 @@ function findOverlappingCds(site0: number, cdsList: readonly CdsEntry[]): CdsEnt
 export function reconstructParsimonyMutations(
   tree: PhyloTree,
   alignment: AlignmentData,
-  features?: readonly GenomeFeature[]
+  features?: readonly GenomeFeature[],
+  referenceTipName?: string | null
 ): ParsimonyResult {
   const n = tree.nodeCount;
   const seqLen = alignment.length;
@@ -217,6 +461,14 @@ export function reconstructParsimonyMutations(
       variableSites: varSites,
       rootVariableStates: new Uint8Array(numVar),
     };
+  }
+
+  const refCoordMap = referenceTipName
+    ? buildReferenceCoordinateMap(alignment, referenceTipName)
+    : null;
+
+  if (alignment.alphabet === 'aa') {
+    return reconstructProteinParsimony(tree, alignment, tipToSeqIdx, mappedTipCount, refCoordMap);
   }
 
   const post = getPostorderIndices(tree);
@@ -430,9 +682,11 @@ export function reconstructParsimonyMutations(
     for (let k = 0; k < muts.length; k++) {
       const m = muts[k]!;
       const site1 = m.site0 + 1;
+      const refSiteLabel = refCoordMap?.colToLabel[m.site0];
+      const displaySite = refSiteLabel ?? String(site1);
       const fromNt = MASK_TO_BASE[m.fromBit]!;
       const toNt = MASK_TO_BASE[m.toBit]!;
-      const ntLabel = `${fromNt}${site1}${toNt}`;
+      const ntLabel = `${fromNt}${displaySite}${toNt}`;
       const occ = derivedCounts.get(`${m.site0}:${m.toBit}`) ?? 1;
       const stats = siteStats[site1]!;
       const isHomoplasy = occ > 1 || stats.consistencyIndex < 0.9999;
@@ -511,6 +765,7 @@ export function reconstructParsimonyMutations(
 
       out.push({
         site: site1,
+        refSiteLabel,
         fromNt,
         toNt,
         ntLabel,

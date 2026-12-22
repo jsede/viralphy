@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Activity, Info, Sparkles, X } from 'lucide-react';
+import { Activity, Info, Scissors, Sparkles, X } from 'lucide-react';
 import { inferBranchUnit } from '@viralphy/core';
 import { useWorkbenchStore } from '../store/workbenchStore.js';
 
@@ -13,6 +13,7 @@ export const TempEstPanel: React.FC = () => {
   const updateViewState = useWorkbenchStore((s) => s.updateViewState);
   const setHighlightedTips = useWorkbenchStore((s) => s.setHighlightedTips);
   const runBestFitRoot = useWorkbenchStore((s) => s.runBestFitRoot);
+  const pruneTipNodes = useWorkbenchStore((s) => s.pruneTipNodes);
   const setDateColumn = useWorkbenchStore((s) => s.setDateColumn);
 
   const svgRef = useRef<SVGSVGElement>(null);
@@ -106,6 +107,7 @@ export const TempEstPanel: React.FC = () => {
   };
 
   const outlierIds = tempEst ? tempEst.points.filter((p) => p.isOutlier).map((p) => p.nodeIndex) : [];
+  const canPruneOutliers = Boolean(tree && outlierIds.length > 0 && tree.tipCount - outlierIds.length >= 2);
 
   return (
     <section
@@ -148,6 +150,23 @@ export const TempEstPanel: React.FC = () => {
               title="Highlight all statistical clock-rate outliers on the tree"
             >
               Select Outliers ({outlierIds.length})
+            </button>
+          )}
+
+          {canPruneOutliers && (
+            <button
+              data-testid="btn-prune-outliers"
+              className="btn btn-xs btn-danger-subtle"
+              disabled={busy}
+              onClick={() =>
+                void pruneTipNodes(
+                  outlierIds,
+                  `Prune ${outlierIds.length} clock outlier${outlierIds.length === 1 ? '' : 's'}`
+                )
+              }
+              title="Drop clock-rate outlier tips and recalculate root-to-tip regression immediately (1-click Undo available)"
+            >
+              <Scissors size={11} /> Prune Outliers ({outlierIds.length})
             </button>
           )}
 

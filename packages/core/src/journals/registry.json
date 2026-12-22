@@ -1,0 +1,680 @@
+{
+  "schemaVersion": 1,
+  "revision": "2026-12-22.1",
+  "checked": "2026-12-22",
+  "profiles": [
+    {
+      "id": "generic",
+      "name": "Generic (Journal-Agnostic)",
+      "shortName": "Generic",
+      "subtitle": "Standard 85 mm / 174 mm / A4 presets with frictionless 1-click export",
+      "defaultStage": null,
+      "supportedStages": [],
+      "sources": [],
+      "rules": {
+        "widthPresetsMm": [85, 174, 297],
+        "widthPresetLevel": "design-default",
+        "deliveryPolicy": {
+          "preferredRoute": "Editable RGB PDF / Layered SVG 1.1 / 300 DPI PNG",
+          "status": "passed",
+          "note": "No publisher-specific format restrictions applied.",
+          "sourceId": "GENERIC"
+        }
+      },
+      "defaults": {}
+    },
+    {
+      "id": "nature-main",
+      "name": "Nature (Production · Main Figure)",
+      "shortName": "Nature",
+      "subtitle": "Production · Main Figure",
+      "defaultStage": null,
+      "supportedStages": [],
+      "sources": [
+        {
+          "id": "N1",
+          "label": "Nature Final Submission",
+          "url": "https://www.nature.com/nature/for-authors/final-submission",
+          "section": "Final print-only artwork / Lettering",
+          "checked": "2026-12-22"
+        },
+        {
+          "id": "N2",
+          "label": "Nature Research Figure Guide — Sizing",
+          "url": "https://research-figure-guide.nature.com/figures/building-and-exporting-figure-panels/",
+          "section": "Figure sizing and lettering",
+          "checked": "2026-12-22"
+        },
+        {
+          "id": "N3",
+          "label": "Nature Research Figure Guide — Specifications",
+          "url": "https://research-figure-guide.nature.com/figures/preparing-figures-our-specifications/",
+          "section": "Detailed specifications",
+          "checked": "2026-12-22"
+        }
+      ],
+      "rules": {
+        "widthPresetsMm": [89, 183],
+        "widthPresetLevel": "recommendation",
+        "widthPresetSourceId": "N2",
+        "maxHeightMm": {
+          "max": 170,
+          "level": "requirement",
+          "sourceId": "N2",
+          "note": "Maximum artwork height 170 mm for main print figures."
+        },
+        "ordinaryTextPt": {
+          "min": 5,
+          "max": 7,
+          "minExclusive": false,
+          "maxExclusive": false,
+          "level": "requirement",
+          "sourceId": "N2",
+          "note": "Ordinary text (tip, key, axis, annotation, support, track headers) must be 5–7 pt at final print size."
+        },
+        "panelIdRule": {
+          "exactPt": 8,
+          "bold": true,
+          "upright": true,
+          "lowercase": true,
+          "level": "requirement",
+          "sourceId": "N1",
+          "note": "Panel letters must be 8 pt bold upright lowercase (a, b, c)."
+        },
+        "strokePt": {
+          "min": 0.25,
+          "max": 1.0,
+          "minExclusive": false,
+          "maxExclusive": false,
+          "appliesToLeaders": false,
+          "level": "recommendation",
+          "sourceId": "N1",
+          "note": "Recommended line weight 0.25–1.0 pt."
+        },
+        "deliveryPolicy": {
+          "preferredRoute": "Editable RGB PDF",
+          "status": "passed",
+          "note": "Editable vector RGB PDF with embedded TrueType fonts matches Nature production guidance.",
+          "sourceId": "N3"
+        }
+      },
+      "defaults": {
+        "widthMm": 183,
+        "heightMm": 140,
+        "tipFontPt": 6,
+        "keyFontPt": 5.5,
+        "panelFontPt": 8,
+        "branchStrokePt": 0.55,
+        "leaderStrokePt": 0.3
+      }
+    },
+    {
+      "id": "nature-comms",
+      "name": "Nature Communications (Production · Main Figure)",
+      "shortName": "Nature Comms",
+      "subtitle": "Production · Main Figure",
+      "defaultStage": null,
+      "supportedStages": [],
+      "sources": [
+        {
+          "id": "NC1",
+          "label": "Nature Communications Submission Guide",
+          "url": "https://www.nature.com/ncomms/submit/how-to-submit",
+          "section": "How to submit / Figures / Figure legends",
+          "checked": "2026-12-22"
+        }
+      ],
+      "rules": {
+        "widthPresetsMm": [88, 180],
+        "widthPresetLevel": "recommendation",
+        "widthPresetSourceId": "NC1",
+        "strokePt": {
+          "min": 1.0,
+          "max": null,
+          "minExclusive": false,
+          "appliesToLeaders": true,
+          "level": "recommendation",
+          "sourceId": "NC1",
+          "note": "Minimum stroke >= 1.0 pt across branches and leaders; consider turning off optional leaders before thickening dense trees."
+        },
+        "panelIdRule": {
+          "bold": true,
+          "upright": true,
+          "lowercase": true,
+          "level": "recommendation",
+          "sourceId": "NC1",
+          "note": "Use bold lowercase panel letters (a, b, c) on a clean white background."
+        },
+        "captionMaxWords": {
+          "max": 350,
+          "level": "recommendation",
+          "sourceId": "NC1"
+        },
+        "deliveryPolicy": {
+          "preferredRoute": "Editable PDF",
+          "status": "passed",
+          "note": "Editable vector PDF with legible sans-serif typography on white background.",
+          "sourceId": "NC1"
+        },
+        "reviewPrompts": [
+          {
+            "id": "nc-legibility",
+            "title": "Confirm sans-serif legibility & white background",
+            "message": "Verify final label legibility at 88 or 180 mm print width and confirm figure legend stays <= 350 words.",
+            "sourceId": "NC1"
+          }
+        ]
+      },
+      "defaults": {
+        "widthMm": 180,
+        "heightMm": 135,
+        "tipFontPt": 7,
+        "keyFontPt": 6,
+        "branchStrokePt": 1.0,
+        "leaderStrokePt": 1.0,
+        "showTipLeaderLines": false
+      }
+    },
+    {
+      "id": "nature-micro",
+      "name": "Nature Microbiology (Production · Main Figure)",
+      "shortName": "Nature Microbiol",
+      "subtitle": "Production · Main Figure",
+      "defaultStage": null,
+      "supportedStages": [],
+      "sources": [
+        {
+          "id": "NM1",
+          "label": "Nature Microbiology AIP & Formatting",
+          "url": "https://www.nature.com/nmicrobiol/submission-guidelines/aip-and-formatting",
+          "section": "AIP and formatting, §3 Figures",
+          "checked": "2026-12-22"
+        }
+      ],
+      "rules": {
+        "widthPresetsMm": [88, 180],
+        "widthPresetLevel": "recommendation",
+        "widthPresetSourceId": "NM1",
+        "widthRangeMm": {
+          "min": null,
+          "max": 180,
+          "maxExclusive": false,
+          "level": "requirement",
+          "sourceId": "NM1",
+          "note": "Width must not exceed 180 mm per panel (flags 183 mm flagship Nature figures)."
+        },
+        "ordinaryTextPt": {
+          "min": 5,
+          "max": 7,
+          "minExclusive": false,
+          "maxExclusive": false,
+          "level": "requirement",
+          "sourceId": "NM1",
+          "note": "Ordinary sans-serif text must be 5–7 pt at final print size."
+        },
+        "deliveryPolicy": {
+          "preferredRoute": "Editable PDF (confirm production container)",
+          "status": "passed",
+          "note": "Editable vector PDF; confirm final production container with editorial office at AIP.",
+          "sourceId": "NM1"
+        },
+        "reviewPrompts": [
+          {
+            "id": "nm-container",
+            "title": "Confirm final production container",
+            "message": "Check Nature Microbiology AIP instructions for multi-panel container and supplementary file packaging.",
+            "sourceId": "NM1"
+          }
+        ]
+      },
+      "defaults": {
+        "widthMm": 180,
+        "heightMm": 135,
+        "tipFontPt": 6,
+        "keyFontPt": 5.5
+      }
+    },
+    {
+      "id": "pnas",
+      "name": "PNAS (Production · Main Figure)",
+      "shortName": "PNAS",
+      "subtitle": "Production · Main Figure",
+      "defaultStage": null,
+      "supportedStages": [],
+      "sources": [
+        {
+          "id": "PN1",
+          "label": "PNAS Author Center — Figures",
+          "url": "https://www.pnas.org/author-center/submitting-your-manuscript",
+          "section": "Figures",
+          "checked": "2026-12-22"
+        },
+        {
+          "id": "PN2",
+          "label": "PNAS Digital Art Guidelines",
+          "url": "https://www.pnas.org/pb-assets/authors/digitalart-1675347574760.pdf",
+          "section": "Digital Art Guidelines, pp. 1–3",
+          "checked": "2026-12-22"
+        }
+      ],
+      "rules": {
+        "widthPresetsMm": [87, 114, 178],
+        "widthPresetLevel": "recommendation",
+        "widthPresetSourceId": "PN2",
+        "maxHeightMm": {
+          "max": 225,
+          "level": "recommendation",
+          "sourceId": "PN2",
+          "note": "Recommended maximum figure height <= 225 mm."
+        },
+        "ordinaryTextPt": {
+          "min": 6,
+          "max": 12,
+          "minExclusive": false,
+          "maxExclusive": false,
+          "targetPt": [7, 8],
+          "level": "requirement",
+          "sourceId": "PN2",
+          "note": "Final printed text must be 6–12 pt (target 7–8 pt)."
+        },
+        "strokePt": {
+          "min": 0.25,
+          "max": null,
+          "minExclusive": false,
+          "appliesToLeaders": false,
+          "level": "recommendation",
+          "sourceId": "PN2",
+          "note": "Line weights should be >= 0.25 pt."
+        },
+        "deliveryPolicy": {
+          "preferredRoute": "Composite RGB PDF",
+          "status": "passed",
+          "note": "Composite RGB PDF with embedded TrueType fonts matches PNAS Digital Art guidance.",
+          "sourceId": "PN2"
+        }
+      },
+      "defaults": {
+        "widthMm": 178,
+        "heightMm": 140,
+        "tipFontPt": 7,
+        "keyFontPt": 6.5,
+        "branchStrokePt": 0.5
+      }
+    },
+    {
+      "id": "eid",
+      "name": "Emerging Infectious Diseases (Production · Main Figure)",
+      "shortName": "EID (CDC)",
+      "subtitle": "Production · Main Figure",
+      "defaultStage": null,
+      "supportedStages": [],
+      "sources": [
+        {
+          "id": "EID1",
+          "label": "CDC EID Author Resource Instructions",
+          "url": "https://wwwnc.cdc.gov/eid/page/authors-resource-instructions",
+          "section": "Figures / Text in Figures / Phylogenetic Trees",
+          "checked": "2026-12-22"
+        }
+      ],
+      "rules": {
+        "widthPresetsMm": [84, 170],
+        "widthPresetLevel": "recommendation",
+        "widthPresetSourceId": "EID1",
+        "widthRangeMm": {
+          "min": 84,
+          "max": null,
+          "minExclusive": false,
+          "level": "requirement",
+          "sourceId": "EID1",
+          "note": "Minimum figure width >= 84 mm."
+        },
+        "printEnvelopeMm": {
+          "maxWidthMm": 170.2,
+          "maxHeightMm": 170.2,
+          "level": "recommendation",
+          "sourceId": "EID1",
+          "note": "Artwork exceeding 170.2 × 170.2 mm may be placed online-only (not an automatic rejection)."
+        },
+        "ordinaryTextPt": {
+          "min": 10,
+          "max": 12,
+          "minExclusive": false,
+          "maxExclusive": false,
+          "preferredValuesPt": [10, 12],
+          "level": "recommendation",
+          "sourceId": "EID1",
+          "note": "EID recommends 10 pt or 12 pt sans-serif text."
+        },
+        "horizontalTextExpected": {
+          "level": "recommendation",
+          "sourceId": "EID1",
+          "note": "Horizontal text is expected; avoid radial Circular labels or diagonal angled headers."
+        },
+        "scaleBarRequired": {
+          "level": "recommendation",
+          "sourceId": "EID1",
+          "note": "Phylogenetic trees require a meaningful evolutionary distance scale bar (never fabricate a distance on a cladogram)."
+        },
+        "studyIsolateBoldConvention": {
+          "level": "review",
+          "sourceId": "EID1",
+          "note": "EID convention distinguishes newly sequenced study isolates in bold from regular-weight reference taxa."
+        },
+        "deliveryPolicy": {
+          "preferredRoute": "Editable vector PDF (separate panel files preferred at submission)",
+          "status": "passed",
+          "note": "Editable vector PDF; note EID prefers separate panel files rather than merged multi-panel sheets at submission.",
+          "sourceId": "EID1"
+        }
+      },
+      "defaults": {
+        "widthMm": 170,
+        "heightMm": 145,
+        "tipFontPt": 10,
+        "keyFontPt": 10,
+        "branchStrokePt": 0.7,
+        "branchGeometry": "orthogonal",
+        "horizontalTrackHeaders": true
+      }
+    },
+    {
+      "id": "bmc",
+      "name": "BMC Biology & BMC Infectious Diseases (Production · Main Figure)",
+      "shortName": "BMC",
+      "subtitle": "Production · Main Figure",
+      "defaultStage": null,
+      "supportedStages": [],
+      "sources": [
+        {
+          "id": "BM1",
+          "label": "BMC Biology Submission Guidelines",
+          "url": "https://link.springer.com/journal/12915/submission-guidelines",
+          "section": "Preparing illustrations and figures",
+          "checked": "2026-12-22"
+        },
+        {
+          "id": "BM2",
+          "label": "BMC Infectious Diseases Submission Guidelines",
+          "url": "https://link.springer.com/journal/12879/submission-guidelines",
+          "section": "Preparing illustrations and figures",
+          "checked": "2026-12-22"
+        }
+      ],
+      "rules": {
+        "widthPresetsMm": [85, 170],
+        "widthPresetLevel": "recommendation",
+        "widthPresetSourceId": "BM1",
+        "maxHeightMm": {
+          "max": 225,
+          "includesCaption": true,
+          "level": "review",
+          "sourceId": "BM1",
+          "note": "Artwork plus caption must fit within 225 mm height; verify combined height with manuscript legend."
+        },
+        "strokePt": {
+          "min": 0.25,
+          "max": null,
+          "minExclusive": true,
+          "appliesToLeaders": false,
+          "level": "requirement",
+          "sourceId": "BM1",
+          "note": "All strokes must be strictly greater than 0.25 pt (0.25 pt fails; >= 0.35 pt passes)."
+        },
+        "maxFileSizeMb": {
+          "max": 10,
+          "exclusive": false,
+          "level": "requirement",
+          "sourceId": "BM1"
+        },
+        "titleMaxWords": {
+          "max": 15,
+          "level": "recommendation",
+          "sourceId": "BM1"
+        },
+        "captionMaxWords": {
+          "max": 300,
+          "level": "recommendation",
+          "sourceId": "BM1"
+        },
+        "deliveryPolicy": {
+          "preferredRoute": "Tightly cropped composite PDF",
+          "status": "passed",
+          "note": "Tightly cropped composite vector PDF <= 10 MB matches BMC production guidelines.",
+          "sourceId": "BM1"
+        }
+      },
+      "defaults": {
+        "widthMm": 170,
+        "heightMm": 140,
+        "tipFontPt": 6.5,
+        "keyFontPt": 5.5,
+        "branchStrokePt": 0.4
+      }
+    },
+    {
+      "id": "asm",
+      "name": "ASM Journals",
+      "shortName": "ASM",
+      "subtitle": "Stage Toggle: Initial Review | Revision",
+      "defaultStage": "initial-review",
+      "supportedStages": [
+        {
+          "id": "initial-review",
+          "label": "Initial Review",
+          "description": "Accepts editable PDF <= 15 MB per file"
+        },
+        {
+          "id": "revision",
+          "label": "Revision",
+          "description": "Expects <= 20 MB editable TIFF/EPS (PDF is working master; TIFF planned v0.9)"
+        }
+      ],
+      "sources": [
+        {
+          "id": "AS1",
+          "label": "ASM Writing Your Paper — Figures & Trees",
+          "url": "https://journals.asm.org/writing-your-paper",
+          "section": "Phylogenetic trees / Figures and Tables / Submission and Formats",
+          "checked": "2026-12-22"
+        }
+      ],
+      "rules": {
+        "widthPresetsMm": [89, 177.8],
+        "widthPresetLevel": "recommendation",
+        "widthPresetSourceId": "AS1",
+        "widthRangeMm": {
+          "min": null,
+          "max": 177.8,
+          "maxExclusive": false,
+          "level": "recommendation",
+          "sourceId": "AS1",
+          "note": "Recommended maximum width 177.8 mm (7 in)."
+        },
+        "maxHeightMm": {
+          "max": 228.6,
+          "level": "recommendation",
+          "sourceId": "AS1",
+          "note": "Recommended maximum height 228.6 mm (9 in)."
+        },
+        "maxFileSizeMb": {
+          "max": 15,
+          "exclusive": false,
+          "level": "requirement",
+          "sourceId": "AS1",
+          "byStage": {
+            "initial-review": { "max": 15, "exclusive": false, "level": "requirement" },
+            "revision": { "max": 20, "exclusive": false, "level": "requirement" }
+          }
+        },
+        "deliveryPolicy": {
+          "preferredRoute": "Editable PDF (Initial Review)",
+          "status": "passed",
+          "note": "ASM Initial Review accepts editable PDF <= 15 MB per file.",
+          "sourceId": "AS1",
+          "byStage": {
+            "initial-review": {
+              "preferredRoute": "Editable PDF (<= 15 MB)",
+              "status": "passed",
+              "note": "ASM Initial Review accepts editable PDF <= 15 MB per file."
+            },
+            "revision": {
+              "preferredRoute": "Editable TIFF / EPS (<= 20 MB)",
+              "status": "working-master",
+              "note": "ASM Revision expects editable TIFF/EPS <= 20 MB. Exported PDF is an editable working master; direct TIFF export is planned for v0.9."
+            }
+          }
+        },
+        "reviewPrompts": [
+          {
+            "id": "asm-unsupported-branches",
+            "title": "Review unsupported branches",
+            "message": "ASM phylogenetic tree guidance recommends considering collapsing poorly supported branches (viralphy never alters topology automatically).",
+            "sourceId": "AS1"
+          }
+        ]
+      },
+      "defaults": {
+        "widthMm": 177.8,
+        "heightMm": 150,
+        "tipFontPt": 7,
+        "keyFontPt": 6,
+        "branchStrokePt": 0.5
+      }
+    },
+    {
+      "id": "plos-pathogens",
+      "name": "PLOS Pathogens (Advisory Prep Target)",
+      "shortName": "PLOS Pathogens",
+      "subtitle": "Advisory Prep Target · PDF working master",
+      "isAdvisoryPrepTarget": true,
+      "defaultStage": null,
+      "supportedStages": [],
+      "sources": [
+        {
+          "id": "PP1",
+          "label": "PLOS Pathogens Figure Guidelines",
+          "url": "https://journals.plos.org/plospathogens/s/figures",
+          "section": "Figures / Dimensions / Type / File requirements",
+          "checked": "2026-12-22"
+        }
+      ],
+      "rules": {
+        "widthPresetsMm": [66.8, 132, 190.5],
+        "widthPresetLevel": "recommendation",
+        "widthPresetSourceId": "PP1",
+        "widthRangeMm": {
+          "min": 66.8,
+          "max": 190.5,
+          "minExclusive": false,
+          "maxExclusive": false,
+          "level": "requirement",
+          "sourceId": "PP1",
+          "note": "PLOS figure width must be within 66.8–190.5 mm (132 mm suggested)."
+        },
+        "maxHeightMm": {
+          "max": 222.3,
+          "level": "requirement",
+          "sourceId": "PP1",
+          "note": "PLOS figure height must not exceed 222.3 mm."
+        },
+        "safetyBorderPt": {
+          "min": 2,
+          "level": "recommendation",
+          "sourceId": "PP1"
+        },
+        "ordinaryTextPt": {
+          "min": 8,
+          "max": 12,
+          "minExclusive": false,
+          "maxExclusive": false,
+          "level": "requirement",
+          "sourceId": "PP1",
+          "note": "Ordinary text must be strictly within 8–12 pt closed range at final print size."
+        },
+        "maxFileSizeMb": {
+          "max": 10,
+          "exclusive": true,
+          "level": "recommendation",
+          "sourceId": "PP1"
+        },
+        "fontAdvisory": {
+          "level": "recommendation",
+          "sourceId": "PP1",
+          "note": "Bundled Liberation Sans is Arial-metric-compatible and can be mapped to system Arial in Illustrator/Inkscape if strictly checked by PACE."
+        },
+        "deliveryPolicy": {
+          "preferredRoute": "300–600 dpi LZW TIFF or EPS (PDF working master)",
+          "status": "working-master",
+          "note": "PLOS production requires 300–600 dpi LZW TIFF or EPS. Exported PDF is an editable working master; direct TIFF export is planned for v0.9.",
+          "sourceId": "PP1"
+        }
+      },
+      "defaults": {
+        "widthMm": 132,
+        "heightMm": 145,
+        "tipFontPt": 8,
+        "keyFontPt": 8,
+        "branchStrokePt": 0.5
+      }
+    },
+    {
+      "id": "virus-evolution",
+      "name": "Virus Evolution (Advisory Prep Target)",
+      "shortName": "Virus Evolution",
+      "subtitle": "Advisory Prep Target · Review | Production",
+      "isAdvisoryPrepTarget": true,
+      "defaultStage": "review",
+      "supportedStages": [
+        {
+          "id": "review",
+          "label": "Review",
+          "description": "Accepts PDF/PNG for peer review"
+        },
+        {
+          "id": "production",
+          "label": "Production",
+          "description": "Requires 300–600 dpi TIFF (PDF is working master; TIFF planned v0.9)"
+        }
+      ],
+      "sources": [
+        {
+          "id": "VE1",
+          "label": "Virus Evolution Instructions to Authors",
+          "url": "https://academic.oup.com/VE/pages/instructions_to_authors",
+          "section": "Figures and illustrations",
+          "checked": "2026-12-22"
+        }
+      ],
+      "rules": {
+        "deliveryPolicy": {
+          "preferredRoute": "PDF / PNG (Review)",
+          "status": "passed",
+          "note": "Virus Evolution accepts PDF/PNG for peer review.",
+          "sourceId": "VE1",
+          "byStage": {
+            "review": {
+              "preferredRoute": "PDF / PNG (Review)",
+              "status": "passed",
+              "note": "Virus Evolution accepts PDF or PNG for peer review."
+            },
+            "production": {
+              "preferredRoute": "300–600 dpi TIFF (Production)",
+              "status": "working-master",
+              "note": "Virus Evolution production requires 300–600 dpi TIFF. Exported PDF is an editable working master; direct TIFF export is planned for v0.9."
+            }
+          }
+        },
+        "reviewPrompts": [
+          {
+            "id": "ve-legibility",
+            "title": "Review author-defined dimensions & sans-serif legibility",
+            "message": "Virus Evolution leaves figure dimensions author-defined; verify sans-serif legibility at intended manuscript size.",
+            "sourceId": "VE1"
+          }
+        ]
+      },
+      "defaults": {}
+    }
+  ]
+}

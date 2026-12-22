@@ -46,10 +46,32 @@ import {
   formatCollapsedCladeLabel,
   formatCladeEpidemiologicalSubtext,
   generateFigureCaption,
+  generateStructuredCaption,
+  generateAltText,
+  buildPrivacySafeTechReport,
+  computeScopedCounts,
+  JOURNAL_REGISTRY,
+  JOURNAL_REGISTRY_REVISION,
+  VIRALPHY_BUILD_ID,
+  getJournalProfile,
+  listJournalProfiles,
+  compareJournalProfileSpecs,
+  validateJournalRegistry,
+  getDescendantTipIds,
+  getOriginalTipIds,
+  findNodeByDescendantTipIds,
+  replayTopologyOps,
+  extractStableAnnotations,
+  resolveStableAnnotations,
+  createVphySessionV2,
+  createStyleTemplateVphy,
+  estimateEmbeddedDataSummary,
+  isVphySessionV2,
   translateCodon,
   validateSearchRegex,
   reconstructBranchTraitStates,
   type PhyloTree,
+  type VphyViewState,
 } from '../index.js';
 
 const REPO_ROOT = resolve(process.cwd());
@@ -1579,5 +1601,413 @@ describe('v0.7 Virology Workbench: IQ-TREE Dual Support, Subtree/Prune, Protein 
     expect(restored.viewState.panelLabel).toBe('b');
     expect(restored.viewState.compressLongBranches).toBe(true);
     expect(restored.viewState.referenceTipName).toBe('Ref_RdRp');
+  });
+});
+
+describe('v0.8 Integrity, .vphy v2 Stable Clades, Scoped Counts, Journal Registry & Structured Captions', () => {
+  const FIX_A_DIR = resolve(REPO_ROOT, 'qa/fixtures/v08_spotlight_identity_12');
+  const FIX_B_DIR = resolve(REPO_ROOT, 'qa/fixtures/v08_ambiguous_support_6');
+  const FIX_C_DIR = resolve(REPO_ROOT, 'qa/fixtures/v08_dense_205_stress');
+
+  it('validates the static versioned Journal Registry (schemaVersion 1, revision 2026-12-22.1, Generic + 9 verified profiles)', () => {
+    expect(JOURNAL_REGISTRY.schemaVersion).toBe(1);
+    expect(JOURNAL_REGISTRY.revision).toBe('2026-12-22.1');
+    expect(JOURNAL_REGISTRY_REVISION).toBe('2026-12-22.1');
+    expect(validateJournalRegistry(JOURNAL_REGISTRY).profiles.length).toBe(10);
+
+    const ids = listJournalProfiles().map((p) => p.id);
+    expect(ids).toEqual([
+      'generic',
+      'nature-main',
+      'nature-comms',
+      'nature-micro',
+      'pnas',
+      'eid',
+      'bmc',
+      'asm',
+      'plos-pathogens',
+      'virus-evolution',
+    ]);
+
+    // Verify key publisher constraints & source verification dates
+    for (const p of listJournalProfiles()) {
+      if (p.id === 'generic') continue;
+      expect(p.sources.length).toBeGreaterThanOrEqual(1);
+      for (const s of p.sources) {
+        expect(s.checked).toBe('2026-12-22');
+        expect(s.url.startsWith('https://')).toBe(true);
+      }
+    }
+
+    const natureMain = getJournalProfile('nature-main');
+    expect(natureMain.rules.widthPresetsMm).toEqual([89, 183]);
+    expect(natureMain.rules.maxHeightMm?.max).toBe(170);
+    expect(natureMain.rules.panelIdRule?.exactPt).toBe(8);
+
+    // Nature Microbiology must NOT inherit Nature flagship 170 mm cap or 8 pt panel rule, and caps width at 180 mm
+    const natureMicro = getJournalProfile('nature-micro');
+    expect(natureMicro.rules.widthRangeMm?.max).toBe(180);
+    expect(natureMicro.rules.maxHeightMm).toBeUndefined();
+    expect(natureMicro.rules.panelIdRule).toBeUndefined();
+
+    // PNAS exposes 114 mm middle width as first-class preset
+    expect(getJournalProfile('pnas').rules.widthPresetsMm).toEqual([87, 114, 178]);
+
+    // BMC enforces strict open lower bound (> 0.25 pt)
+    const bmc = getJournalProfile('bmc');
+    expect(bmc.rules.strokePt?.min).toBe(0.25);
+    expect(bmc.rules.strokePt?.minExclusive).toBe(true);
+
+    // ASM & Virus Evolution expose explicit stage toggles & honest working-master delivery notices
+    expect(getJournalProfile('asm').supportedStages.map((s) => s.id)).toEqual(['initial-review', 'revision']);
+    expect(getJournalProfile('virus-evolution').supportedStages.map((s) => s.id)).toEqual(['review', 'production']);
+    expect(getJournalProfile('virus-evolution').rules.widthPresetsMm).toBeUndefined();
+    expect(getJournalProfile('virus-evolution').rules.ordinaryTextPt).toBeUndefined();
+    expect(getJournalProfile('plos-pathogens').isAdvisoryPrepTarget).toBe(true);
+
+    // Profile spec diff helper detects rule updates
+    const modifiedSpec = {
+      ...natureMain,
+      rules: { ...natureMain.rules, maxHeightMm: { max: 165, level: 'requirement' as const, sourceId: 'N2' } },
+    };
+    const diffs = compareJournalProfileSpecs(modifiedSpec, natureMain);
+    expect(diffs.some((d) => d.field === 'maxHeightMm')).toBe(true);
+  });
+
+  it('Fixture B: preserves 0, 1, 0.732, and unlabeled (E,F) as 4 distinct support states, single zero-length branch, Node ID & dual SH-aLRT/UFBoot variants', () => {
+    const tree = parseNewick(readFileSync(resolve(FIX_B_DIR, 'tree.nwk'), 'utf-8'));
+    expect(tree.tipCount).toBe(6);
+    expect(tree.defaultSupportType).toBe('support'); // NEVER Posterior!
+    expect(tree.defaultSupportScale).toBe('0-1');
+    expect(tree.diagnostics.zeroLengthBranchCount).toBe(1);
+    const tipA = tree.names.indexOf('A');
+    expect(tree.branchLength[tipA]).toBe(0);
+
+    const nodeAB = findNodeByDescendantTipIds(tree, ['A', 'B'])!;
+    const nodeCD = findNodeByDescendantTipIds(tree, ['C', 'D'])!;
+    const nodeABCD = findNodeByDescendantTipIds(tree, ['A', 'B', 'C', 'D'])!;
+    const nodeEF = findNodeByDescendantTipIds(tree, ['E', 'F'])!;
+    expect(nodeAB).toBeGreaterThan(0);
+    expect(nodeCD).toBeGreaterThan(0);
+    expect(nodeABCD).toBeGreaterThan(0);
+    expect(nodeEF).toBeGreaterThan(0);
+
+    const supAB = resolveNodeSupport(tree, nodeAB, 'support', 'auto');
+    const supCD = resolveNodeSupport(tree, nodeCD, 'support', 'auto');
+    const supABCD = resolveNodeSupport(tree, nodeABCD, 'support', 'auto');
+    const supEF = resolveNodeSupport(tree, nodeEF, 'support', 'auto');
+
+    expect(supAB.numericValue).toBe(0);
+    expect(supAB.isMissing).toBe(false);
+    expect(supCD.numericValue).toBe(1);
+    expect(supCD.isMissing).toBe(false);
+    expect(supABCD.numericValue).toBeCloseTo(0.732, 6);
+    expect(supEF.numericValue).toBeNull();
+    expect(supEF.isMissing).toBe(true);
+
+    // Non-numeric text Node ID variant
+    const nodeIdTree = parseNewick(readFileSync(resolve(FIX_B_DIR, 'tree_node_ids.nwk'), 'utf-8'));
+    expect(nodeIdTree.defaultSupportType).toBe('node-id');
+    const idAB = findNodeByDescendantTipIds(nodeIdTree, ['A', 'B'])!;
+    const resId = resolveNodeSupport(nodeIdTree, idAB, 'support', 'auto');
+    expect(resId.isNonNumericId).toBe(true);
+    expect(resId.numericValue).toBeNull();
+    expect(resId.rawLabel).toBe('Node_AB');
+
+    // Dual SH-aLRT/UFBoot variant preserves exact dual order
+    const dualTree = parseNewick(readFileSync(resolve(FIX_B_DIR, 'tree_dual_support.nwk'), 'utf-8'));
+    expect(dualTree.defaultSupportType).toBe('sh-alrt-ufboot');
+    const dualABCD = findNodeByDescendantTipIds(dualTree, ['A', 'B', 'C', 'D'])!;
+    const resDual = resolveNodeSupport(dualTree, dualABCD, 'sh-alrt-ufboot', 'auto');
+    expect(resDual.dualValues?.[0]).toBeCloseTo(81.4, 3);
+    expect(resDual.dualValues?.[1]).toBeCloseTo(95, 3);
+    expect(resDual.displayDetail).toContain('81.4');
+    expect(resDual.displayDetail).toContain('95');
+  });
+
+  it('Fixture A: .vphy v2 restores focused subtree, nested focus stack, Return to Full Tree, stable clades across ladderize, honest fallback, and stripped style template', () => {
+    const nwkText = readFileSync(resolve(FIX_A_DIR, 'tree.nwk'), 'utf-8');
+    const metaText = readFileSync(resolve(FIX_A_DIR, 'metadata.tsv'), 'utf-8');
+    const fullTree = parseNewick(nwkText);
+    const meta = parseMetadataTable(metaText, fullTree);
+
+    // Nested focus: first focus T04..T09 (6 tips), then focus T06..T09 (4 tips), then ladderize up
+    const clade49 = findNodeByDescendantTipIds(fullTree, ['T04', 'T05', 'T06', 'T07', 'T08', 'T09'])!;
+    expect(clade49).toBeGreaterThan(0);
+    const sub49 = extractSubtree(fullTree, clade49);
+    const clade69In49 = findNodeByDescendantTipIds(sub49, ['T06', 'T07', 'T08', 'T09'])!;
+    expect(clade69In49).toBeGreaterThan(0);
+    const sub69 = ladderizeTree(extractSubtree(sub49, clade69In49), 'up');
+    expect(sub69.tipCount).toBe(4);
+
+    const sub67 = findNodeByDescendantTipIds(sub69, ['T06', 'T07'])!;
+    const t08Idx = sub69.names.indexOf('T08');
+    expect(sub67).toBeGreaterThan(0);
+    expect(t08Idx).toBeGreaterThan(0);
+
+    const baseView: VphyViewState = {
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      journalProfileId: 'nature-main',
+      journalStage: null,
+      journalRuleOverrides: [{ ruleId: 'width-preset', note: 'Editor approved 160 mm', waived: true }],
+      widthMm: 160,
+      heightMm: 110,
+      studyIsolates: { mode: 'metadata', column: 'study', values: ['yes'] },
+      ladderize: 'up',
+      collapsedNodeIds: [sub67],
+      customCladeLabels: { [sub67]: 'Focal Pair 67' },
+      focalTipIds: [t08Idx],
+      showTipLabels: true,
+      showHpdBars: false,
+      showNodeSupports: true,
+      showScaleBar: true,
+      showLegends: true,
+      supportThreshold: 0.7,
+      showSnpTrack: false,
+      snpTrackMode: 'nt',
+      genomeWindow: null,
+      showGenomeMap: false,
+      showRecombination: false,
+      tracks: [{ column: 'state', visible: true, kind: 'categorical' }],
+      searchQuery: 'Focus',
+      selectedNodeId: t08Idx,
+      highlightedTipIds: [t08Idx],
+      showTempEstPanel: false,
+      showCladeInspector: false,
+    };
+
+    const stableAnn = extractStableAnnotations(sub69, {
+      collapsedNodeIds: baseView.collapsedNodeIds,
+      pinnedMutationNodeIds: [],
+      customCladeLabels: baseView.customCladeLabels ?? {},
+      focalTipIds: baseView.focalTipIds ?? [],
+      studyIsolates: baseView.studyIsolates,
+    });
+
+    const v2 = createVphySessionV2({
+      name: 'FixtureA_Focused',
+      viewState: baseView,
+      embeddedData: { treeText: nwkText, treeFormat: 'newick', metadataText: metaText },
+      originalTipIds: getOriginalTipIds(fullTree),
+      topologyOps: [
+        { op: 'focus-subtree', cladeTipIds: ['T04', 'T05', 'T06', 'T07', 'T08', 'T09'] },
+        { op: 'focus-subtree', cladeTipIds: ['T06', 'T07', 'T08', 'T09'] },
+        { op: 'ladderize', direction: 'up' },
+      ],
+      stableAnnotations: stableAnn,
+      persistentSearchQuery: 'Focus',
+      journalProfile: {
+        profileId: 'nature-main',
+        revision: JOURNAL_REGISTRY_REVISION,
+        stage: null,
+        localOverrides: baseView.journalRuleOverrides ?? [],
+      },
+    });
+
+    const parsed = parseVphySession(serializeVphySession(v2));
+    expect(isVphySessionV2(parsed)).toBe(true);
+    if (!isVphySessionV2(parsed)) throw new Error('Expected v2');
+    // Transient hover/brush/selectedNodeId must NEVER be persisted as authoritative
+    expect(parsed.viewState.selectedNodeId).toBeNull();
+    expect(parsed.viewState.highlightedTipIds).toEqual([]);
+    expect(parsed.persistentSearchQuery).toBe('Focus');
+    expect(parsed.sourceFingerprint).toMatch(/^sha256:[0-9a-f]{64}$/);
+
+    // Deterministic replay from source tree restores exact 4-tip subtree + pre-focus 12-tip tree for Return to Full Tree
+    const replay = replayTopologyOps(fullTree, parsed.topologyOps);
+    expect(replay.focusResolutionFailed).toBe(false);
+    expect(replay.unresolved).toEqual([]);
+    expect(replay.activeTree.tipCount).toBe(4);
+    expect(getOriginalTipIds(replay.activeTree)).toEqual(['T06', 'T07', 'T08', 'T09']);
+    expect(replay.fullTreeBeforeFocus?.tipCount).toBe(12);
+
+    // Stable annotations re-resolve accurately by tip-ID sets even after ladderize
+    const resolvedAnn = resolveStableAnnotations(replay.activeTree, parsed.stableAnnotations);
+    expect(resolvedAnn.unresolved).toEqual([]);
+    expect(resolvedAnn.collapsedNodeIds).toHaveLength(1);
+    expect(getDescendantTipIds(replay.activeTree, resolvedAnn.collapsedNodeIds[0]!)).toEqual(['T06', 'T07']);
+    expect(Object.values(resolvedAnn.customCladeLabels)).toEqual(['Focal Pair 67']);
+    expect(resolvedAnn.focalTipIds.map((id) => replay.activeTree.names[id])).toEqual(['T08']);
+
+    // Honest fallback when a saved focus clade cannot be resolved
+    const brokenReplay = replayTopologyOps(fullTree, [
+      { op: 'focus-subtree', cladeTipIds: ['T06', 'T07', 'NONEXISTENT_TIP'] },
+    ]);
+    expect(brokenReplay.focusResolutionFailed).toBe(true);
+    expect(brokenReplay.activeTree.tipCount).toBe(12);
+    expect(brokenReplay.unresolved.length).toBeGreaterThan(0);
+
+    // Embedded data disclosure summary
+    const disclosure = estimateEmbeddedDataSummary(v2.embeddedData);
+    expect(disclosure.includedClasses).toContain('Tree (NEWICK)');
+    expect(disclosure.includedClasses).toContain('Metadata table');
+    expect(disclosure.approxBytes).toBeGreaterThan(500);
+
+    // Privacy-safe Style Template strips ALL sequences, topology, metadata, and identifying tip IDs
+    const tpl = createStyleTemplateVphy('FixtureA_Focused', {
+      ...baseView,
+      referenceTipName: 'T06',
+      studyIsolates: { mode: 'pinned', tipIds: ['T06', 'T07'] },
+    });
+    const tplJson = serializeVphySession(tpl);
+    expect(tpl.mode).toBe('style-template');
+    expect(tpl.embeddedData).toBeUndefined();
+    expect(tpl.topologyOps).toEqual([]);
+    expect(tpl.viewState.referenceTipName).toBeNull();
+    expect(tpl.viewState.focalTipIds).toEqual([]);
+    expect(tpl.viewState.customCladeLabels).toEqual({});
+    expect(tpl.viewState.studyIsolates).toEqual({ mode: 'off' });
+    expect(tplJson).not.toContain('T06');
+    expect(tplJson).not.toContain('T08');
+    expect(tplJson).not.toContain('Focal Pair 67');
+
+    // Scoped View Counts on focused 4-tip subtree (4/4 matched) vs dropping T08 from metadata (3/4 matched!)
+    const countsFull = computeScopedCounts({
+      sourceTree: fullTree,
+      activeTree: replay.activeTree,
+      metadata: meta,
+      dateByTipName: {},
+      searchQuery: '',
+      searchMatches: [],
+      renderedStats: {
+        renderedTips: 3,
+        visibleTipLabels: 3,
+        totalFocalCandidates: 0,
+        collapsedClades: 1,
+        collapsedUnderlyingTips: 2,
+      },
+      exportStats: { renderedTips: 3, visibleTipLabels: 3, includeSelections: false },
+    });
+    expect(countsFull.source.matchedTips).toBe(12);
+    expect(countsFull.source.totalTips).toBe(12);
+    expect(countsFull.active.matchedTips).toBe(4);
+    expect(countsFull.active.totalTips).toBe(4);
+    expect(countsFull.active.isSubset).toBe(true);
+    expect(countsFull.rendered.visibleTips).toBe(2);
+    expect(countsFull.rendered.collapsedCladeUnits).toBe(1);
+    expect(countsFull.rendered.collapsedUnderlyingTips).toBe(2);
+    expect(countsFull.exportScope.summaryText).toBe('4 tips · 3 labels · Clean Figure');
+
+    // Drop T08 from metadata: active badge MUST read 3/4 matched even though source has 11/12 matched!
+    const metaWithoutT08 = parseMetadataTable(
+      metaText
+        .split('\n')
+        .filter((line) => !line.startsWith('T08\t'))
+        .join('\n'),
+      fullTree
+    );
+    const countsDropped = computeScopedCounts({
+      sourceTree: fullTree,
+      activeTree: replay.activeTree,
+      metadata: metaWithoutT08,
+      dateByTipName: {},
+      searchQuery: '',
+      searchMatches: [],
+    });
+    expect(countsDropped.source.matchedTips).toBe(11);
+    expect(countsDropped.source.totalTips).toBe(12);
+    expect(countsDropped.active.matchedTips).toBe(3);
+    expect(countsDropped.active.totalTips).toBe(4);
+    expect(countsDropped.active.unmatchedTipNames).toEqual(['T08']);
+  });
+
+  it('generates structured source-grounded caption clauses, omitted prompts, purely visual alt-text, and privacy-safe technical report', () => {
+    const unknownCap = generateStructuredCaption({
+      tipCount: 12,
+      collapsedCladeCount: 0,
+      layoutMode: 'rectangular',
+      branchGeometry: 'orthogonal',
+      widthMm: 170,
+      heightMm: 120,
+      branchUnit: 'unknown',
+      branchUnitConfirmed: false,
+      supportDisplayMode: 'node-dots',
+      supportType: 'support',
+      supportScale: '0-1',
+      supportThreshold: 0.7,
+      hasHpdBars: false,
+      palette: 'nature-editorial',
+      visibleTrackColumns: ['state'],
+      branchMutationMode: 'off',
+      branchMutationFilter: 'nonsyn-aa',
+      branchMutationSynapomorphiesOnly: true,
+      branchMutationMaxPerBranch: 3,
+      genomeTrackMode: 'off',
+      studyIsolateCount: 6,
+      studyIsolateTotalTips: 12,
+      hasMissingRenderedValues: true,
+    });
+    // Unknown branch units must emit an omitted prompt and NEVER fabricate substitutions/site or inference software
+    expect(unknownCap.omittedPrompts.some((p) => p.clauseId === 'scale-units')).toBe(true);
+    expect(unknownCap.text).not.toMatch(/IQ-TREE|RAxML|BEAST|substitutions per site/i);
+    // Generic support stays generic (never claims Posterior)
+    expect(unknownCap.text).not.toMatch(/posterior/i);
+    // No unrequested genomics clause emitted when branchMutationMode is unset!
+    expect(unknownCap.text).not.toContain('Fitch parsimony');
+    // Study isolates bolding & missing values key are grounded
+    expect(unknownCap.text).toContain('Study isolates (n = 6)');
+    expect(unknownCap.text).toContain('bold');
+    expect(unknownCap.text).toContain('Missing or unavailable metadata values');
+
+    // Alt-text is concise & purely visual (never infers transmission, emergence, or causality)
+    const alt = generateAltText({
+      tipCount: 12,
+      collapsedCladeCount: 0,
+      layoutMode: 'rectangular',
+      branchGeometry: 'orthogonal',
+      widthMm: 170,
+      heightMm: 120,
+      branchUnit: 'substitutions',
+      branchUnitConfirmed: true,
+      supportDisplayMode: 'node-dots',
+      supportType: 'support',
+      supportScale: '0-1',
+      supportThreshold: 0.7,
+      hasHpdBars: false,
+      palette: 'nature-editorial',
+      visibleTrackColumns: ['state', 'shape'],
+      branchMutationMode: 'off',
+      branchMutationFilter: 'nonsyn-aa',
+      branchMutationSynapomorphiesOnly: true,
+      branchMutationMaxPerBranch: 3,
+      genomeTrackMode: 'off',
+      studyIsolateCount: 6,
+      studyIsolateTotalTips: 12,
+    });
+    expect(alt).toContain('12 tips');
+    expect(alt).toContain('6 bold tip labels distinguishing study isolates');
+    expect(alt).not.toMatch(/transmission|outbreak origin|caused|spread from/i);
+
+    // Privacy-safe tech report contains build/registry metadata and ZERO tip names or file paths
+    const stressTree = parseNewick(readFileSync(resolve(FIX_C_DIR, 'tree.nwk'), 'utf-8'));
+    const stressMeta = parseMetadataTable(readFileSync(resolve(FIX_C_DIR, 'metadata.tsv'), 'utf-8'), stressTree);
+    const scoped = computeScopedCounts({
+      sourceTree: stressTree,
+      activeTree: stressTree,
+      metadata: stressMeta,
+      dateByTipName: {},
+      searchQuery: '',
+      searchMatches: [],
+    });
+    const techReport = buildPrivacySafeTechReport({
+      counts: scoped,
+      layoutMode: 'rectangular',
+      widthMm: 183,
+      heightMm: 170,
+      visibleTrackCount: 2,
+      hasAlignment: false,
+      journalProfileId: 'nature-main',
+      journalStage: null,
+      viewRevision: 7,
+      lastWorkerParseMs: 12.3,
+      lastLayoutMs: 8.4,
+    });
+    expect(techReport).toContain(VIRALPHY_BUILD_ID);
+    expect(techReport).toContain('2026-12-22.1');
+    expect(techReport).toContain('205');
+    expect(techReport).not.toContain('SENTINEL_EXCLUDED_999');
+    expect(techReport).not.toContain('S001');
+    expect(techReport).not.toContain('/home/');
   });
 });

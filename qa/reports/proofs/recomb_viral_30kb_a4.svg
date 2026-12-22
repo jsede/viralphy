@@ -266,6 +266,9 @@
   </g>
   <g id="metadata-tracks" inkscape:groupmode="layer" inkscape:label="metadata-tracks">
     <text x="0" y="0" transform="translate(585.663,49.5) rotate(-58)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">clade</text>
+    <text x="0" y="0" transform="translate(598.563,49.5) rotate(-58)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">host</text>
+    <text x="0" y="0" transform="translate(611.463,49.5) rotate(-58)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">location</text>
+    <text x="0" y="0" transform="translate(623.863,49.5) rotate(-58)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">recombinant</text>
     <rect x="580.413" y="53.225" width="10.5" height="11.868" fill="#3B6E8C"/>
     <rect x="580.413" y="65.543" width="10.5" height="11.868" fill="#3B6E8C"/>
     <rect x="580.413" y="77.862" width="10.5" height="11.868" fill="#3B6E8C"/>
@@ -306,7 +309,6 @@
     <rect x="580.413" y="509.005" width="10.5" height="11.868" fill="#4A8B71"/>
     <rect x="580.413" y="521.324" width="10.5" height="11.868" fill="#4A8B71"/>
     <rect x="580.413" y="533.642" width="10.5" height="11.868" fill="#4A8B71"/>
-    <text x="0" y="0" transform="translate(598.563,49.5) rotate(-58)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">host</text>
     <rect x="593.313" y="53.225" width="10.5" height="11.868" fill="#A85E44"/>
     <rect x="593.313" y="65.543" width="10.5" height="11.868" fill="#A85E44"/>
     <rect x="593.313" y="77.862" width="10.5" height="11.868" fill="#A85E44"/>
@@ -347,7 +349,6 @@
     <rect x="593.313" y="509.005" width="10.5" height="11.868" fill="#598A7A"/>
     <rect x="593.313" y="521.324" width="10.5" height="11.868" fill="#598A7A"/>
     <rect x="593.313" y="533.642" width="10.5" height="11.868" fill="#598A7A"/>
-    <text x="0" y="0" transform="translate(611.463,49.5) rotate(-58)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">location</text>
     <rect x="606.213" y="53.225" width="10.5" height="11.868" fill="#BA8B3E"/>
     <rect x="606.213" y="65.543" width="10.5" height="11.868" fill="#BA8B3E"/>
     <rect x="606.213" y="77.862" width="10.5" height="11.868" fill="#BA8B3E"/>
@@ -388,7 +389,6 @@
     <rect x="606.213" y="509.005" width="10.5" height="11.868" fill="#2E7D6F"/>
     <rect x="606.213" y="521.324" width="10.5" height="11.868" fill="#2E7D6F"/>
     <rect x="606.213" y="533.642" width="10.5" height="11.868" fill="#2E7D6F"/>
-    <text x="0" y="0" transform="translate(623.863,49.5) rotate(-58)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">recombinant</text>
     <rect x="619.113" y="53.225" width="9.5" height="11.868" fill="#F1F5F9"/>
     <rect x="619.113" y="65.543" width="9.5" height="11.868" fill="#F1F5F9"/>
     <rect x="619.113" y="77.862" width="9.5" height="11.868" fill="#F1F5F9"/>
@@ -1534,13 +1534,13 @@
     <rect x="828.158" y="18" width="1.2" height="10" rx="0.8" ry="0.8" fill="#EFE6D6" stroke="#94A3B8" stroke-width="0.4"/>
     <line x1="645.89" y1="36.25" x2="830.89" y2="36.25" stroke="#CBD5E1" stroke-width="0.45"/>
     <rect x="730.984" y="33" width="14.806" height="6.5" rx="0.8" ry="0.8" fill="#FCA5A5" stroke="#DC2626" stroke-width="0.45"/>
-    <text x="735.319" y="37.448" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="4.8" font-weight="700" fill="#991B1B" text-anchor="start">R1</text>
+    <text x="735.319" y="37.448" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="4.8" font-weight="bold" fill="#991B1B" text-anchor="start">R1</text>
     <rect x="778.781" y="33" width="23.742" height="6.5" rx="0.8" ry="0.8" fill="#FCA5A5" stroke="#DC2626" stroke-width="0.45"/>
-    <text x="787.584" y="37.448" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="4.8" font-weight="700" fill="#991B1B" text-anchor="start">R2</text>
+    <text x="787.584" y="37.448" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="4.8" font-weight="bold" fill="#991B1B" text-anchor="start">R2</text>
   </g>
   <g id="legends" inkscape:groupmode="layer" inkscape:label="legends">
     <line x1="11" y1="565.736" x2="830.89" y2="565.736" stroke="#E2E8F0" stroke-width="0.45"/>
-    <text x="11" y="576.403" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.6" font-weight="700" fill="#0F172A" text-anchor="start">clade:</text>
+    <text x="11" y="576.403" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.6" font-weight="bold" fill="#0F172A" text-anchor="start">clade:</text>
     <rect x="30.685" y="572.861" width="4.29" height="4.29" rx="0.8" ry="0.8" fill="#3B6E8C"/>
     <text x="37.475" y="576.378" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">Clade_A</text>
     <rect x="64.072" y="572.861" width="4.29" height="4.29" rx="0.8" ry="0.8" fill="#C85A32"/>
@@ -1549,14 +1549,14 @@
     <text x="104.25" y="576.378" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">Clade_C</text>
     <rect x="131.151" y="572.861" width="4.29" height="4.29" rx="0.8" ry="0.8" fill="#D49A3A"/>
     <text x="137.941" y="576.378" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">Recomb_R</text>
-    <text x="174.952" y="576.403" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.6" font-weight="700" fill="#0F172A" text-anchor="start">host:</text>
+    <text x="174.952" y="576.403" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.6" font-weight="bold" fill="#0F172A" text-anchor="start">host:</text>
     <rect x="192.137" y="572.861" width="4.29" height="4.29" rx="0.8" ry="0.8" fill="#5A6E9E"/>
     <text x="198.927" y="576.378" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">Bat</text>
     <rect x="212.683" y="572.861" width="4.29" height="4.29" rx="0.8" ry="0.8" fill="#A85E44"/>
     <text x="219.473" y="576.378" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">Human</text>
     <rect x="242.703" y="572.861" width="4.29" height="4.29" rx="0.8" ry="0.8" fill="#598A7A"/>
     <text x="249.493" y="576.378" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">Swine</text>
-    <text x="273.973" y="576.403" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.6" font-weight="700" fill="#0F172A" text-anchor="start">location:</text>
+    <text x="273.973" y="576.403" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.6" font-weight="bold" fill="#0F172A" text-anchor="start">location:</text>
     <rect x="300.805" y="572.861" width="4.29" height="4.29" rx="0.8" ry="0.8" fill="#2E7D6F"/>
     <text x="307.595" y="576.378" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">Brisbane</text>
     <rect x="334.803" y="572.861" width="4.29" height="4.29" rx="0.8" ry="0.8" fill="#B5634A"/>
@@ -1565,12 +1565,12 @@
     <text x="369.776" y="576.378" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">Melbourne</text>
     <rect x="401.264" y="572.861" width="4.29" height="4.29" rx="0.8" ry="0.8" fill="#BA8B3E"/>
     <text x="408.054" y="576.378" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">Sydney</text>
-    <text x="435.899" y="576.403" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.6" font-weight="700" fill="#0F172A" text-anchor="start">recombinant:</text>
+    <text x="435.899" y="576.403" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.6" font-weight="bold" fill="#0F172A" text-anchor="start">recombinant:</text>
     <rect x="474.869" y="572.861" width="4.29" height="4.29" rx="0.8" ry="0.8" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="0.4"/>
     <text x="481.659" y="576.378" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">no</text>
     <rect x="493.277" y="572.861" width="4.29" height="4.29" rx="0.8" ry="0.8" fill="#DC2626"/>
     <text x="500.067" y="576.378" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">yes</text>
-    <text x="518.125" y="576.403" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.6" font-weight="700" fill="#0F172A" text-anchor="start">SNPs:</text>
+    <text x="518.125" y="576.403" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.6" font-weight="bold" fill="#0F172A" text-anchor="start">SNPs:</text>
     <rect x="538.119" y="572.861" width="4.29" height="4.29" rx="0.8" ry="0.8" fill="#4A8B71"/>
     <text x="544.909" y="576.378" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">A</text>
     <rect x="554.078" y="572.861" width="4.29" height="4.29" rx="0.8" ry="0.8" fill="#3B6E8C"/>
@@ -1581,12 +1581,12 @@
     <text x="593.698" y="576.378" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">T</text>
     <rect x="602.557" y="572.861" width="4.29" height="4.29" rx="0.8" ry="0.8" fill="#94A3B8"/>
     <text x="609.347" y="576.378" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">Gap</text>
-    <text x="629.243" y="576.403" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.6" font-weight="700" fill="#0F172A" text-anchor="start">Support:</text>
+    <text x="629.243" y="576.403" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.6" font-weight="bold" fill="#0F172A" text-anchor="start">Support:</text>
     <circle cx="658.343" cy="575.006" r="1.973" fill="#1E293B" stroke="#1E293B" stroke-width="0.6"/>
     <text x="663.117" y="576.378" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">≥95</text>
     <circle cx="679.77" cy="575.006" r="1.973" fill="#FFFFFF" stroke="#1E293B" stroke-width="0.6"/>
     <text x="684.543" y="576.378" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">70–95</text>
-    <text x="709.08" y="576.403" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.6" font-weight="700" fill="#0F172A" text-anchor="start">Recomb:</text>
+    <text x="709.08" y="576.403" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.6" font-weight="bold" fill="#0F172A" text-anchor="start">Recomb:</text>
     <rect x="736.539" y="572.861" width="4.29" height="4.29" rx="0.8" ry="0.8" fill="#DC2626"/>
     <text x="743.329" y="576.378" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">Breakpoint</text>
   </g>

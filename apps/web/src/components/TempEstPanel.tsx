@@ -9,6 +9,7 @@ export const TempEstPanel: React.FC = () => {
   const tempEst = useWorkbenchStore((s) => s.tempEst);
   const metadata = useWorkbenchStore((s) => s.metadata);
   const viewState = useWorkbenchStore((s) => s.viewState);
+  const scopedCounts = useWorkbenchStore((s) => s.scopedCounts);
   const busy = useWorkbenchStore((s) => s.busy);
   const updateViewState = useWorkbenchStore((s) => s.updateViewState);
   const setHighlightedTips = useWorkbenchStore((s) => s.setHighlightedTips);
@@ -344,8 +345,8 @@ export const TempEstPanel: React.FC = () => {
                   </div>
                 </div>
               </div>
-              <div style={{ fontSize: 11, color: 'var(--ink-muted)' }}>
-                Dated: <strong className="mono">{tempEst.validPointCount}</strong> · Missing:{' '}
+              <div style={{ fontSize: 11, color: 'var(--ink-muted)' }} data-testid="tempest-dated-summary">
+                Dated: <strong className="mono">{scopedCounts.active.datedTips}/{scopedCounts.active.totalTips}</strong> · Missing:{' '}
                 <strong className="mono">{tempEst.missingDateTips.length}</strong> · Outliers:{' '}
                 <strong className="mono" style={{ color: outlierIds.length > 0 ? '#D55E00' : undefined }}>
                   {outlierIds.length}

@@ -73,7 +73,7 @@ function renderNodeToSvg(node: SceneNode, clipCounter: { id: number }, defs: str
       const t: SceneText = node;
       if (!t.text) return '';
       const isItalic = t.fontStyle === 'italic';
-      const weight = !isItalic && t.fontWeight === 'bold' ? ' font-weight="700"' : ' font-weight="400"';
+      const weight = t.fontWeight === 'bold' ? ' font-weight="bold"' : ' font-weight="400"';
       const style = isItalic ? ' font-style="italic"' : '';
       const font = ` font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="${fmt(t.fontSize)}"${weight}${style}`;
       const transform =

@@ -1922,6 +1922,398 @@ test.describe('viralphy Milestone 4 & v0.6 Figure Studio Autonomous E2E, Zero-Eg
     );
 
     // -----------------------------------------------------------------------
+    // 8. v0.8 Integrity, Focused .vphy v2 Round-Trip, Scoped Counts, Study Isolates & Journal Profiles
+    // -----------------------------------------------------------------------
+    const FIX_V08_A = resolve(REPO_ROOT, 'qa/fixtures/v08_spotlight_identity_12');
+    const FIX_V08_C = resolve(REPO_ROOT, 'qa/fixtures/v08_dense_205_stress');
+
+    // 8a. Fixture A: Spotlight Callout-Attached Cells (default) vs Full-Context Tracks & Study Isolates BoldItalic
+    await page.setInputFiles('[data-testid="file-input"]', [
+      resolve(FIX_V08_A, 'tree.nwk'),
+      resolve(FIX_V08_A, 'metadata.tsv'),
+    ]);
+    await waitForTipCount(page, 12);
+
+    await page.evaluate(() => {
+      const qa = (
+        window as unknown as {
+          __VIRALPHY_QA__: {
+            updateViewState: (patch: Record<string, unknown>) => void;
+          };
+        }
+      ).__VIRALPHY_QA__;
+      qa.updateViewState({
+        journalPreset: 'custom',
+        widthMm: 174,
+        heightMm: 58,
+        tipLabelFormat: { displayColumn: 'display' },
+        spotlight: { mode: 'metadata', column: 'group', values: ['focal'] },
+        spotlightTrackLayout: 'callout-cells',
+        tipNodeShapeBy: 'shape',
+        tracks: [
+          { column: 'state', visible: true, kind: 'categorical' },
+          { column: 'shape', visible: true, kind: 'categorical' },
+        ],
+      });
+    });
+    await waitForIdle(page);
+
+    const v08CalloutSnap = await getDebugScene(page);
+    expect(v08CalloutSnap.spotlightActive).toBe(true);
+    expect(v08CalloutSnap.spotlightTrackLayout).toBe('callout-cells');
+    expect(v08CalloutSnap.trackRows).toHaveLength(0);
+    expect(v08CalloutSnap.spotlightCallouts).toHaveLength(6);
+    expect(v08CalloutSnap.spotlightCallouts.map((c) => c.tipId)).toEqual([
+      'T04',
+      'T05',
+      'T06',
+      'T07',
+      'T08',
+      'T09',
+    ]);
+    // Duplicate 'Shared' on T06/T07 MUST keep distinct tipId-matched state/shape cells; T08 shape missing; all cells aligned <= 0.5 pt
+    const c6 = v08CalloutSnap.spotlightCallouts.find((c) => c.tipId === 'T06')!;
+    const c7 = v08CalloutSnap.spotlightCallouts.find((c) => c.tipId === 'T07')!;
+    const c8 = v08CalloutSnap.spotlightCallouts.find((c) => c.tipId === 'T08')!;
+    expect(c6.displayLabel).toBe('Shared');
+    expect(c7.displayLabel).toBe('Shared');
+    expect(c6.cells[0]!.fill).not.toBe(c7.cells[0]!.fill);
+    expect(c8.cells.find((cl) => cl.column === 'shape')?.isMissing).toBe(true);
+    for (const c of v08CalloutSnap.spotlightCallouts) {
+      for (const cell of c.cells) {
+        expect(Math.abs(cell.centerY - c.labelCenterY)).toBeLessThanOrEqual(0.5);
+      }
+    }
+    await page.screenshot({ path: resolve(OUT_DIR, 'ui_v08_spotlight_callout_cells.png') });
+    exportRecords.push(
+      await captureAndExportPdf(page, 'v08_spotlight_identity_callout_cells', {
+        exportSvg: true,
+        requiredTrackHeaders: ['state', 'shape'],
+      })
+    );
+
+    // Toggle to Full context tracks: strips sit immediately adjacent to tree BEFORE displaced outer labels
+    await page.click('[data-testid="spotlight-layout-full-context"]');
+    await waitForIdle(page);
+    const v08FullCtxSnap = await getDebugScene(page);
+    expect(v08FullCtxSnap.spotlightTrackLayout).toBe('full-context');
+    expect(v08FullCtxSnap.trackRows).toHaveLength(24);
+    expect(new Set(v08FullCtxSnap.trackRows.map((r) => r.tipName)).size).toBe(12);
+    expect(v08FullCtxSnap.regions.metadataTracks).not.toBeNull();
+    const fullCtxTrackMaxX = v08FullCtxSnap.regions.metadataTracks!.maxX;
+    for (const lb of v08FullCtxSnap.tipLabelBoxes) {
+      expect(lb.bbox.minX).toBeGreaterThan(fullCtxTrackMaxX);
+    }
+    exportRecords.push(
+      await captureAndExportPdf(page, 'v08_spotlight_identity_full_context', {
+        exportSvg: true,
+        requiredTrackHeaders: ['state', 'shape'],
+      })
+    );
+
+    // Study Isolates preset + explicit study=yes + Italic + Keep suffix upright => BoldItalic embedded TrueType!
+    await page.click('[data-testid="preset-study-isolates"]');
+    await page.selectOption('[data-testid="select-study-isolates-mode"]', 'metadata');
+    await page.selectOption('[data-testid="select-study-isolates-column"]', 'study');
+    await page.evaluate(() => {
+      const qa = (
+        window as unknown as {
+          __VIRALPHY_QA__: { updateViewState: (patch: Record<string, unknown>) => void };
+        }
+      ).__VIRALPHY_QA__;
+      qa.updateViewState({
+        journalPreset: 'double-column',
+        widthMm: 174,
+        heightMm: 110,
+        studyIsolates: { mode: 'metadata', column: 'study', values: ['yes'] },
+        tipLabelFormat: { displayColumn: 'display', italic: true, appendColumn: 'state', keepSuffixUpright: true },
+      });
+    });
+    await waitForIdle(page);
+    await expect(page.locator('[data-testid="study-isolates-count"]')).toContainText('6 bold study isolates');
+    exportRecords.push(
+      await captureAndExportPdf(page, 'v08_study_isolates_bold_italic', {
+        exportSvg: true,
+        requiredTrackHeaders: [],
+      })
+    );
+
+    // 8b. Fixture A: Focus T06-T09 -> verify 4/4 matched -> Data-Scope Disclosure & Style Template -> Fresh-Context Cold Reload (SSIM >= 0.999) + Return to Full Tree -> Drop T08 -> 3/4 matched!
+    await page.setInputFiles('[data-testid="file-input"]', [
+      resolve(FIX_V08_A, 'tree.nwk'),
+      resolve(FIX_V08_A, 'metadata.tsv'),
+    ]);
+    await waitForTipCount(page, 12);
+
+    // Locate clade node for {T06, T07, T08, T09} and extract focused subtree
+    const clade69Id = await page.evaluate(() => {
+      const sc = (window as unknown as { __DEBUG_SCENE__: DebugSceneSnapshot }).__DEBUG_SCENE__;
+      const tipSet = new Set(sc.tipRows.map((r) => r.nodeIndex));
+      const t05Idx = sc.tipRows.find((r) => r.tipName === 'T05')!.nodeIndex;
+      const t06Idx = sc.tipRows.find((r) => r.tipName === 'T06')!.nodeIndex;
+      // In preorder for (((T01,T02),T03),(((T04,T05),((T06,T07),(T08,T09))),(T10,(T11,T12)))),
+      // the first internal node right after T05 before T06 is the clade root of ((T06,T07),(T08,T09))!
+      for (let nid = t05Idx + 1; nid < t06Idx; nid++) {
+        if (!tipSet.has(nid)) return nid;
+      }
+      return -1;
+    });
+    expect(clade69Id).toBeGreaterThan(0);
+    await page.evaluate(async (nid) => {
+      await (
+        window as unknown as {
+          __VIRALPHY_QA__: { extractCladeSubtree: (id: number) => Promise<void> };
+        }
+      ).__VIRALPHY_QA__.extractCladeSubtree(nid);
+    }, clade69Id);
+    await waitForTipCount(page, 4);
+    await waitForIdle(page);
+
+    // Scoped counts MUST read 4/4 matched + secondary source line 12/12!
+    await expect(page.locator('[data-testid="active-matched-badge"]')).toContainText('4/4 matched');
+    await expect(page.locator('[data-testid="source-scope-subline"]')).toContainText('12/12 source tips matched');
+    await expect(page.locator('[data-testid="metadata-matched-count"]')).toHaveText('4/4');
+
+    const v08SubBeforeUrl = await page.evaluate(() =>
+      (
+        window as unknown as {
+          __VIRALPHY_QA__: { renderExactPageDataUrl: (dpi?: number) => string | null };
+        }
+      ).__VIRALPHY_QA__.renderExactPageDataUrl(300)
+    );
+    expect(v08SubBeforeUrl).toBeTruthy();
+    writeFileSync(
+      resolve(OUT_DIR, 'vphy_v08_subtree_before.png'),
+      Buffer.from(v08SubBeforeUrl!.replace(/^data:image\/png;base64,/, ''), 'base64')
+    );
+
+    // Clicking Save .vphy from a focused view MUST open the Data-Scope Disclosure popover!
+    await page.click('[data-testid="btn-save-vphy"]');
+    await expect(page.locator('[data-testid="vphy-scope-disclosure"]')).toBeVisible();
+    await expect(page.locator('[data-testid="vphy-scope-disclosure"]')).toContainText('4');
+    await expect(page.locator('[data-testid="vphy-scope-disclosure"]')).toContainText('12');
+
+    // Verify Style Template Only strips all raw sequences, topology, and identifying tip IDs
+    const [tplDownload] = await Promise.all([
+      page.waitForEvent('download', { timeout: 20_000 }),
+      page.click('[data-testid="btn-vphy-style-template"]'),
+    ]);
+    const tplPath = resolve(OUT_DIR, 'v08_style_template.vphy');
+    await tplDownload.saveAs(tplPath);
+    const tplRaw = readFileSync(tplPath, 'utf-8');
+    expect(tplRaw).toContain('"mode": "style-template"');
+    expect(tplRaw).not.toContain('T06');
+    expect(tplRaw).not.toContain('T08');
+    expect(tplRaw).not.toContain('"embeddedData"');
+
+    // Now confirm Save Full Bundle (.vphy v2)
+    await page.click('[data-testid="btn-save-vphy"]');
+    await expect(page.locator('[data-testid="vphy-scope-disclosure"]')).toBeVisible();
+    const [v08SubVphyDownload] = await Promise.all([
+      page.waitForEvent('download', { timeout: 20_000 }),
+      page.click('[data-testid="btn-vphy-confirm-full"]'),
+    ]);
+    const v08SubVphyPath = resolve(OUT_DIR, 'v08_focused_subtree.vphy');
+    await v08SubVphyDownload.saveAs(v08SubVphyPath);
+
+    // Cold-reload v08_focused_subtree.vphy in a fresh browser context -> verify identical 4 tips, order, SSIM >= 0.999, & Return to Full Tree!
+    const freshV08Ctx = await browser.newContext({
+      viewport: { width: 1440, height: 960 },
+      deviceScaleFactor: 2,
+      acceptDownloads: true,
+    });
+    const freshV08Page = await freshV08Ctx.newPage();
+    freshV08Page.on('request', (req) => {
+      const url = req.url();
+      const allowed =
+        url.startsWith('http://127.0.0.1:4173') ||
+        url.startsWith('http://localhost:4173') ||
+        url.startsWith('data:') ||
+        url.startsWith('blob:');
+      if (!allowed) externalRequests.push(`[freshV08Ctx] ${req.method()} ${url}`);
+    });
+    freshV08Page.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(`[freshV08Ctx] ${msg.text()}`);
+    });
+    freshV08Page.on('pageerror', (err) => {
+      pageErrors.push(`[freshV08Ctx] ${err.message}`);
+    });
+
+    await freshV08Page.goto('/', { waitUntil: 'networkidle' });
+    await freshV08Page.waitForSelector('.workbench-root[data-fonts-ready="true"]', { timeout: 20_000 });
+    await waitForIdle(freshV08Page);
+    await freshV08Page.setInputFiles('[data-testid="file-input"]', v08SubVphyPath);
+    await waitForTipCount(freshV08Page, 4);
+    await waitForIdle(freshV08Page);
+
+    const restoredSubSnap = await getDebugScene(freshV08Page);
+    expect(restoredSubSnap.tipRows.map((r) => r.tipName)).toEqual(['T06', 'T07', 'T08', 'T09']);
+    await expect(freshV08Page.locator('[data-testid="active-matched-badge"]')).toContainText('4/4 matched');
+    await expect(freshV08Page.locator('[data-testid="subtree-banner"]')).toBeVisible();
+
+    const v08SubAfterUrl = await freshV08Page.evaluate(() =>
+      (
+        window as unknown as {
+          __VIRALPHY_QA__: { renderExactPageDataUrl: (dpi?: number) => string | null };
+        }
+      ).__VIRALPHY_QA__.renderExactPageDataUrl(300)
+    );
+    expect(v08SubAfterUrl).toBeTruthy();
+    writeFileSync(
+      resolve(OUT_DIR, 'vphy_v08_subtree_after.png'),
+      Buffer.from(v08SubAfterUrl!.replace(/^data:image\/png;base64,/, ''), 'base64')
+    );
+
+    // Return to Full Tree MUST still restore all 12 source tips after cold reload!
+    await freshV08Page.click('[data-testid="btn-return-full-tree"]');
+    await waitForTipCount(freshV08Page, 12);
+    await expect(freshV08Page.locator('[data-testid="subtree-banner"]')).toHaveCount(0);
+    await freshV08Ctx.close();
+
+    // Hot-reload Fixture A metadata with T08 dropped while focused on T06..T09 -> active badge MUST read 3/4 matched!
+    const metaDropT08Path = resolve(OUT_DIR, 'fixA_drop_T08.tsv');
+    const origFixAMeta = readFileSync(resolve(FIX_V08_A, 'metadata.tsv'), 'utf-8');
+    writeFileSync(
+      metaDropT08Path,
+      origFixAMeta
+        .split('\n')
+        .filter((l) => !l.startsWith('T08\t'))
+        .join('\n'),
+      'utf-8'
+    );
+    await page.setInputFiles('[data-testid="file-input"]', metaDropT08Path);
+    await waitForIdle(page);
+    await expect(page.locator('[data-testid="active-matched-badge"]')).toContainText('3/4 matched');
+    await expect(page.locator('[data-testid="metadata-matched-count"]')).toHaveText('3/4');
+
+    // 8c. Fixture C (205-tip stress): Journal Profile Switching, Fit-Feasibility, Preflight & Zero SENTINEL_EXCLUDED_999 Export Leakage
+    await page.setInputFiles('[data-testid="file-input"]', [
+      resolve(FIX_V08_C, 'tree.nwk'),
+      resolve(FIX_V08_C, 'metadata.tsv'),
+    ]);
+    await waitForTipCount(page, 205);
+
+    const colorsBeforeJournal = await page.evaluate(() =>
+      (
+        window as unknown as {
+          __VIRALPHY_QA__: { getSourceCategoryColors: () => Record<string, Record<string, string>> };
+        }
+      ).__VIRALPHY_QA__.getSourceCategoryColors()
+    );
+
+    // Select Nature (Main Figure) -> compact preview appears -> Apply suggested sizes
+    await page.selectOption('[data-testid="select-journal-profile"]', 'nature-main');
+    await expect(page.locator('[data-testid="journal-preview-popover"]')).toBeVisible();
+    await expect(page.locator('[data-testid="link-journal-guide"]')).toHaveAttribute('href', /nature\.com/);
+    await page.click('[data-testid="btn-journal-apply-sizes"]');
+    await waitForIdle(page);
+
+    // Open Export popover -> Fit-Feasibility advisory + Preflight checklist + Copy Alt Text
+    await page.click('[data-testid="btn-export-more"]');
+    await expect(page.locator('[data-testid="fit-feasibility-advisory"]')).toBeVisible();
+    await expect(page.locator('[data-testid="fit-feasibility-advisory"]')).toContainText('205 labels');
+    await expect(page.locator('[data-testid="preflight-panel"]')).toBeVisible();
+    await expect(page.locator('[data-testid="preflight-checklist"]')).toBeVisible();
+    await page.click('[data-testid="btn-copy-alt-text"]');
+    await page.click('[data-testid="btn-export-more"]');
+
+    // Switch nature-main -> nature-comms (Keep settings) -> stroke < 1 pt advisory without mutating tips/colours
+    await page.selectOption('[data-testid="select-journal-profile"]', 'nature-comms');
+    await expect(page.locator('[data-testid="journal-preview-popover"]')).toBeVisible();
+    await page.click('[data-testid="btn-journal-keep-settings"]');
+    await waitForIdle(page);
+    const commsCheck = await page.evaluate(() => {
+      const qa = (
+        window as unknown as {
+          __VIRALPHY_QA__: {
+            getPreflightReport: () => { checks: Array<{ id: string; status: string }> } | null;
+            getStateSummary: () => { tipCount: number };
+            getSourceCategoryColors: () => Record<string, Record<string, string>>;
+          };
+        }
+      ).__VIRALPHY_QA__;
+      return {
+        tipCount: qa.getStateSummary().tipCount,
+        strokeStatus: qa.getPreflightReport()?.checks.find((c) => c.id === 'stroke-pt')?.status,
+        colors: qa.getSourceCategoryColors(),
+      };
+    });
+    expect(commsCheck.tipCount).toBe(205);
+    expect(commsCheck.strokeStatus).toBe('advisory');
+    expect(commsCheck.colors).toEqual(colorsBeforeJournal);
+
+    // Switch nature-comms -> nature-micro (Keep settings) -> flags 183 mm > 180 mm width requirement!
+    await page.selectOption('[data-testid="select-journal-profile"]', 'nature-micro');
+    await expect(page.locator('[data-testid="journal-preview-popover"]')).toBeVisible();
+    await page.click('[data-testid="btn-journal-keep-settings"]');
+    await waitForIdle(page);
+    const microWidthStatus = await page.evaluate(() =>
+      (
+        window as unknown as {
+          __VIRALPHY_QA__: {
+            getPreflightReport: () => { checks: Array<{ id: string; status: string }> } | null;
+          };
+        }
+      ).__VIRALPHY_QA__
+        .getPreflightReport()
+        ?.checks.find((c) => c.id === 'width-range')?.status
+    );
+    expect(microWidthStatus).toBe('failed');
+
+    // Return to Generic cleanly
+    await page.selectOption('[data-testid="select-journal-profile"]', 'generic');
+    await waitForIdle(page);
+
+    // Focus the 37-tip focal clade (excluding SENTINEL_EXCLUDED_999) and export Clean Figure PDF + SVG
+    const focal37NodeId = await page.evaluate(() => {
+      const sc = (window as unknown as { __DEBUG_SCENE__: DebugSceneSnapshot }).__DEBUG_SCENE__;
+      const tipSet = new Set(sc.tipRows.map((r) => r.nodeIndex));
+      const s080Idx = sc.tipRows.find((r) => r.tipName === 'S080')!.nodeIndex;
+      const s081Idx = sc.tipRows.find((r) => r.tipName === 'S081')!.nodeIndex;
+      // Right after S080 in preorder sits the parent clade of S081..S117 (and possibly its grandparent); pick internal node right before S081's left chain
+      const candidates: number[] = [];
+      for (let nid = s080Idx + 1; nid < s081Idx; nid++) {
+        if (!tipSet.has(nid)) candidates.push(nid);
+      }
+      // The clade containing strictly S081..S117 is the second internal node if grandparent wraps (focal, (gamma, delta)),
+      // verify by checking S118 index boundary cleanly — simplest: extract candidate with 37 tips via Tree!
+      return candidates;
+    });
+    let extracted37 = false;
+    for (const cand of focal37NodeId) {
+      await page.evaluate(async (nid) => {
+        await (
+          window as unknown as {
+            __VIRALPHY_QA__: { extractCladeSubtree: (id: number) => Promise<void> };
+          }
+        ).__VIRALPHY_QA__.extractCladeSubtree(nid);
+      }, cand);
+      await waitForIdle(page);
+      const tc = await page.evaluate(() =>
+        (window as unknown as { __VIRALPHY_QA__: { getStateSummary: () => { tipCount: number } } })
+          .__VIRALPHY_QA__.getStateSummary().tipCount
+      );
+      if (tc === 37) {
+        extracted37 = true;
+        break;
+      }
+      await page.click('[data-testid="btn-return-full-tree"]');
+      await waitForTipCount(page, 205);
+    }
+    expect(extracted37).toBe(true);
+
+    // Export Clean Figure PDF + SVG and assert SENTINEL_EXCLUDED_999 & SENTINEL_CAT_999 appear ZERO times in SVG!
+    exportRecords.push(
+      await captureAndExportPdf(page, 'v08_focused_subtree_clean', {
+        exportSvg: true,
+        requiredTrackHeaders: ['clade', 'state'],
+      })
+    );
+    const cleanSvgContent = readFileSync(resolve(OUT_DIR, 'v08_focused_subtree_clean.svg'), 'utf-8');
+    expect(cleanSvgContent).not.toContain('SENTINEL_EXCLUDED_999');
+    expect(cleanSvgContent).not.toContain('SENTINEL_CAT_999');
+
+    // -----------------------------------------------------------------------
     // Final strict Zero-Egress & Zero-Error Assertions
     // -----------------------------------------------------------------------
     expect(externalRequests, `Unexpected external network requests: ${externalRequests.join(', ')}`).toEqual([]);

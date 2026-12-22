@@ -66,6 +66,7 @@ export const TreeViewport: React.FC = () => {
   const features = useWorkbenchStore((s) => s.features);
   const parsimony = useWorkbenchStore((s) => s.parsimony);
   const fullTreeSnapshot = useWorkbenchStore((s) => s.fullTreeSnapshot);
+  const scopedCounts = useWorkbenchStore((s) => s.scopedCounts);
   const searchMatches = useWorkbenchStore((s) => s.searchMatches);
   const clickMode = useWorkbenchStore((s) => s.clickMode);
   const viewportFitMode = useWorkbenchStore((s) => s.viewportFitMode);
@@ -519,8 +520,8 @@ export const TreeViewport: React.FC = () => {
       {fullTreeSnapshot && tree && (
         <div className="floating-subtree-banner" data-testid="subtree-banner" role="status">
           <span>
-            Subtree: <strong className="mono">{tree.tipCount.toLocaleString()}</strong> /{' '}
-            <span className="mono">{fullTreeSnapshot.tree.tipCount.toLocaleString()}</span> tips
+            Subtree: <strong className="mono">{scopedCounts.active.totalTips.toLocaleString()}</strong> /{' '}
+            <span className="mono">{scopedCounts.source.totalTips.toLocaleString()}</span> tips
           </span>
           <button
             type="button"
@@ -603,16 +604,18 @@ export const TreeViewport: React.FC = () => {
       {scene && (
         <div className="viewport-meta-pill" data-testid="viewport-meta-pill">
           <span>
-            {scene.widthMm.toFixed(0)} × {scene.heightMm.toFixed(0)} mm ({scene.widthPt.toFixed(1)} × {scene.heightPt.toFixed(1)} pt)
+            {scene.widthMm.toFixed(1).replace(/\.0$/, '')} × {scene.heightMm.toFixed(1).replace(/\.0$/, '')} mm ({scene.widthPt.toFixed(1)} × {scene.heightPt.toFixed(1)} pt)
           </span>
           <span data-testid="viewport-label-readout">
             {scene.resolvedTipLabelMode === 'clade-brackets' && scene.bracketSummary
               ? scene.bracketSummary.captionText
               : scene.resolvedTipLabelMode === 'focal'
-                ? `${scene.stats.visibleTipLabels}/${scene.stats.totalFocalCandidates} focal callouts`
+                ? `${scopedCounts.rendered.visibleLabels}/${scopedCounts.rendered.totalFocalCandidates} focal callouts`
                 : scene.resolvedTipLabelMode === 'off'
                   ? 'labels off'
-                  : `${scene.stats.visibleTipLabels}/${scene.stats.renderedTips} labels shown`}
+                  : scopedCounts.rendered.collapsedCladeUnits > 0
+                    ? `${scopedCounts.rendered.visibleTips} visible tips + ${scopedCounts.rendered.collapsedCladeUnits} collapsed (${scopedCounts.rendered.collapsedUnderlyingTips} tips) · ${scopedCounts.rendered.visibleLabels} labels`
+                    : `${scopedCounts.rendered.visibleLabels}/${scopedCounts.rendered.visibleGraphicalUnits} labels shown`}
             {scene.circularRingCount > 0 ? ` · ${scene.circularRingCount} ring${scene.circularRingCount === 1 ? '' : 's'}` : ''}
           </span>
           <span>Scroll pan · Ctrl+Wheel zoom · Shift+Drag brush</span>

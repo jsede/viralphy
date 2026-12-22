@@ -1,0 +1,13 @@
+taxon	display	group	state	shape	study
+T01	Ref-01	context	A	circle	no
+T02	Ref-02	context	B	square	no
+T03	Ref-03	context	C	circle	no
+T04	Focus-04	focal	A	square	yes
+T05	Focus-05	focal	B	circle	yes
+T06	Shared	focal	C	square	yes
+T07	Shared	focal	D	circle	yes
+T08	Focus-08	focal	E		yes
+T09	Focus-09	focal	F	circle	yes
+T10	Ref-10	context	D	square	no
+T11	Ref-11	context	E	circle	no
+T12	Ref-12	context	F	square	no

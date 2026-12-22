@@ -156,11 +156,13 @@ function renderNodeToPdf(doc: PdfDoc, node: SceneNode): void {
       doc.save();
       if (opacity < 1) doc.fillOpacity(opacity);
       const fontKey =
-        t.fontStyle === 'italic'
-          ? 'LiberationSans-Italic'
-          : t.fontWeight === 'bold'
-            ? 'LiberationSans-Bold'
-            : 'LiberationSans-Regular';
+        t.fontStyle === 'italic' && t.fontWeight === 'bold'
+          ? 'LiberationSans-BoldItalic'
+          : t.fontStyle === 'italic'
+            ? 'LiberationSans-Italic'
+            : t.fontWeight === 'bold'
+              ? 'LiberationSans-Bold'
+              : 'LiberationSans-Regular';
       doc.font(fontKey).fontSize(t.fontSize).fillColor(t.fill);
 
       // Exact alphabetic baseline parity with Canvas 2D and SVG 1.1
@@ -203,7 +205,7 @@ function renderNodeToPdf(doc: PdfDoc, node: SceneNode): void {
 
 /**
  * Export a SceneGraph directly into an editable vector PDF binary (Uint8Array)
- * with embedded TrueType Liberation Sans fonts (Regular, Bold, Italic) and zero raster /Image XObjects.
+ * with embedded TrueType Liberation Sans fonts (Regular, Bold, Italic, BoldItalic) and zero raster /Image XObjects.
  */
 export async function exportSceneToPdf(
   scene: SceneGraph,
@@ -212,6 +214,7 @@ export async function exportSceneToPdf(
   const regularFont = getLiberationSansBytes('normal', 'normal');
   const boldFont = getLiberationSansBytes('bold', 'normal');
   const italicFont = getLiberationSansBytes('normal', 'italic');
+  const boldItalicFont = getLiberationSansBytes('bold', 'italic');
 
   return new Promise<Uint8Array>((resolvePromise, rejectPromise) => {
     const doc = new PDFDocument({
@@ -225,7 +228,7 @@ export async function exportSceneToPdf(
         Title: options.title ?? 'viralphy Figure',
         Author: options.author ?? 'viralphy (client-side phylogenetics workbench)',
         Subject: options.subject ?? `${scene.layoutMode} (${scene.widthMm}x${scene.heightMm} mm)`,
-        Creator: 'viralphy v0.7',
+        Creator: 'viralphy v0.8',
         Producer: 'viralphy SceneGraph -> PDFKit TrueType Vector Writer',
       },
     });
@@ -251,6 +254,7 @@ export async function exportSceneToPdf(
     doc.registerFont('LiberationSans-Regular', regularFont as unknown as Buffer);
     doc.registerFont('LiberationSans-Bold', boldFont as unknown as Buffer);
     doc.registerFont('LiberationSans-Italic', italicFont as unknown as Buffer);
+    doc.registerFont('LiberationSans-BoldItalic', boldItalicFont as unknown as Buffer);
 
     doc.addPage({
       size: [scene.widthPt, scene.heightPt],

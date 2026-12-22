@@ -4,7 +4,7 @@
     <rect x="0" y="0" width="493.228" height="354.331" fill="#FFFFFF"/>
   </g>
   <g id="grid-and-axes" inkscape:groupmode="layer" inkscape:label="grid-and-axes">
-    <text x="8.878" y="18.917" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="10" font-weight="700" fill="#0F172A" text-anchor="start">a</text>
+    <text x="8.878" y="18.917" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="10" font-weight="bold" fill="#0F172A" text-anchor="start">a</text>
     <line x1="9.878" y1="301.037" x2="148.476" y2="301.037" stroke="#1E293B" stroke-width="0.75"/>
     <line x1="9.878" y1="299.237" x2="9.878" y2="302.837" stroke="#1E293B" stroke-width="0.65"/>
     <line x1="148.476" y1="299.237" x2="148.476" y2="302.837" stroke="#1E293B" stroke-width="0.65"/>
@@ -65,17 +65,17 @@
     <text x="110.677" y="238.613" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="4.5" font-weight="400" fill="#64748B" text-anchor="start">88.5/95</text>
     <text x="202.414" y="219.872" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="4.5" font-weight="400" fill="#64748B" text-anchor="start">76/92</text>
     <rect x="69.74" y="156.32" width="12.253" height="6.827" rx="1.5" ry="1.5" fill="#FFFFFF" stroke="#64748B" stroke-width="0.48" opacity="0.96"/>
-    <text x="71.74" y="161.294" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="4.5" font-weight="700" fill="#0F172A" text-anchor="start">P8L</text>
+    <text x="71.74" y="161.294" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="4.5" font-weight="bold" fill="#0F172A" text-anchor="start">P8L</text>
     <rect x="60.782" y="231.286" width="15.505" height="6.827" rx="1.5" ry="1.5" fill="#FFFFFF" stroke="#64748B" stroke-width="0.48" opacity="0.96"/>
-    <text x="62.782" y="236.259" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="4.5" font-weight="700" fill="#0F172A" text-anchor="start">H14R</text>
+    <text x="62.782" y="236.259" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="4.5" font-weight="bold" fill="#0F172A" text-anchor="start">H14R</text>
     <rect x="185.675" y="137.579" width="15.008" height="6.827" rx="1.5" ry="1.5" fill="#FFFFFF" stroke="#64748B" stroke-width="0.48" opacity="0.96"/>
-    <text x="187.675" y="142.552" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="4.5" font-weight="700" fill="#0F172A" text-anchor="start">P52V</text>
+    <text x="187.675" y="142.552" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="4.5" font-weight="bold" fill="#0F172A" text-anchor="start">P52V</text>
     <rect x="174.553" y="175.061" width="15.257" height="6.827" rx="1.5" ry="1.5" fill="#FFFFFF" stroke="#64748B" stroke-width="0.48" opacity="0.96"/>
-    <text x="176.553" y="180.035" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="4.5" font-weight="700" fill="#0F172A" text-anchor="start">S60D</text>
+    <text x="176.553" y="180.035" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="4.5" font-weight="bold" fill="#0F172A" text-anchor="start">S60D</text>
     <rect x="163.679" y="212.544" width="15.008" height="6.827" rx="1.5" ry="1.5" fill="#FFFFFF" stroke="#64748B" stroke-width="0.48" opacity="0.96"/>
-    <text x="165.679" y="217.518" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="4.5" font-weight="700" fill="#0F172A" text-anchor="start">S38E</text>
+    <text x="165.679" y="217.518" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="4.5" font-weight="bold" fill="#0F172A" text-anchor="start">S38E</text>
     <rect x="157.222" y="250.027" width="13.257" height="6.827" rx="1.5" ry="1.5" fill="#FFFFFF" stroke="#64748B" stroke-width="0.48" opacity="0.96"/>
-    <text x="159.222" y="255.001" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="4.5" font-weight="700" fill="#0F172A" text-anchor="start">V71I</text>
+    <text x="159.222" y="255.001" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="4.5" font-weight="bold" fill="#0F172A" text-anchor="start">V71I</text>
   </g>
   <g id="tip-labels" inkscape:groupmode="layer" inkscape:label="tip-labels">
     <text x="407.673" y="138.233" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="6" font-weight="400" font-style="italic" fill="#1E293B" text-anchor="start">Alpha VIC 01</text>
@@ -90,6 +90,7 @@
   </g>
   <g id="metadata-tracks" inkscape:groupmode="layer" inkscape:label="metadata-tracks">
     <text x="0" y="0" transform="translate(462.953,123.865) rotate(-58)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">clade</text>
+    <text x="0" y="0" transform="translate(475.853,123.865) rotate(-58)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">host</text>
     <rect x="457.703" y="127.59" width="10.5" height="18.291" fill="#3B6E8C"/>
     <rect x="457.703" y="146.331" width="10.5" height="18.291" fill="#3B6E8C"/>
     <rect x="457.703" y="165.072" width="10.5" height="18.291" fill="#3B6E8C"/>
@@ -99,7 +100,6 @@
     <rect x="457.703" y="240.038" width="10.5" height="18.291" fill="#C85A32"/>
     <rect x="457.703" y="258.78" width="10.5" height="18.291" fill="#C85A32"/>
     <rect x="457.703" y="277.521" width="10.5" height="18.291" fill="#4A8B71"/>
-    <text x="0" y="0" transform="translate(475.853,123.865) rotate(-58)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">host</text>
     <rect x="470.603" y="127.59" width="10.5" height="18.291" fill="#A85E44"/>
     <rect x="470.603" y="146.331" width="10.5" height="18.291" fill="#A85E44"/>
     <rect x="470.603" y="165.072" width="10.5" height="18.291" fill="#A85E44"/>
@@ -112,7 +112,7 @@
   </g>
   <g id="snp-highlighter" inkscape:groupmode="layer" inkscape:label="snp-highlighter"/>
   <g id="genome-map" inkscape:groupmode="layer" inkscape:label="genome-map">
-    <text x="8.878" y="27.844" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.5" font-weight="700" fill="#0F172A" text-anchor="start">Protein Substitutions</text>
+    <text x="8.878" y="27.844" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.5" font-weight="bold" fill="#0F172A" text-anchor="start">Protein Substitutions</text>
     <text x="425.005" y="27.844" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5" font-weight="400" fill="#64748B" text-anchor="start">0 aa–88 aa · 6 AA (CI=1.0)</text>
     <line x1="8.878" y1="81.079" x2="484.35" y2="81.079" stroke="#64748B" stroke-width="0.6"/>
     <rect x="8.878" y="76.579" width="475.472" height="9" rx="1" ry="1" fill="#DCE7EE" stroke="#94A3B8" stroke-width="0.4"/>
@@ -136,39 +136,39 @@
     <path d="M 327.661 63.779 L 327.661 62.653" fill="none" stroke="#94A3B8" stroke-width="0.35" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
     <path d="M 387.095 63.779 L 387.095 62.653" fill="none" stroke="#94A3B8" stroke-width="0.35" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
     <rect x="41.382" y="56.364" width="10.636" height="6.039" rx="0.8" ry="0.8" fill="#FFFFFF" opacity="0.92"/>
-    <text x="42.482" y="60.979" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="4.6" font-weight="700" fill="#0F172A" text-anchor="start">P8L</text>
+    <text x="42.482" y="60.979" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="4.6" font-weight="bold" fill="#0F172A" text-anchor="start">P8L</text>
     <rect x="72.138" y="56.364" width="13.961" height="6.039" rx="0.8" ry="0.8" fill="#FFFFFF" opacity="0.92"/>
-    <text x="73.238" y="60.979" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="4.6" font-weight="700" fill="#0F172A" text-anchor="start">H14R</text>
+    <text x="73.238" y="60.979" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="4.6" font-weight="bold" fill="#0F172A" text-anchor="start">H14R</text>
     <rect x="202.066" y="56.364" width="13.453" height="6.039" rx="0.8" ry="0.8" fill="#FFFFFF" opacity="0.92"/>
-    <text x="203.166" y="60.979" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="4.6" font-weight="700" fill="#0F172A" text-anchor="start">S38E</text>
+    <text x="203.166" y="60.979" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="4.6" font-weight="bold" fill="#0F172A" text-anchor="start">S38E</text>
     <rect x="277.709" y="56.364" width="13.453" height="6.039" rx="0.8" ry="0.8" fill="#FFFFFF" opacity="0.92"/>
-    <text x="278.809" y="60.979" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="4.6" font-weight="700" fill="#0F172A" text-anchor="start">P52V</text>
+    <text x="278.809" y="60.979" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="4.6" font-weight="bold" fill="#0F172A" text-anchor="start">P52V</text>
     <rect x="320.807" y="56.364" width="13.707" height="6.039" rx="0.8" ry="0.8" fill="#FFFFFF" opacity="0.92"/>
-    <text x="321.907" y="60.979" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="4.6" font-weight="700" fill="#0F172A" text-anchor="start">S60D</text>
+    <text x="321.907" y="60.979" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="4.6" font-weight="bold" fill="#0F172A" text-anchor="start">S60D</text>
     <rect x="381.263" y="56.364" width="11.663" height="6.039" rx="0.8" ry="0.8" fill="#FFFFFF" opacity="0.92"/>
-    <text x="382.363" y="60.979" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="4.6" font-weight="700" fill="#0F172A" text-anchor="start">V71I</text>
+    <text x="382.363" y="60.979" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="4.6" font-weight="bold" fill="#0F172A" text-anchor="start">V71I</text>
   </g>
   <g id="legends" inkscape:groupmode="layer" inkscape:label="legends">
     <line x1="8.878" y1="316.037" x2="484.35" y2="316.037" stroke="#E2E8F0" stroke-width="0.45"/>
-    <text x="8.878" y="326.522" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.52" font-weight="700" fill="#0F172A" text-anchor="start">clade:</text>
+    <text x="8.878" y="326.522" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.52" font-weight="bold" fill="#0F172A" text-anchor="start">clade:</text>
     <rect x="28.332" y="323.085" width="4.118" height="4.118" rx="0.8" ry="0.8" fill="#3B6E8C"/>
     <text x="34.95" y="326.462" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">Alpha</text>
     <rect x="53.954" y="323.085" width="4.118" height="4.118" rx="0.8" ry="0.8" fill="#C85A32"/>
     <text x="60.573" y="326.462" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">Beta</text>
     <rect x="76.934" y="323.085" width="4.118" height="4.118" rx="0.8" ry="0.8" fill="#4A8B71"/>
     <text x="83.553" y="326.462" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">Outgroup</text>
-    <text x="115.067" y="326.522" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.52" font-weight="700" fill="#0F172A" text-anchor="start">host:</text>
+    <text x="115.067" y="326.522" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.52" font-weight="bold" fill="#0F172A" text-anchor="start">host:</text>
     <rect x="132.057" y="323.085" width="4.118" height="4.118" rx="0.8" ry="0.8" fill="#5A6E9E"/>
     <text x="138.676" y="326.462" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">Bat</text>
     <rect x="152.101" y="323.085" width="4.118" height="4.118" rx="0.8" ry="0.8" fill="#A85E44"/>
     <text x="158.719" y="326.462" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">Human</text>
     <rect x="181.24" y="323.085" width="4.118" height="4.118" rx="0.8" ry="0.8" fill="#598A7A"/>
     <text x="187.859" y="326.462" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">Swine</text>
-    <text x="211.739" y="326.522" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.52" font-weight="700" fill="#0F172A" text-anchor="start">SH-aLRT / UFBoot:</text>
+    <text x="211.739" y="326.522" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.52" font-weight="bold" fill="#0F172A" text-anchor="start">SH-aLRT / UFBoot:</text>
     <text x="264.911" y="326.462" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">Node numerals ≥70/70%</text>
-    <text x="332.489" y="326.522" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.52" font-weight="700" fill="#0F172A" text-anchor="start">Scale:</text>
+    <text x="332.489" y="326.522" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.52" font-weight="bold" fill="#0F172A" text-anchor="start">Scale:</text>
     <text x="352.252" y="326.462" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">// truncated long branch</text>
-    <text x="8.878" y="336.737" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.52" font-weight="700" fill="#0F172A" text-anchor="start">Mutations:</text>
+    <text x="8.878" y="336.737" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.52" font-weight="bold" fill="#0F172A" text-anchor="start">Mutations:</text>
     <text x="40.28" y="336.677" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">Protein AA (CI=1.0)</text>
   </g>
 </svg>

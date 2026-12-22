@@ -6,10 +6,24 @@
 
 import { create } from 'zustand';
 import {
-  createVphySession,
-  generateFigureCaption,
+  buildPrivacySafeTechReport,
+  compareJournalProfileSpecs,
+  computeScopedCounts,
+  createStyleTemplateVphy,
+  createVphySessionV2,
+  estimateEmbeddedDataSummary,
+  extractStableAnnotations,
+  generateAltText,
+  generateStructuredCaption,
+  getDescendantTipIds,
+  getJournalProfile,
+  getOriginalTipIds,
   inferBranchUnit,
+  isVphySessionV2,
+  JOURNAL_REGISTRY_REVISION,
   parseVphySession,
+  replayTopologyOps,
+  resolveStableAnnotations,
   resolveTipDates,
   serializeVphySession,
   shouldAutoEnableMetadataColumn,
@@ -24,16 +38,25 @@ import {
   type ContinuousPaletteName,
   type EditorialPaletteId,
   type EditorialPresetId,
+  type EmbeddedDataDisclosureSummary,
+  type FigureCaptionInput,
   type GenomeFeature,
   type GenomeTrackMode,
   type JournalPresetId,
+  type JournalProfileDiffItem,
+  type JournalProfileId,
+  type JournalRuleOverride,
   type LollipopPosition,
   type MetadataTable,
   type ParsimonyResult,
   type PhyloTree,
   type RecombinationInterval,
   type RootOptimizationObjective,
+  type ScopedViewCounts,
   type SnpTrackMode,
+  type SpotlightTrackLayout,
+  type StructuredCaptionResult,
+  type StudyIsolatesConfig,
   type SupportDisplayMode,
   type SupportScale,
   type SupportType,
@@ -44,16 +67,22 @@ import {
   type TreeLayoutMode,
   type TreeSearchMatch,
   type TreeSourceFormat,
+  type VphyJournalSessionMeta,
+  type VphyTopologyOp,
   type VphyTrackConfig,
   type VphyViewState,
 } from '@viralphy/core';
 import {
   buildCategoryColorMap,
   buildSceneGraph,
+  buildSourceCategoryColorMap,
+  evaluateJournalPreflight,
   extractDebugSceneSnapshot,
   isBinaryFlagColumn,
   JOURNAL_PRESETS,
   type DebugSceneSnapshot,
+  type JournalPreflightReport,
+  type PreflightQuickActionId,
   type SceneGraph,
 } from '@viralphy/scene-graph';
 import { renderSceneExactPage } from '@viralphy/renderer-canvas';
@@ -87,11 +116,17 @@ export interface FullTreeSnapshot {
   readonly customCladeLabels: Readonly<Record<number, string>>;
   readonly branchUnit: BranchUnit;
   readonly calendarAnchor: number | null;
+  readonly topologyOps: readonly VphyTopologyOp[];
 }
 
 interface RootHistoryEntry extends FullTreeSnapshot {
   readonly label: string;
   readonly previousFullTreeSnapshot?: FullTreeSnapshot | null;
+}
+
+export interface PendingJournalPreview {
+  readonly profileId: JournalProfileId;
+  readonly previousProfileId: JournalProfileId;
 }
 
 export interface WorkbenchState {
@@ -101,6 +136,15 @@ export interface WorkbenchState {
   busyMessage: string;
   error: string | null;
   toast: string | null;
+
+  /** Monotonically increasing committed view revision guarding UI & async worker replies */
+  viewRevision: number;
+  /** Original full tree as imported (authority for source counts & .vphy v2 replay) */
+  sourceTree: PhyloTree | null;
+  /** Ordered persistent topology edit & focus stack */
+  topologyOps: readonly VphyTopologyOp[];
+  /** Deterministic (field, categoryValue) colours locked from full source metadata */
+  sourceCategoryColors: Readonly<Record<string, Readonly<Record<string, string>>>>;
 
   tree: PhyloTree | null;
   metadata: MetadataTable | null;
@@ -113,6 +157,25 @@ export interface WorkbenchState {
   searchRegexError: string | null;
   dateByTipName: Record<string, number>;
   scene: SceneGraph | null;
+
+  /** Explicit four-scope counts synchronized to viewRevision */
+  scopedCounts: ScopedViewCounts;
+  /** Live final-size Journal Profile Preflight report */
+  preflightReport: JournalPreflightReport | null;
+  /** Compact journal suggestion preview awaiting Apply / Keep / Undo */
+  pendingJournalPreview: PendingJournalPreview | null;
+  /** Remembered custom dimensions under Generic so returning from a journal restores them */
+  genericCustomDimensions: { journalPreset: JournalPresetId; widthMm: number; heightMm: number } | null;
+  /** Presentation snapshot for 1-click Undo profile change */
+  journalUndoSnapshot: Partial<VphyViewState> | null;
+  /** Saved journal snapshot when a .vphy was created under an older registry revision */
+  savedSessionJournalMeta: VphyJournalSessionMeta | null;
+  /** Unresolved clades/annotations reported honestly on .vphy fallback */
+  vphyRestoreWarnings: readonly string[];
+  /** Last exported PDF byte size (if exported in this session) for file-size preflight checks */
+  lastExportPdfBytes: number | null;
+  /** True once user or inferred metadata confirmed branch units */
+  branchUnitConfirmed: boolean;
 
   rawTexts: RawDatasetTexts | null;
   fullTreeSnapshot: FullTreeSnapshot | null;
@@ -133,6 +196,17 @@ export interface WorkbenchState {
   clearSelections: () => void;
   setViewportFitMode: (mode: ViewportFitMode) => void;
   setJournalPreset: (preset: JournalPresetId) => void;
+  selectJournalProfile: (profileId: JournalProfileId) => void;
+  applyJournalSuggestedSizes: () => void;
+  keepJournalSettings: () => void;
+  undoJournalProfileChange: () => void;
+  setJournalStage: (stageId: string | null) => void;
+  setJournalRuleOverride: (override: JournalRuleOverride) => void;
+  removeJournalRuleOverride: (ruleId: string) => void;
+  getSavedJournalDiffs: () => readonly JournalProfileDiffItem[];
+  updateSavedJournalRulesToLatest: () => void;
+  runPreflightQuickAction: (actionId: PreflightQuickActionId) => void;
+  dismissVphyWarnings: () => void;
   setLayoutMode: (mode: TreeLayoutMode) => void;
   toggleTrackVisibility: (column: string) => void;
   toggleTrackLegend: (column: string) => void;
@@ -148,12 +222,23 @@ export interface WorkbenchState {
   toggleCollapseNode: (nodeId: number) => void;
   expandAllClades: () => void;
   togglePinFocalTip: (nodeId: number) => void;
+  pinTransientSpotlightSamples: () => void;
+  togglePinStudyIsolate: (tipId: string) => void;
   clearFocalTips: () => void;
   togglePinMutationBranch: (nodeId: number) => void;
   setCustomCladeLabel: (nodeId: number, label: string) => void;
   setEmbedDataInVphy: (embed: boolean) => void;
+  getStructuredCaption: () => StructuredCaptionResult;
   getGeneratedCaption: () => string;
+  getGeneratedAltText: () => string;
   copyFigureCaption: () => Promise<string>;
+  copyAltText: () => Promise<string>;
+  copyTechReport: () => Promise<string>;
+  getVphyDataScopeSummary: () => EmbeddedDataDisclosureSummary & {
+    readonly isSubset: boolean;
+    readonly activeTips: number;
+    readonly sourceTips: number;
+  };
   runMidpointRoot: () => Promise<void>;
   runRerootAtBranch: (childNodeIndex: number, fraction?: number) => Promise<void>;
   extractCladeSubtree: (nodeId: number) => Promise<void>;
@@ -169,12 +254,16 @@ export interface WorkbenchState {
   exportPng: (dpi?: number) => Promise<void>;
   exportTreeFile: (format: 'newick' | 'nexus') => Promise<void>;
   saveSessionVphy: (embedData?: boolean) => void;
+  saveStyleTemplateVphy: () => void;
   clearError: () => void;
 }
 
 const DEFAULT_VIEW_STATE: VphyViewState = {
   layoutMode: 'rectangular',
   journalPreset: 'double-column',
+  journalProfileId: 'generic',
+  journalStage: null,
+  journalRuleOverrides: [],
   widthMm: 174,
   heightMm: 125,
   autoFitHeight: false,
@@ -182,7 +271,13 @@ const DEFAULT_VIEW_STATE: VphyViewState = {
   palette: 'nature-editorial',
   tipAlignment: 'aligned',
   tipFontSize: 'auto',
+  tipFontPtOverride: null,
+  keyFontPtOverride: null,
+  panelFontPtOverride: null,
+  leaderStrokePtOverride: null,
+  horizontalTrackHeaders: false,
   tipLabelFormat: null,
+  studyIsolates: { mode: 'off' },
   categoryColorOverrides: {},
   panelLabel: null,
   compressLongBranches: false,
@@ -192,6 +287,7 @@ const DEFAULT_VIEW_STATE: VphyViewState = {
   tipNodeColorBy: null,
   tipNodeShapeBy: null,
   spotlight: null,
+  spotlightTrackLayout: 'callout-cells',
   supportDisplayMode: 'node-dots',
   supportLabelDisplay: 'off',
   showCladeWashes: false,
@@ -240,6 +336,16 @@ const DEFAULT_VIEW_STATE: VphyViewState = {
   showTempEstPanel: false,
   showCladeInspector: false,
 };
+
+const EMPTY_SCOPED_COUNTS: ScopedViewCounts = computeScopedCounts({
+  sourceTree: null,
+  activeTree: null,
+  metadata: null,
+  dateByTipName: {},
+  searchQuery: '',
+  searchMatches: [],
+  exportStats: { renderedTips: 0, visibleTipLabels: 0, includeSelections: false },
+});
 
 const PRESET_STYLE_KEYS: ReadonlyArray<keyof VphyViewState> = [
   'palette',
@@ -400,10 +506,24 @@ declare global {
         searchMatchCount: number;
         collapsedNodeIds: readonly number[];
         genomeWindow: readonly [number, number] | null;
+        viewRevision: number;
+        journalProfileId: JournalProfileId;
+        journalStage: string | null;
+        spotlightTrackLayout: SpotlightTrackLayout;
+        studyIsolateCount: number;
+        preflightStatus: string | null;
+        vphyRestoreWarnings: readonly string[];
+        hasJournalRevisionUpdate: boolean;
+        scopedCounts: ScopedViewCounts;
       };
       getExportSceneSnapshot: () => DebugSceneSnapshot | null;
       renderExactPageDataUrl: (dpi?: number) => string | null;
       getGeneratedCaption: () => string;
+      getStructuredCaption: () => StructuredCaptionResult;
+      getGeneratedAltText: () => string;
+      getScopedCounts: () => ScopedViewCounts;
+      getPreflightReport: () => JournalPreflightReport | null;
+      getSourceCategoryColors: () => Readonly<Record<string, Readonly<Record<string, string>>>>;
       toggleCollapseNode: (nodeId: number) => void;
       togglePinMutationBranch: (nodeId: number) => void;
       setCustomCladeLabel: (nodeId: number, label: string) => void;
@@ -415,11 +535,20 @@ declare global {
       setReferenceTipName: (tipName: string | null) => Promise<void>;
       undoReroot: () => Promise<void>;
       selectNode: (nodeId: number | null, openInspector?: boolean) => void;
+      selectJournalProfile: (profileId: JournalProfileId) => void;
+      applyJournalSuggestedSizes: () => void;
+      keepJournalSettings: () => void;
+      undoJournalProfileChange: () => void;
+      setJournalStage: (stageId: string | null) => void;
+      updateViewState: (patch: Partial<VphyViewState>) => void;
+      pinTransientSpotlightSamples: () => void;
+      applyEditorialPreset: (preset: Exclude<EditorialPresetId, 'custom'>) => void;
     };
   }
 }
 
 interface SceneSourceState {
+  sourceTree?: PhyloTree | null;
   tree: PhyloTree | null;
   metadata: MetadataTable | null;
   alignment: AlignmentData | null;
@@ -428,7 +557,111 @@ interface SceneSourceState {
   parsimony: ParsimonyResult | null;
   dateByTipName: Record<string, number>;
   searchMatches: readonly TreeSearchMatch[];
+  sourceCategoryColors?: Readonly<Record<string, Readonly<Record<string, string>>>>;
+  savedSessionJournalMeta?: VphyJournalSessionMeta | null;
+  lastExportPdfBytes?: number | null;
+  branchUnitConfirmed?: boolean;
+  fullTreeSnapshot?: FullTreeSnapshot | null;
   viewState: VphyViewState;
+}
+
+function getTransientSpotlightTipIds(state: SceneSourceState): number[] {
+  const tree = state.tree;
+  if (!tree) return [];
+  const vs = state.viewState;
+  const requestedLabelMode = vs.tipLabelMode ?? (vs.showTipLabels ? 'auto' : 'off');
+  const usesSelectionSpotlight =
+    vs.spotlight?.mode === 'selection' ||
+    (requestedLabelMode === 'focal' && (!vs.spotlight || vs.spotlight.mode === 'off'));
+  if (!usesSelectionSpotlight) return [];
+
+  const pinned = new Set<number>(vs.focalTipIds ?? []);
+  const transient = new Set<number>();
+  for (const m of state.searchMatches) {
+    if (!pinned.has(m.nodeIndex) && tree.isTip[m.nodeIndex]) transient.add(m.nodeIndex);
+  }
+  for (const id of vs.highlightedTipIds) {
+    if (!pinned.has(id) && tree.isTip[id]) transient.add(id);
+  }
+  if (vs.selectedNodeId !== null && vs.selectedNodeId >= 0 && vs.selectedNodeId < tree.nodeCount) {
+    if (tree.isTip[vs.selectedNodeId] && !pinned.has(vs.selectedNodeId)) {
+      transient.add(vs.selectedNodeId);
+    }
+  }
+  return Array.from(transient);
+}
+
+function resolveEffectiveJournalProfile(state: SceneSourceState) {
+  const profileId = state.viewState.journalProfileId ?? 'generic';
+  const saved = state.savedSessionJournalMeta;
+  if (saved && saved.profileId === profileId && saved.savedProfileSpec) {
+    return saved.savedProfileSpec;
+  }
+  return getJournalProfile(profileId);
+}
+
+function buildCaptionInputFromState(
+  state: SceneSourceState,
+  sc: SceneGraph
+): FigureCaptionInput {
+  const tree = state.tree!;
+  const vs = state.viewState;
+  const hasBeastHpd = tree.annotations.some((a) => Boolean(a?.height95Hpd));
+  const fullTipCount = state.sourceTree?.tipCount ?? state.fullTreeSnapshot?.tree.tipCount ?? tree.tipCount;
+  return {
+    tipCount: tree.tipCount,
+    collapsedCladeCount: sc.stats.collapsedClades,
+    renderedGraphicalUnits: sc.stats.renderedTips,
+    layoutMode: sc.layoutMode,
+    branchGeometry: sc.branchGeometry,
+    widthMm: sc.widthMm,
+    heightMm: sc.heightMm,
+    branchUnit: sc.effectiveBranchUnit,
+    branchUnitConfirmed: state.branchUnitConfirmed !== false && sc.effectiveBranchUnit !== 'unknown',
+    showScaleBar: vs.showScaleBar,
+    scaleBarLengthValue: sc.scaleBarLengthValue,
+    supportDisplayMode: sc.supportDisplayMode,
+    supportType: sc.effectiveSupportType,
+    supportScale: sc.effectiveSupportScale,
+    supportThreshold: vs.supportThreshold,
+    hasHpdBars: Boolean(vs.showHpdBars && hasBeastHpd && sc.layoutMode !== 'circular'),
+    palette: sc.palette,
+    colorBranchesBy: vs.colorBranchesBy,
+    branchColorMode: sc.branchColorMode,
+    tipNodeColorBy: vs.tipNodeColorBy,
+    tipNodeShapeBy: vs.tipNodeShapeBy,
+    visibleTrackColumns: vs.tracks.filter((t) => t.visible).map((t) => t.column),
+    bracketSummary: sc.bracketSummary,
+    spotlight: sc.spotlightActive ? vs.spotlight : null,
+    spotlightCount: sc.spotlightCount,
+    spotlightTrackLayout: sc.spotlightTrackLayout,
+    studyIsolateCount: sc.studyIsolateCount,
+    studyIsolateTotalTips: tree.tipCount,
+    hasMissingRenderedValues: sc.hasMissingRenderedValues,
+    branchMutationMode: sc.branchMutationMode,
+    branchMutationFilter:
+      vs.branchMutationFilter ??
+      (state.alignment?.alphabet === 'aa' || state.features.length > 0 ? 'nonsyn-aa' : 'all-nt'),
+    branchMutationSynapomorphiesOnly: vs.branchMutationSynapomorphiesOnly ?? true,
+    branchMutationMaxPerBranch: vs.branchMutationMaxPerBranch ?? 3,
+    displayedMutationPillCount: sc.stats.mutationPillCount,
+    genomeTrackMode: sc.genomeTrackMode,
+    snpTrackMode: vs.snpTrackMode,
+    genomeLengthBp: state.alignment?.length ?? null,
+    genomeWindow: vs.genomeWindow,
+    hasGff3Features: state.features.length > 0,
+    alignmentAlphabet: state.alignment?.alphabet,
+    compressLongBranches: Boolean(vs.compressLongBranches),
+    truncatedBranchCount: sc.truncatedBranchCount,
+    referenceTipName: vs.referenceTipName ?? null,
+    subtreeInfo:
+      fullTipCount > tree.tipCount
+        ? {
+            extractedTips: tree.tipCount,
+            fullTreeTips: fullTipCount,
+          }
+        : null,
+  };
 }
 
 function buildSceneForState(
@@ -445,20 +678,19 @@ function buildSceneForState(
   const requestedLabelMode = vs.tipLabelMode ?? (vs.showTipLabels ? 'auto' : 'off');
   const selectedNodeId = includeSelections ? vs.selectedNodeId : null;
   const highlightedTipIds = includeSelections ? new Set(vs.highlightedTipIds) : new Set<number>();
-  // In Clean Figure mode, preserve search matches ONLY when Focal Callouts mode explicitly uses them as focal targets
-  const searchMatchedTipIds =
-    includeSelections || requestedLabelMode === 'focal'
-      ? new Set(state.searchMatches.map((m) => m.nodeIndex))
-      : new Set<number>();
+  // Clean Figure export NEVER persists transient search/hover/brush states; only deliberate Spotlight filters & pinned tips persist.
+  const searchMatchedTipIds = includeSelections
+    ? new Set(state.searchMatches.map((m) => m.nodeIndex))
+    : new Set<number>();
 
-  // Spotlight Selection uses active search / pinned / brushed tips even in Clean Figure export
-  // because Spotlight is deliberate figure styling rather than transient highlight UI.
   let spotlightTipIds: Set<number> | undefined;
   if (vs.spotlight?.mode === 'selection') {
     spotlightTipIds = new Set<number>();
-    for (const m of state.searchMatches) spotlightTipIds.add(m.nodeIndex);
     for (const id of vs.focalTipIds ?? []) spotlightTipIds.add(id);
-    for (const id of vs.highlightedTipIds) spotlightTipIds.add(id);
+    if (includeSelections) {
+      for (const m of state.searchMatches) spotlightTipIds.add(m.nodeIndex);
+      for (const id of vs.highlightedTipIds) spotlightTipIds.add(id);
+    }
   }
 
   const effectiveSupportDisplay: SupportDisplayMode =
@@ -481,7 +713,14 @@ function buildSceneForState(
     palette: vs.palette ?? 'nature-editorial',
     tipAlignment: vs.tipAlignment ?? 'aligned',
     tipFontSize: vs.tipFontSize ?? 'auto',
+    tipFontPtOverride: vs.tipFontPtOverride ?? null,
+    keyFontPtOverride: vs.keyFontPtOverride ?? null,
+    panelFontPtOverride: vs.panelFontPtOverride ?? null,
+    leaderStrokePtOverride: vs.leaderStrokePtOverride ?? null,
+    horizontalTrackHeaders: Boolean(vs.horizontalTrackHeaders),
     tipLabelFormat: vs.tipLabelFormat ?? null,
+    studyIsolates: vs.studyIsolates ?? null,
+    lockedCategoryColors: state.sourceCategoryColors ?? {},
     categoryColorOverrides: vs.categoryColorOverrides ?? {},
     panelLabel: vs.panelLabel ?? null,
     compressLongBranches: Boolean(vs.compressLongBranches),
@@ -492,6 +731,7 @@ function buildSceneForState(
     tipNodeShapeBy: vs.tipNodeShapeBy ?? null,
     spotlight: vs.spotlight ?? null,
     spotlightTipIds,
+    spotlightTrackLayout: vs.spotlightTrackLayout ?? 'callout-cells',
     supportDisplayMode: effectiveSupportDisplay,
     supportLabelDisplay: vs.supportLabelDisplay ?? 'off',
     showCladeWashes: vs.showCladeWashes ?? false,
@@ -515,6 +755,7 @@ function buildSceneForState(
     showTipLeaderLines: vs.showTipLeaderLines ?? true,
     branchStrokePt: vs.branchStrokePt ?? null,
     branchUnit: vs.branchUnit ?? state.tree.branchUnit,
+    branchUnitConfirmed: state.branchUnitConfirmed !== false,
     calendarAnchor: vs.calendarAnchor ?? state.tree.calendarAnchor ?? null,
     supportType: vs.supportType ?? state.tree.defaultSupportType,
     supportScale: vs.supportScale ?? 'auto',
@@ -541,10 +782,20 @@ function buildSceneForState(
   });
 }
 
-function recomputeScene(state: SceneSourceState): { scene: SceneGraph | null; layoutMs: number } {
+function recomputeScene(state: SceneSourceState): {
+  scene: SceneGraph | null;
+  layoutMs: number;
+  scopedCounts: ScopedViewCounts;
+  preflightReport: JournalPreflightReport | null;
+} {
   if (!state.tree) {
     if (typeof window !== 'undefined') window.__DEBUG_SCENE__ = null;
-    return { scene: null, layoutMs: 0 };
+    return {
+      scene: null,
+      layoutMs: 0,
+      scopedCounts: EMPTY_SCOPED_COUNTS,
+      preflightReport: null,
+    };
   }
   const t0 = performance.now();
   const scene = buildSceneForState(state, { forExport: false });
@@ -553,16 +804,86 @@ function recomputeScene(state: SceneSourceState): { scene: SceneGraph | null; la
   if (typeof window !== 'undefined') {
     window.__DEBUG_SCENE__ = scene ? extractDebugSceneSnapshot(scene) : null;
   }
-  return { scene, layoutMs };
+
+  let collapsedUnderlyingTips = 0;
+  if (scene) {
+    for (const r of scene.tipRows) {
+      if (r.isCollapsedClade) collapsedUnderlyingTips += r.collapsedTipCount ?? 0;
+    }
+  }
+
+  const includeSelInExport = Boolean(state.viewState.exportIncludeSelections);
+  const transientSpotlightCount = getTransientSpotlightTipIds(state).length;
+  const exportSceneForStats =
+    scene && !includeSelInExport && transientSpotlightCount > 0
+      ? buildSceneForState(state, { forExport: true, includeSelections: false })
+      : scene;
+
+  const scopedCounts = computeScopedCounts({
+    sourceTree: state.sourceTree ?? state.fullTreeSnapshot?.tree ?? state.tree,
+    activeTree: state.tree,
+    metadata: state.metadata,
+    dateByTipName: state.dateByTipName,
+    searchQuery: state.viewState.searchQuery,
+    searchMatches: state.searchMatches,
+    renderedStats: scene
+      ? {
+          renderedTips: scene.stats.renderedTips,
+          visibleTipLabels: scene.stats.visibleTipLabels,
+          totalFocalCandidates: scene.stats.totalFocalCandidates,
+          collapsedClades: scene.stats.collapsedClades,
+          collapsedUnderlyingTips,
+        }
+      : null,
+    exportStats: exportSceneForStats
+      ? {
+          renderedTips: exportSceneForStats.stats.renderedTips,
+          visibleTipLabels: exportSceneForStats.stats.visibleTipLabels,
+          includeSelections: includeSelInExport,
+        }
+      : null,
+  });
+
+  let preflightReport: JournalPreflightReport | null = null;
+  if (scene) {
+    const profile = resolveEffectiveJournalProfile(state);
+    const captionScene = exportSceneForStats ?? scene;
+    const caption = generateStructuredCaption(buildCaptionInputFromState(state, captionScene));
+    preflightReport = evaluateJournalPreflight({
+      scene,
+      profile,
+      stageId: state.viewState.journalStage ?? profile.defaultStage ?? null,
+      ruleOverrides: state.viewState.journalRuleOverrides ?? [],
+      activeTipCount: state.tree.tipCount,
+      sourceTipCount: (state.sourceTree ?? state.fullTreeSnapshot?.tree ?? state.tree).tipCount,
+      branchUnitConfirmed: state.branchUnitConfirmed !== false && scene.effectiveBranchUnit !== 'unknown',
+      showScaleBar: state.viewState.showScaleBar,
+      supportDisplayMode: scene.supportDisplayMode,
+      captionWordCount: caption.wordCount,
+      estimatedPdfBytes: state.lastExportPdfBytes ?? null,
+      spotlightTransientCount: transientSpotlightCount,
+      exportMode: state.viewState.exportIncludeSelections ? 'Current View' : 'Clean Figure',
+    });
+  }
+
+  return { scene, layoutMs, scopedCounts, preflightReport };
 }
 
 export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
+  // Monotonic async operation tokens guarding against stale/late Web Worker replies
+  let latestTreeOpToken = 0;
+  let latestSearchToken = 0;
+
   // Attach QA helper hooks once in browser
   if (typeof window !== 'undefined') {
     window.__VIRALPHY_QA__ = {
       getMetrics: () => get().metrics,
       getStateSummary: () => {
         const s = get();
+        const savedMeta = s.savedSessionJournalMeta;
+        const hasJournalRevisionUpdate = Boolean(
+          savedMeta && savedMeta.revision !== JOURNAL_REGISTRY_REVISION
+        );
         return {
           datasetName: s.datasetName,
           activeDemoId: s.activeDemoId,
@@ -594,8 +915,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           customCladeLabels: s.viewState.customCladeLabels ?? {},
           rootHistoryDepth: s.rootHistory.length,
           embedDataInVphy: s.embedDataInVphy,
-          duplicateMetadataCount: s.metadata?.matchReport.duplicateMetadataIds.length ?? 0,
-          unmatchedTipCount: s.metadata?.matchReport.unmatchedTreeTips.length ?? 0,
+          duplicateMetadataCount: s.scopedCounts.source.duplicateMetadataCount,
+          unmatchedTipCount: s.scopedCounts.active.unmatchedTips,
           activeTrackCount: s.viewState.tracks.filter((t) => t.visible).length,
           spotlightActive: Boolean(s.scene?.spotlightActive),
           spotlightCount: s.scene?.spotlightCount ?? 0,
@@ -616,6 +937,15 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           searchMatchCount: s.searchMatches.length,
           collapsedNodeIds: s.viewState.collapsedNodeIds,
           genomeWindow: s.viewState.genomeWindow,
+          viewRevision: s.viewRevision,
+          journalProfileId: s.viewState.journalProfileId ?? 'generic',
+          journalStage: s.viewState.journalStage ?? null,
+          spotlightTrackLayout: s.viewState.spotlightTrackLayout ?? 'callout-cells',
+          studyIsolateCount: s.scene?.studyIsolateCount ?? 0,
+          preflightStatus: s.preflightReport?.overallStatus ?? null,
+          vphyRestoreWarnings: s.vphyRestoreWarnings,
+          hasJournalRevisionUpdate,
+          scopedCounts: s.scopedCounts,
         };
       },
       getExportSceneSnapshot: () => {
@@ -630,6 +960,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         return canvas.toDataURL('image/png');
       },
       getGeneratedCaption: () => get().getGeneratedCaption(),
+      getStructuredCaption: () => get().getStructuredCaption(),
+      getGeneratedAltText: () => get().getGeneratedAltText(),
+      getScopedCounts: () => get().scopedCounts,
+      getPreflightReport: () => get().preflightReport,
+      getSourceCategoryColors: () => get().sourceCategoryColors,
       toggleCollapseNode: (nodeId: number) => get().toggleCollapseNode(nodeId),
       togglePinMutationBranch: (nodeId: number) => get().togglePinMutationBranch(nodeId),
       setCustomCladeLabel: (nodeId: number, label: string) => get().setCustomCladeLabel(nodeId, label),
@@ -642,6 +977,14 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       setReferenceTipName: (tipName: string | null) => get().setReferenceTipName(tipName),
       undoReroot: () => get().undoReroot(),
       selectNode: (nodeId: number | null, openInspector = false) => get().selectNode(nodeId, openInspector),
+      selectJournalProfile: (profileId: JournalProfileId) => get().selectJournalProfile(profileId),
+      applyJournalSuggestedSizes: () => get().applyJournalSuggestedSizes(),
+      keepJournalSettings: () => get().keepJournalSettings(),
+      undoJournalProfileChange: () => get().undoJournalProfileChange(),
+      setJournalStage: (stageId: string | null) => get().setJournalStage(stageId),
+      updateViewState: (patch: Partial<VphyViewState>) => get().updateViewState(patch),
+      pinTransientSpotlightSamples: () => get().pinTransientSpotlightSamples(),
+      applyEditorialPreset: (preset: Exclude<EditorialPresetId, 'custom'>) => get().applyEditorialPreset(preset),
     };
   }
 
@@ -649,7 +992,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     set({ toast: msg });
     setTimeout(() => {
       if (get().toast === msg) set({ toast: null });
-    }, 3200);
+    }, 3600);
   };
 
   const refreshDerivedForTree = async (
@@ -698,6 +1041,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     error: null,
     toast: null,
 
+    viewRevision: 0,
+    sourceTree: null,
+    topologyOps: [],
+    sourceCategoryColors: {},
+
     tree: null,
     metadata: null,
     alignment: null,
@@ -710,6 +1058,16 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     dateByTipName: {},
     scene: null,
 
+    scopedCounts: EMPTY_SCOPED_COUNTS,
+    preflightReport: null,
+    pendingJournalPreview: null,
+    genericCustomDimensions: null,
+    journalUndoSnapshot: null,
+    savedSessionJournalMeta: null,
+    vphyRestoreWarnings: [],
+    lastExportPdfBytes: null,
+    branchUnitConfirmed: false,
+
     rawTexts: null,
     fullTreeSnapshot: null,
     rootHistory: [],
@@ -721,12 +1079,14 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     metrics: { lastWorkerParseMs: 0, lastLayoutMs: 0, lastOpLabel: 'idle' },
 
     clearError: () => set({ error: null }),
+    dismissVphyWarnings: () => set({ vphyRestoreWarnings: [] }),
     setViewportFitMode: (viewportFitMode) => set({ viewportFitMode }),
     setEmbedDataInVphy: (embedDataInVphy) => set({ embedDataInVphy }),
 
     loadDemo: async (demoId) => {
       const demo = getBuiltInDemos().find((d) => d.id === demoId);
       if (!demo) return;
+      const opToken = ++latestTreeOpToken;
       set({ busy: true, busyMessage: `Loading ${demo.name}…`, error: null, toast: null, searchRegexError: null });
       try {
         const treeRes = await phyloWorker.call({
@@ -734,6 +1094,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           text: demo.treeText,
           formatHint: demo.treeFormat,
         });
+        if (opToken !== latestTreeOpToken) return;
         const tree = treeRes.data.tree;
         let totalParseMs = treeRes.elapsedMs;
 
@@ -742,6 +1103,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           text: demo.metadataText,
           tree,
         });
+        if (opToken !== latestTreeOpToken) return;
         totalParseMs += metaRes.elapsedMs;
         const metadata = metaRes.data.metadata;
 
@@ -751,26 +1113,35 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
 
         if (demo.fastaText) {
           const r = await phyloWorker.call({ type: 'parseFasta', text: demo.fastaText });
+          if (opToken !== latestTreeOpToken) return;
           alignment = r.data.alignment;
           totalParseMs += r.elapsedMs;
         }
         if (demo.gff3Text) {
           const r = await phyloWorker.call({ type: 'parseGff3', text: demo.gff3Text });
+          if (opToken !== latestTreeOpToken) return;
           features = r.data.features;
           totalParseMs += r.elapsedMs;
         }
         if (demo.recombinationText) {
           const r = await phyloWorker.call({ type: 'parseRecombination', text: demo.recombinationText });
+          if (opToken !== latestTreeOpToken) return;
           recombination = r.data.recombination;
           totalParseMs += r.elapsedMs;
         }
 
         const presetSpec = JOURNAL_PRESETS[demo.defaultPreset];
+        const paletteId = DEFAULT_VIEW_STATE.palette ?? 'nature-editorial';
         const tracks = mergeTracksPreservingColors(
           [],
           metadata,
           demo.defaultTracks,
-          DEFAULT_VIEW_STATE.palette ?? 'nature-editorial'
+          paletteId
+        );
+        const sourceCategoryColors = buildSourceCategoryColorMap(
+          metadata.columns,
+          paletteId,
+          tracks.map((t) => t.column)
         );
 
         const nextViewState: VphyViewState = {
@@ -795,6 +1166,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         };
 
         const derived = await refreshDerivedForTree(tree, metadata, alignment, features, nextViewState);
+        if (opToken !== latestTreeOpToken) return;
         const inferredUnit = inferBranchUnit(tree, derived.tempEst);
         const resolvedLayoutMode: TreeLayoutMode =
           nextViewState.layoutMode === 'time-scaled' && inferredUnit.branchUnit !== 'years'
@@ -823,7 +1195,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           calendarAnchor: inferredUnit.calendarAnchor ?? tree.calendarAnchor ?? null,
           selectedNodeId: initialSelected,
         };
-        const { scene, layoutMs } = recomputeScene({
+        const branchUnitConfirmed = inferredUnit.branchUnit !== 'unknown';
+        const computed = recomputeScene({
+          sourceTree: tree,
           tree,
           metadata,
           alignment,
@@ -832,6 +1206,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           parsimony: derived.parsimony,
           dateByTipName: derived.dateByTipName,
           searchMatches: derived.searchMatches,
+          sourceCategoryColors,
+          branchUnitConfirmed,
           viewState: finalViewState,
         });
 
@@ -840,6 +1216,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           activeDemoId: demo.id,
           busy: false,
           busyMessage: '',
+          viewRevision: prev.viewRevision + 1,
+          sourceTree: tree,
+          topologyOps: [],
+          sourceCategoryColors,
           tree,
           metadata,
           alignment,
@@ -850,7 +1230,16 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           searchMatches: derived.searchMatches,
           searchRegexError: null,
           dateByTipName: derived.dateByTipName,
-          scene,
+          scene: computed.scene,
+          scopedCounts: computed.scopedCounts,
+          preflightReport: computed.preflightReport,
+          pendingJournalPreview: null,
+          genericCustomDimensions: null,
+          journalUndoSnapshot: null,
+          savedSessionJournalMeta: null,
+          vphyRestoreWarnings: [],
+          lastExportPdfBytes: null,
+          branchUnitConfirmed,
           fullTreeSnapshot: null,
           rootHistory: [],
           rawTexts: {
@@ -865,11 +1254,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           cameraResetNonce: prev.cameraResetNonce + 1,
           metrics: {
             lastWorkerParseMs: totalParseMs,
-            lastLayoutMs: layoutMs,
+            lastLayoutMs: computed.layoutMs,
             lastOpLabel: `Loaded ${demo.shortLabel}`,
           },
         }));
       } catch (err) {
+        if (opToken !== latestTreeOpToken) return;
         set({
           busy: false,
           busyMessage: '',
@@ -880,6 +1270,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
 
     ingestFiles: async (files) => {
       if (files.length === 0) return;
+      const opToken = ++latestTreeOpToken;
       set({ busy: true, busyMessage: `Parsing ${files.length} local file(s)…`, error: null });
       try {
         const classified = files.map((f) => ({
@@ -887,13 +1278,111 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           kind: detectDroppedFileKind(f.name, f.text),
         }));
 
-        // Check for portable .vphy session bundle first
+        // Check for portable .vphy session bundle first — validate strictly BEFORE mutating current project
         const vphyFile = classified.find((f) => f.kind === 'vphy');
         if (vphyFile) {
           const session = parseVphySession(vphyFile.text);
+          const isV2 = isVphySessionV2(session);
+
+          // Style-template-only v2 .vphy: apply presentation styling onto currently loaded project
+          if (isV2 && session.mode === 'style-template') {
+            const cur = get();
+            if (!cur.tree) {
+              throw new Error(
+                'This .vphy file is a Style Template (contains no tree or sequence data) — please load a tree first.'
+              );
+            }
+            const nextPalette = session.viewState.palette ?? cur.viewState.palette ?? 'nature-editorial';
+            const mergedTracks = mergeTracksPreservingColors(
+              session.viewState.tracks,
+              cur.metadata,
+              undefined,
+              nextPalette
+            );
+            const nextSourceColors = cur.metadata
+              ? buildSourceCategoryColorMap(
+                  cur.metadata.columns,
+                  nextPalette,
+                  mergedTracks.map((t) => t.column)
+                )
+              : cur.sourceCategoryColors;
+            const restoredSupportMode: SupportDisplayMode =
+              session.viewState.supportDisplayMode ??
+              (session.viewState.showNodeSupports === false ? 'off' : 'node-dots');
+            const appliedView: VphyViewState = {
+              ...cur.viewState,
+              layoutMode: session.viewState.layoutMode,
+              journalPreset: session.viewState.journalPreset,
+              journalProfileId: session.viewState.journalProfileId ?? 'generic',
+              journalStage: session.viewState.journalStage ?? null,
+              journalRuleOverrides: session.viewState.journalRuleOverrides ?? [],
+              widthMm: session.viewState.widthMm,
+              heightMm: session.viewState.heightMm,
+              autoFitHeight: session.viewState.autoFitHeight,
+              editorialPreset: session.viewState.editorialPreset,
+              palette: nextPalette,
+              tipAlignment: session.viewState.tipAlignment,
+              tipFontSize: session.viewState.tipFontSize,
+              tipFontPtOverride: session.viewState.tipFontPtOverride ?? null,
+              keyFontPtOverride: session.viewState.keyFontPtOverride ?? null,
+              panelFontPtOverride: session.viewState.panelFontPtOverride ?? null,
+              leaderStrokePtOverride: session.viewState.leaderStrokePtOverride ?? null,
+              horizontalTrackHeaders: session.viewState.horizontalTrackHeaders ?? false,
+              tipLabelFormat: session.viewState.tipLabelFormat ?? null,
+              studyIsolates:
+                session.viewState.studyIsolates?.mode === 'metadata'
+                  ? session.viewState.studyIsolates
+                  : cur.viewState.studyIsolates,
+              branchGeometry: session.viewState.branchGeometry,
+              branchColorMode: session.viewState.branchColorMode,
+              spotlightTrackLayout: session.viewState.spotlightTrackLayout ?? 'callout-cells',
+              supportDisplayMode: restoredSupportMode,
+              showNodeSupports: restoredSupportMode !== 'off',
+              supportLabelDisplay: session.viewState.supportLabelDisplay,
+              showCladeWashes: session.viewState.showCladeWashes,
+              showTipLeaderLines: session.viewState.showTipLeaderLines,
+              branchStrokePt: session.viewState.branchStrokePt,
+              showHpdBars: session.viewState.showHpdBars,
+              showScaleBar: session.viewState.showScaleBar,
+              showLegends: session.viewState.showLegends,
+              expandLegendRows: session.viewState.expandLegendRows,
+              tracks: mergedTracks,
+            };
+            const savedJournalMeta =
+              session.journalProfile && session.journalProfile.revision !== JOURNAL_REGISTRY_REVISION
+                ? session.journalProfile
+                : null;
+            const computed = recomputeScene({
+              ...cur,
+              sourceCategoryColors: nextSourceColors,
+              savedSessionJournalMeta: savedJournalMeta,
+              viewState: appliedView,
+            });
+            if (opToken !== latestTreeOpToken) return;
+            set((prev) => ({
+              busy: false,
+              busyMessage: '',
+              viewRevision: prev.viewRevision + 1,
+              sourceCategoryColors: nextSourceColors,
+              savedSessionJournalMeta: savedJournalMeta,
+              pendingJournalPreview: null,
+              vphyRestoreWarnings: [],
+              viewState: appliedView,
+              scene: computed.scene,
+              scopedCounts: computed.scopedCounts,
+              preflightReport: computed.preflightReport,
+              metrics: { ...prev.metrics, lastLayoutMs: computed.layoutMs, lastOpLabel: 'Applied style template' },
+            }));
+            showToast(`Applied style template "${session.name}" (source data & topology preserved)`);
+            return;
+          }
+
+          // Deterministic Restore Pipeline:
+          // 1. Restore source -> 2. Validate IDs -> 3. Replay topology ops & focus stack ->
+          // 4. Resolve stable annotations -> 5. Join metadata -> 6. Scoped counts & preflight -> 7. Layout figure
           const embedded = session.embeddedData;
           const hasEmbeddedTree = Boolean(embedded?.treeText);
-          let tree = hasEmbeddedTree ? null : get().tree;
+          let sourceTree = hasEmbeddedTree ? null : (get().sourceTree ?? get().tree);
           let metadata = hasEmbeddedTree ? null : get().metadata;
           let alignment = hasEmbeddedTree ? null : get().alignment;
           let features: readonly GenomeFeature[] = hasEmbeddedTree ? [] : get().features;
@@ -906,22 +1395,33 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
               text: embedded.treeText,
               formatHint: embedded.treeFormat,
             });
-            tree = tr.data.tree;
+            if (opToken !== latestTreeOpToken) return;
+            sourceTree = tr.data.tree;
             metadata = tr.data.autoMetadata;
             totalParseMs += tr.elapsedMs;
           }
+          if (!sourceTree) {
+            throw new Error('This .vphy session contains view settings only — please load a tree first.');
+          }
           if (embedded?.metadataText) {
-            const mr = await phyloWorker.call({ type: 'parseMetadata', text: embedded.metadataText, tree });
+            const mr = await phyloWorker.call({
+              type: 'parseMetadata',
+              text: embedded.metadataText,
+              tree: sourceTree,
+            });
+            if (opToken !== latestTreeOpToken) return;
             metadata = mr.data.metadata;
             totalParseMs += mr.elapsedMs;
           }
           if (embedded?.fastaText) {
             const fr = await phyloWorker.call({ type: 'parseFasta', text: embedded.fastaText });
+            if (opToken !== latestTreeOpToken) return;
             alignment = fr.data.alignment;
             totalParseMs += fr.elapsedMs;
           }
           if (embedded?.gff3Text) {
             const gr = await phyloWorker.call({ type: 'parseGff3', text: embedded.gff3Text });
+            if (opToken !== latestTreeOpToken) return;
             features = gr.data.features;
             totalParseMs += gr.elapsedMs;
           }
@@ -930,33 +1430,151 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
               type: 'parseRecombination',
               text: embedded.recombinationText,
             });
+            if (opToken !== latestTreeOpToken) return;
             recombination = rr.data.recombination;
             totalParseMs += rr.elapsedMs;
           }
 
-          if (!tree) {
-            throw new Error('This .vphy session contains view settings only — please load a tree first.');
+          const restoreWarnings: string[] = [];
+          let activeTree: PhyloTree = sourceTree;
+          let restoredTopologyOps: readonly VphyTopologyOp[] = [];
+          let restoredFullTreeSnapshot: FullTreeSnapshot | null = null;
+          let focusFailed = false;
+
+          if (isV2) {
+            // Validate original tip identifiers if recorded
+            if (session.originalTipIds && session.originalTipIds.length > 0) {
+              const presentTips = new Set(getOriginalTipIds(sourceTree));
+              const missingTips = session.originalTipIds.filter((id) => !presentTips.has(id));
+              if (missingTips.length > 0) {
+                restoreWarnings.push(
+                  `${missingTips.length} saved tip identifier(s) were not found in the source tree.`
+                );
+              }
+            }
+
+            // Replay persistent topology edits & nested focus subtree stack
+            const replay = replayTopologyOps(sourceTree, session.topologyOps);
+            activeTree = replay.activeTree;
+            focusFailed = replay.focusResolutionFailed;
+            if (replay.unresolved.length > 0) {
+              restoreWarnings.push(...replay.unresolved);
+            }
+            if (!focusFailed) {
+              restoredTopologyOps = [...session.topologyOps];
+              if (replay.fullTreeBeforeFocus) {
+                const firstFocusIdx = session.topologyOps.findIndex((o) => o.op === 'focus-subtree');
+                const opsBeforeFocus =
+                  firstFocusIdx >= 0 ? session.topologyOps.slice(0, firstFocusIdx) : [];
+                restoredFullTreeSnapshot = {
+                  tree: replay.fullTreeBeforeFocus,
+                  collapsedNodeIds: [],
+                  pinnedMutationNodeIds: [],
+                  customCladeLabels: {},
+                  branchUnit: session.viewState.branchUnit ?? replay.fullTreeBeforeFocus.branchUnit,
+                  calendarAnchor:
+                    session.viewState.calendarAnchor ?? replay.fullTreeBeforeFocus.calendarAnchor ?? null,
+                  topologyOps: opsBeforeFocus,
+                };
+              }
+            } else {
+              // Honest fallback: drop unresolvable focus ops
+              restoredTopologyOps = session.topologyOps.filter((o) => o.op !== 'focus-subtree');
+              restoredFullTreeSnapshot = null;
+            }
           }
+
+          // Resolve stable annotations by complete descendant tip-ID sets (never volatile node indexes)
+          let resolvedCollapsedIds: readonly number[] = session.viewState.collapsedNodeIds ?? [];
+          let resolvedPinnedMutIds: readonly number[] = session.viewState.pinnedMutationNodeIds ?? [];
+          let resolvedCustomLabels: Readonly<Record<number, string>> =
+            session.viewState.customCladeLabels ?? {};
+          let resolvedFocalTipIds: readonly number[] = session.viewState.focalTipIds ?? [];
+          let resolvedStudyIsolates: StudyIsolatesConfig | null =
+            session.viewState.studyIsolates ?? { mode: 'off' };
+
+          if (isV2) {
+            const annResolved = resolveStableAnnotations(activeTree, session.stableAnnotations);
+            resolvedCollapsedIds = annResolved.collapsedNodeIds;
+            resolvedPinnedMutIds = annResolved.pinnedMutationNodeIds;
+            resolvedCustomLabels = annResolved.customCladeLabels;
+            resolvedFocalTipIds = annResolved.focalTipIds;
+            if (annResolved.unresolved.length > 0) {
+              restoreWarnings.push(...annResolved.unresolved);
+            }
+            if (resolvedStudyIsolates?.mode === 'pinned') {
+              resolvedStudyIsolates = {
+                mode: 'pinned',
+                tipIds: annResolved.studyIsolateTipIds,
+              };
+            }
+          }
+
           const restoredSupportMode: SupportDisplayMode =
             session.viewState.supportDisplayMode ??
             (session.viewState.showNodeSupports === false ? 'off' : 'node-dots');
           const restoredGenomeMode: GenomeTrackMode =
             session.viewState.genomeTrackMode ??
             (session.viewState.showSnpTrack ? 'snp-matrix' : 'off');
+          const restoredPalette = session.viewState.palette ?? 'nature-editorial';
+          const restoredSourceColors =
+            (isV2 && session.sourceCategoryColors) ||
+            (metadata
+              ? buildSourceCategoryColorMap(
+                  metadata.columns,
+                  restoredPalette,
+                  session.viewState.tracks.map((t) => t.column)
+                )
+              : {});
+
+          const savedJournalMeta =
+            isV2 && session.journalProfile && session.journalProfile.revision !== JOURNAL_REGISTRY_REVISION
+              ? session.journalProfile
+              : null;
+
           const restoredViewBase: VphyViewState = {
             ...DEFAULT_VIEW_STATE,
             ...session.viewState,
+            collapsedNodeIds: resolvedCollapsedIds,
+            pinnedMutationNodeIds: resolvedPinnedMutIds,
+            customCladeLabels: resolvedCustomLabels,
+            focalTipIds: resolvedFocalTipIds,
+            studyIsolates: resolvedStudyIsolates,
+            searchQuery: isV2 ? session.persistentSearchQuery : session.viewState.searchQuery,
+            selectedNodeId: null,
+            highlightedTipIds: [],
+            journalProfileId:
+              (isV2 ? session.journalProfile?.profileId : undefined) ??
+              session.viewState.journalProfileId ??
+              'generic',
+            journalStage:
+              (isV2 ? session.journalProfile?.stage : undefined) ??
+              session.viewState.journalStage ??
+              null,
+            journalRuleOverrides:
+              (isV2 ? session.journalProfile?.localOverrides : undefined) ??
+              session.viewState.journalRuleOverrides ??
+              [],
             supportDisplayMode: restoredSupportMode,
             showNodeSupports: restoredSupportMode !== 'off',
             genomeTrackMode: restoredGenomeMode,
             showSnpTrack: restoredGenomeMode === 'snp-matrix',
-            branchUnit: session.viewState.branchUnit ?? tree.branchUnit,
-            calendarAnchor: session.viewState.calendarAnchor ?? tree.calendarAnchor ?? null,
-            supportType: session.viewState.supportType ?? tree.defaultSupportType,
+            branchUnit: session.viewState.branchUnit ?? activeTree.branchUnit,
+            calendarAnchor: session.viewState.calendarAnchor ?? activeTree.calendarAnchor ?? null,
+            supportType: session.viewState.supportType ?? activeTree.defaultSupportType,
             supportScale: session.viewState.supportScale ?? 'auto',
           };
-          const derived = await refreshDerivedForTree(tree, metadata, alignment, features, restoredViewBase);
-          const inferredUnit = inferBranchUnit(tree, derived.tempEst);
+
+          const derived = await refreshDerivedForTree(
+            activeTree,
+            metadata,
+            alignment,
+            features,
+            restoredViewBase
+          );
+          if (opToken !== latestTreeOpToken) return;
+
+          const inferredUnit = inferBranchUnit(activeTree, derived.tempEst);
           const restoredUnit: BranchUnit =
             restoredViewBase.branchUnit && restoredViewBase.branchUnit !== 'unknown'
               ? restoredViewBase.branchUnit
@@ -970,8 +1588,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
                 ? 'rectangular'
                 : restoredViewBase.layoutMode,
           };
-          const { scene, layoutMs } = recomputeScene({
-            tree,
+          const branchUnitConfirmed = restoredUnit !== 'unknown';
+
+          const computed = recomputeScene({
+            sourceTree,
+            tree: activeTree,
             metadata,
             alignment,
             features,
@@ -979,14 +1600,23 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             parsimony: derived.parsimony,
             dateByTipName: derived.dateByTipName,
             searchMatches: derived.searchMatches,
+            sourceCategoryColors: restoredSourceColors,
+            savedSessionJournalMeta: savedJournalMeta,
+            branchUnitConfirmed,
+            fullTreeSnapshot: restoredFullTreeSnapshot,
             viewState: restoredView,
           });
+
           set((prev) => ({
             datasetName: session.name,
             activeDemoId: null,
             busy: false,
             busyMessage: '',
-            tree,
+            viewRevision: prev.viewRevision + 1,
+            sourceTree,
+            topologyOps: restoredTopologyOps,
+            sourceCategoryColors: restoredSourceColors,
+            tree: activeTree,
             metadata,
             alignment,
             features,
@@ -996,15 +1626,43 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             searchMatches: derived.searchMatches,
             searchRegexError: null,
             dateByTipName: derived.dateByTipName,
-            scene,
-            fullTreeSnapshot: hasEmbeddedTree ? null : prev.fullTreeSnapshot,
+            scene: computed.scene,
+            scopedCounts: computed.scopedCounts,
+            preflightReport: computed.preflightReport,
+            pendingJournalPreview: null,
+            journalUndoSnapshot: null,
+            savedSessionJournalMeta: savedJournalMeta,
+            vphyRestoreWarnings: restoreWarnings,
+            lastExportPdfBytes: null,
+            branchUnitConfirmed,
+            fullTreeSnapshot: hasEmbeddedTree ? restoredFullTreeSnapshot : prev.fullTreeSnapshot,
             rootHistory: hasEmbeddedTree ? [] : prev.rootHistory,
             rawTexts: embedded ? { ...embedded } : prev.rawTexts,
             viewState: restoredView,
             cameraResetNonce: embedded ? prev.cameraResetNonce + 1 : prev.cameraResetNonce,
-            metrics: { lastWorkerParseMs: totalParseMs, lastLayoutMs: layoutMs, lastOpLabel: 'Restored .vphy' },
+            metrics: {
+              lastWorkerParseMs: totalParseMs,
+              lastLayoutMs: computed.layoutMs,
+              lastOpLabel: focusFailed
+                ? 'Restored source tree (saved focus unresolved)'
+                : restoredFullTreeSnapshot
+                  ? `Restored focused subtree (${activeTree.tipCount}/${sourceTree.tipCount} tips)`
+                  : 'Restored .vphy',
+            },
           }));
-          showToast(`Restored session "${session.name}"`);
+
+          // Honest fallback toast: NEVER emit an unqualified "Restored session" when saved view/annotations were lost
+          if (focusFailed || restoreWarnings.length > 0) {
+            showToast(
+              `Loaded with ${restoreWarnings.length} unresolved item${restoreWarnings.length === 1 ? '' : 's'} — see restore notice`
+            );
+          } else if (restoredFullTreeSnapshot) {
+            showToast(
+              `Restored "${session.name}" (${activeTree.tipCount}/${sourceTree.tipCount} focused tips)`
+            );
+          } else {
+            showToast(`Restored session "${session.name}"`);
+          }
           return;
         }
 
@@ -1016,6 +1674,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         const recombFile = classified.find((f) => f.kind === 'recombination');
 
         const isNewTree = Boolean(treeFile);
+        let sourceTree = isNewTree ? null : (prevState.sourceTree ?? prevState.tree);
         let tree = prevState.tree;
         let metadata = isNewTree ? null : prevState.metadata;
         let alignment = isNewTree ? null : prevState.alignment;
@@ -1030,7 +1689,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
 
         if (treeFile) {
           const tr = await phyloWorker.call({ type: 'parseTree', text: treeFile.text });
+          if (opToken !== latestTreeOpToken) return;
           tree = tr.data.tree;
+          sourceTree = tr.data.tree;
           metadata = tr.data.autoMetadata;
           totalParseMs += tr.elapsedMs;
           rawTexts = {
@@ -1040,7 +1701,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         }
 
         if (metaFile) {
-          const mr = await phyloWorker.call({ type: 'parseMetadata', text: metaFile.text, tree });
+          // Join metadata against full sourceTree when available so source counts stay accurate even during focus!
+          const mr = await phyloWorker.call({
+            type: 'parseMetadata',
+            text: metaFile.text,
+            tree: sourceTree ?? tree,
+          });
+          if (opToken !== latestTreeOpToken) return;
           metadata = mr.data.metadata;
           totalParseMs += mr.elapsedMs;
           if (rawTexts) rawTexts.metadataText = metaFile.text;
@@ -1048,6 +1715,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
 
         if (fastaFile) {
           const fr = await phyloWorker.call({ type: 'parseFasta', text: fastaFile.text });
+          if (opToken !== latestTreeOpToken) return;
           alignment = fr.data.alignment;
           totalParseMs += fr.elapsedMs;
           if (rawTexts) rawTexts.fastaText = fastaFile.text;
@@ -1055,6 +1723,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
 
         if (gffFile) {
           const gr = await phyloWorker.call({ type: 'parseGff3', text: gffFile.text });
+          if (opToken !== latestTreeOpToken) return;
           features = gr.data.features;
           totalParseMs += gr.elapsedMs;
           if (rawTexts) rawTexts.gff3Text = gffFile.text;
@@ -1062,6 +1731,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
 
         if (recombFile) {
           const rr = await phyloWorker.call({ type: 'parseRecombination', text: recombFile.text });
+          if (opToken !== latestTreeOpToken) return;
           recombination = rr.data.recombination;
           totalParseMs += rr.elapsedMs;
           if (rawTexts) rawTexts.recombinationText = recombFile.text;
@@ -1074,14 +1744,18 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         // Key invariant: HOT-RELOAD metadata WITHOUT resetting rooting, zoom, collapsed clades, or color maps!
         // Conversely, loading a NEW tree resets ALL dataset-scoped styling, pins, spotlight, and custom clades!
         let nextViewState: VphyViewState;
+        let nextSourceCategoryColors = prevState.sourceCategoryColors;
         if (isNewTree) {
           const hasHpd = tree.annotations.some((a) => Boolean(a?.height95Hpd));
-          const tracks = mergeTracksPreservingColors(
-            [],
-            metadata,
-            undefined,
-            DEFAULT_VIEW_STATE.palette ?? 'nature-editorial'
-          );
+          const paletteId = DEFAULT_VIEW_STATE.palette ?? 'nature-editorial';
+          const tracks = mergeTracksPreservingColors([], metadata, undefined, paletteId);
+          nextSourceCategoryColors = metadata
+            ? buildSourceCategoryColorMap(
+                metadata.columns,
+                paletteId,
+                tracks.map((t) => t.column)
+              )
+            : {};
           const layoutMode: TreeLayoutMode =
             hasHpd || tree.branchUnit === 'years' ? 'time-scaled' : 'rectangular';
           const preset: JournalPresetId = alignment ? 'a4-landscape' : 'double-column';
@@ -1106,13 +1780,21 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             showCladeInspector: alignment !== null,
           };
         } else {
-          // Preserve ALL existing view state (rooting, zoom, collapsed clades, existing color maps!)
+          const paletteId = prevState.viewState.palette ?? 'nature-editorial';
           const mergedTracks = mergeTracksPreservingColors(
             prevState.viewState.tracks,
             metadata,
             undefined,
-            prevState.viewState.palette ?? 'nature-editorial'
+            paletteId
           );
+          if (metaFile && metadata) {
+            nextSourceCategoryColors = buildSourceCategoryColorMap(
+              metadata.columns,
+              paletteId,
+              mergedTracks.map((t) => t.column),
+              prevState.sourceCategoryColors
+            );
+          }
           const prevGenomeMode =
             prevState.viewState.genomeTrackMode ??
             (prevState.viewState.showSnpTrack ? 'snp-matrix' : 'off');
@@ -1137,6 +1819,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         }
 
         const derived = await refreshDerivedForTree(tree, metadata, alignment, features, nextViewState);
+        if (opToken !== latestTreeOpToken) return;
         const inferredUnit = inferBranchUnit(tree, derived.tempEst);
         const resolvedBranchUnit: BranchUnit =
           !isNewTree && prevState.viewState.branchUnit === 'years'
@@ -1155,8 +1838,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           branchUnit: resolvedBranchUnit,
           calendarAnchor: resolvedCalendarAnchor,
         };
+        const branchUnitConfirmed = resolvedBranchUnit !== 'unknown';
 
-        const { scene, layoutMs } = recomputeScene({
+        const computed = recomputeScene({
+          sourceTree: sourceTree ?? tree,
           tree,
           metadata,
           alignment,
@@ -1165,6 +1850,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           parsimony: derived.parsimony,
           dateByTipName: derived.dateByTipName,
           searchMatches: derived.searchMatches,
+          sourceCategoryColors: nextSourceCategoryColors,
+          savedSessionJournalMeta: isNewTree ? null : prevState.savedSessionJournalMeta,
+          branchUnitConfirmed,
+          fullTreeSnapshot: isNewTree ? null : prevState.fullTreeSnapshot,
           viewState: finalizedViewState,
         });
 
@@ -1173,6 +1862,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           activeDemoId: null,
           busy: false,
           busyMessage: '',
+          viewRevision: prev.viewRevision + 1,
+          sourceTree: sourceTree ?? tree,
+          topologyOps: isNewTree ? [] : prev.topologyOps,
+          sourceCategoryColors: nextSourceCategoryColors,
           tree,
           metadata,
           alignment,
@@ -1183,7 +1876,14 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           searchMatches: derived.searchMatches,
           searchRegexError: isNewTree ? null : prev.searchRegexError,
           dateByTipName: derived.dateByTipName,
-          scene,
+          scene: computed.scene,
+          scopedCounts: computed.scopedCounts,
+          preflightReport: computed.preflightReport,
+          pendingJournalPreview: isNewTree ? null : prev.pendingJournalPreview,
+          savedSessionJournalMeta: isNewTree ? null : prev.savedSessionJournalMeta,
+          vphyRestoreWarnings: isNewTree ? [] : prev.vphyRestoreWarnings,
+          lastExportPdfBytes: isNewTree ? null : prev.lastExportPdfBytes,
+          branchUnitConfirmed,
           fullTreeSnapshot: isNewTree ? null : prev.fullTreeSnapshot,
           rootHistory: isNewTree ? [] : prev.rootHistory,
           rawTexts,
@@ -1192,7 +1892,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           cameraResetNonce: isNewTree ? prev.cameraResetNonce + 1 : prev.cameraResetNonce,
           metrics: {
             lastWorkerParseMs: totalParseMs,
-            lastLayoutMs: layoutMs,
+            lastLayoutMs: computed.layoutMs,
             lastOpLabel: isNewTree
               ? `Parsed ${tree.tipCount.toLocaleString()} tips (${totalParseMs.toFixed(0)} ms)`
               : 'Hot-reloaded auxiliary data',
@@ -1201,12 +1901,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
 
         if (!isNewTree && metaFile && metadata) {
           showToast(
-            `Hot-reloaded metadata (${metadata.matchReport.matchedCount}/${metadata.matchReport.totalTreeTips} tips matched — view preserved)`
+            `Hot-reloaded metadata (${computed.scopedCounts.active.matchedTips}/${computed.scopedCounts.active.totalTips} active tips matched — view preserved)`
           );
         } else {
           showToast(`Loaded ${files.map((f) => f.name).join(', ')} (${totalParseMs.toFixed(0)} ms)`);
         }
       } catch (err) {
+        if (opToken !== latestTreeOpToken) return;
         set({
           busy: false,
           busyMessage: '',
@@ -1255,14 +1956,42 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         ...syncedGenome,
         ...(touchesPresetStyle ? { editorialPreset: 'custom' as const } : {}),
       };
-      const { scene, layoutMs } = recomputeScene({ ...s, viewState: nextViewState });
-      const shouldRefit =
-        patch.autoFitHeight !== undefined && patch.autoFitHeight !== s.viewState.autoFitHeight;
-      set({
+      const branchUnitConfirmed =
+        patch.branchUnit !== undefined ? patch.branchUnit !== 'unknown' : s.branchUnitConfirmed;
+      const nextGenericDims =
+        (nextViewState.journalProfileId ?? 'generic') === 'generic' &&
+        (patch.widthMm !== undefined ||
+          patch.heightMm !== undefined ||
+          patch.journalPreset !== undefined)
+          ? {
+              journalPreset: nextViewState.journalPreset,
+              widthMm: nextViewState.widthMm,
+              heightMm: nextViewState.heightMm,
+            }
+          : s.genericCustomDimensions;
+
+      const computed = recomputeScene({
+        ...s,
+        branchUnitConfirmed,
+        lastExportPdfBytes: null,
         viewState: nextViewState,
-        scene,
+      });
+      const shouldRefit =
+        (patch.autoFitHeight !== undefined && patch.autoFitHeight !== s.viewState.autoFitHeight) ||
+        (patch.widthMm !== undefined && patch.widthMm !== s.viewState.widthMm) ||
+        (patch.heightMm !== undefined && patch.heightMm !== s.viewState.heightMm);
+
+      set({
+        viewRevision: s.viewRevision + 1,
+        branchUnitConfirmed,
+        genericCustomDimensions: nextGenericDims,
+        lastExportPdfBytes: null,
+        viewState: nextViewState,
+        scene: computed.scene,
+        scopedCounts: computed.scopedCounts,
+        preflightReport: computed.preflightReport,
         cameraResetNonce: shouldRefit ? s.cameraResetNonce + 1 : s.cameraResetNonce,
-        metrics: { ...s.metrics, lastLayoutMs: layoutMs },
+        metrics: { ...s.metrics, lastLayoutMs: computed.layoutMs },
       });
     },
 
@@ -1275,7 +2004,35 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         palette,
         true
       );
-      s.updateViewState({ palette, tracks, editorialPreset: 'custom' });
+      const nextSourceColors = s.metadata
+        ? buildSourceCategoryColorMap(
+            s.metadata.columns,
+            palette,
+            tracks.map((t) => t.column)
+          )
+        : {};
+      const nextViewState: VphyViewState = {
+        ...s.viewState,
+        palette,
+        tracks,
+        editorialPreset: 'custom',
+      };
+      const computed = recomputeScene({
+        ...s,
+        sourceCategoryColors: nextSourceColors,
+        lastExportPdfBytes: null,
+        viewState: nextViewState,
+      });
+      set({
+        viewRevision: s.viewRevision + 1,
+        sourceCategoryColors: nextSourceColors,
+        lastExportPdfBytes: null,
+        viewState: nextViewState,
+        scene: computed.scene,
+        scopedCounts: computed.scopedCounts,
+        preflightReport: computed.preflightReport,
+        metrics: { ...s.metrics, lastLayoutMs: computed.layoutMs },
+      });
     },
 
     applyEditorialPreset: (preset) => {
@@ -1297,41 +2054,118 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         palette,
         true
       );
+      const nextSourceColors = s.metadata
+        ? buildSourceCategoryColorMap(
+            s.metadata.columns,
+            palette,
+            baseTracks.map((t) => t.column),
+            palette === (s.viewState.palette ?? 'nature-editorial') ? s.sourceCategoryColors : undefined
+          )
+        : {};
+
+      const commitPreset = (patch: Partial<VphyViewState>, toastMsg: string) => {
+        const nextViewState: VphyViewState = {
+          ...s.viewState,
+          ...patch,
+        };
+        const computed = recomputeScene({
+          ...s,
+          sourceCategoryColors: nextSourceColors,
+          lastExportPdfBytes: null,
+          viewState: nextViewState,
+        });
+        set({
+          viewRevision: s.viewRevision + 1,
+          sourceCategoryColors: nextSourceColors,
+          lastExportPdfBytes: null,
+          viewState: nextViewState,
+          scene: computed.scene,
+          scopedCounts: computed.scopedCounts,
+          preflightReport: computed.preflightReport,
+          metrics: { ...s.metrics, lastLayoutMs: computed.layoutMs },
+        });
+        showToast(toastMsg);
+      };
+
       const primaryCladeCol =
         lowCardCols.find((c) => /clade|lineage|subclade|genotype|subtype/i.test(c.name)) ??
         lowCardCols[0] ??
         null;
 
+      if (preset === 'study-isolates') {
+        const hiddenTracks = baseTracks.map((t) => ({ ...t, visible: false }));
+        const nextLayout: TreeLayoutMode =
+          s.viewState.layoutMode === 'circular' ? 'rectangular' : s.viewState.layoutMode;
+        const shapeCol =
+          shapeCols.find((c) => /host|species|source|state|region|country|shape/i.test(c.name)) ??
+          shapeCols[0] ??
+          null;
+        commitPreset(
+          {
+            editorialPreset: 'study-isolates',
+            layoutMode: nextLayout,
+            palette,
+            branchGeometry: 'orthogonal',
+            branchStrokePt: 0.7,
+            tipAlignment: 'aligned',
+            branchColorMode: 'clade-consensus',
+            colorBranchesBy: null,
+            tipNodeColorBy: null,
+            tipNodeShapeBy: shapeCol?.name ?? null,
+            horizontalTrackHeaders: true,
+            spotlight: null,
+            supportDisplayMode: 'node-dots',
+            showNodeSupports: true,
+            showCladeWashes: false,
+            branchMutationMode: 'off',
+            genomeTrackMode: 'off',
+            tipLabelMode: 'all',
+            showTipLabels: true,
+            showSnpTrack: false,
+            showGenomeMap: false,
+            tracks: hiddenTracks,
+            // Preserve explicit Study Isolates configuration — NEVER auto-infer from year, country, or search!
+            studyIsolates: s.viewState.studyIsolates ?? { mode: 'off' },
+          },
+          'Applied Study Isolates preset (0.7 pt neutral branches, shape fallback, bold study isolates)'
+        );
+        return;
+      }
+
       if (preset === 'editorial-minimal') {
         const shapeCol =
           shapeCols.find(
-            (c) => c.name !== primaryCladeCol?.name && /host|species|source|state|region|country/i.test(c.name)
+            (c) =>
+              c.name !== primaryCladeCol?.name &&
+              /host|species|source|state|region|country/i.test(c.name)
           ) ??
           shapeCols.find((c) => c.name !== primaryCladeCol?.name) ??
           null;
         const hiddenTracks = baseTracks.map((t) => ({ ...t, visible: false }));
-        s.updateViewState({
-          editorialPreset: 'editorial-minimal',
-          palette,
-          branchGeometry: 'curved',
-          tipAlignment: 'at-tips',
-          branchColorMode: 'fitch-ancestral',
-          colorBranchesBy: primaryCladeCol?.name ?? null,
-          tipNodeColorBy: primaryCladeCol?.name ?? null,
-          tipNodeShapeBy: shapeCol?.name ?? null,
-          spotlight: null,
-          supportDisplayMode: 'node-dots',
-          showNodeSupports: true,
-          showCladeWashes: false,
-          branchMutationMode: 'off',
-          genomeTrackMode: 'off',
-          tipLabelMode: 'auto',
-          showTipLabels: true,
-          showSnpTrack: false,
-          showGenomeMap: false,
-          tracks: hiddenTracks,
-        });
-        showToast('Applied Editorial Minimal preset (curved branches + tip markers)');
+        commitPreset(
+          {
+            editorialPreset: 'editorial-minimal',
+            palette,
+            branchGeometry: 'curved',
+            tipAlignment: 'at-tips',
+            branchColorMode: 'fitch-ancestral',
+            colorBranchesBy: primaryCladeCol?.name ?? null,
+            tipNodeColorBy: primaryCladeCol?.name ?? null,
+            tipNodeShapeBy: shapeCol?.name ?? null,
+            spotlight: null,
+            supportDisplayMode: 'node-dots',
+            showNodeSupports: true,
+            showCladeWashes: false,
+            branchMutationMode: 'off',
+            genomeTrackMode: 'off',
+            tipLabelMode: 'auto',
+            showTipLabels: true,
+            showSnpTrack: false,
+            showGenomeMap: false,
+            tracks: hiddenTracks,
+          },
+          'Applied Editorial Minimal preset (curved branches + tip markers)'
+        );
         return;
       }
 
@@ -1341,11 +2175,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           (s.viewState.focalTipIds?.length ?? 0) > 0 ||
           s.viewState.highlightedTipIds.length > 0;
         const focalCol =
-          lowCardCols.find((c) => /season|year|wave|epoch|clade|lineage|subclade/i.test(c.name)) ??
+          lowCardCols.find((c) => /season|year|wave|epoch|group|clade|lineage|subclade/i.test(c.name)) ??
           lowCardCols[0] ??
           null;
         const candidateVals = (focalCol?.uniqueValues ?? []).filter(
-          (v) => !/^(outgroup|unknown|other|na|none|unassigned)$/i.test(v.trim())
+          (v) => !/^(outgroup|unknown|other|na|none|unassigned|context)$/i.test(v.trim())
         );
         const focalVal =
           candidateVals.length > 0
@@ -1358,7 +2192,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             ? ({ mode: 'metadata', column: focalCol.name, values: [focalVal] } as const)
             : null;
 
-        // Keep at most 2 compact categorical strips so Spotlight dimming reads cleanly without crowding focal labels
+        // Keep at most 2 compact categorical strips so Spotlight callout cells read cleanly
         const keptCols = new Set<string>();
         if (focalCol) keptCols.add(focalCol.name);
         for (const c of shapeCols) {
@@ -1370,28 +2204,29 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           visible: keptCols.has(t.column),
         }));
 
-        s.updateViewState({
-          editorialPreset: 'spotlight-focus',
-          palette,
-          branchGeometry: 'orthogonal',
-          tipAlignment: 'aligned',
-          branchColorMode: 'fitch-ancestral',
-          colorBranchesBy: focalCol?.name ?? s.viewState.colorBranchesBy,
-          tipNodeColorBy: focalCol?.name ?? null,
-          tipNodeShapeBy: null,
-          spotlight,
-          supportDisplayMode: 'node-dots',
-          showNodeSupports: true,
-          showCladeWashes: false,
-          branchMutationMode: 'off',
-          genomeTrackMode: 'off',
-          tipLabelMode: 'auto',
-          showTipLabels: true,
-          showSnpTrack: false,
-          showGenomeMap: false,
-          tracks: spotlightTracks,
-        });
-        showToast(
+        commitPreset(
+          {
+            editorialPreset: 'spotlight-focus',
+            palette,
+            branchGeometry: 'orthogonal',
+            tipAlignment: 'aligned',
+            branchColorMode: 'fitch-ancestral',
+            colorBranchesBy: focalCol?.name ?? s.viewState.colorBranchesBy,
+            tipNodeColorBy: focalCol?.name ?? null,
+            tipNodeShapeBy: null,
+            spotlight,
+            spotlightTrackLayout: s.viewState.spotlightTrackLayout ?? 'callout-cells',
+            supportDisplayMode: 'node-dots',
+            showNodeSupports: true,
+            showCladeWashes: false,
+            branchMutationMode: 'off',
+            genomeTrackMode: 'off',
+            tipLabelMode: 'auto',
+            showTipLabels: true,
+            showSnpTrack: false,
+            showGenomeMap: false,
+            tracks: spotlightTracks,
+          },
           spotlight?.mode === 'metadata'
             ? `Spotlight Focus: ${spotlight.column} = ${spotlight.values.join(', ')}`
             : 'Applied Spotlight Focus preset'
@@ -1404,34 +2239,34 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         const hasGenomeData = s.alignment !== null || s.features.length > 0;
         const nextLayout: TreeLayoutMode =
           s.viewState.layoutMode === 'circular' ? 'rectangular' : s.viewState.layoutMode;
-        s.updateViewState({
-          editorialPreset: 'lineage-mutations',
-          layoutMode: nextLayout,
-          palette,
-          branchGeometry: 'orthogonal',
-          tipAlignment: 'aligned',
-          branchColorMode: 'fitch-ancestral',
-          colorBranchesBy: primaryCladeCol?.name ?? null,
-          tipNodeColorBy: primaryCladeCol?.name ?? null,
-          tipNodeShapeBy: null,
-          spotlight: null,
-          supportDisplayMode: 'node-dots',
-          showNodeSupports: true,
-          showCladeWashes: false,
-          branchMutationMode: s.alignment ? 'major-clades' : 'off',
-          branchMutationFilter:
-            s.alignment?.alphabet === 'aa' || s.features.length > 0 ? 'nonsyn-aa' : 'all-nt',
-          branchMutationSynapomorphiesOnly: true,
-          branchMutationMaxPerBranch: 3,
-          genomeTrackMode: hasGenomeData ? 'lollipop-strip' : 'off',
-          lollipopPosition: 'top',
-          tipLabelMode: 'auto',
-          showTipLabels: true,
-          showSnpTrack: false,
-          showGenomeMap: false,
-          tracks: hiddenTracks,
-        });
-        showToast(
+        commitPreset(
+          {
+            editorialPreset: 'lineage-mutations',
+            layoutMode: nextLayout,
+            palette,
+            branchGeometry: 'orthogonal',
+            tipAlignment: 'aligned',
+            branchColorMode: 'fitch-ancestral',
+            colorBranchesBy: primaryCladeCol?.name ?? null,
+            tipNodeColorBy: primaryCladeCol?.name ?? null,
+            tipNodeShapeBy: null,
+            spotlight: null,
+            supportDisplayMode: 'node-dots',
+            showNodeSupports: true,
+            showCladeWashes: false,
+            branchMutationMode: s.alignment ? 'major-clades' : 'off',
+            branchMutationFilter:
+              s.alignment?.alphabet === 'aa' || s.features.length > 0 ? 'nonsyn-aa' : 'all-nt',
+            branchMutationSynapomorphiesOnly: true,
+            branchMutationMaxPerBranch: 3,
+            genomeTrackMode: hasGenomeData ? 'lollipop-strip' : 'off',
+            lollipopPosition: 'top',
+            tipLabelMode: 'auto',
+            showTipLabels: true,
+            showSnpTrack: false,
+            showGenomeMap: false,
+            tracks: hiddenTracks,
+          },
           hasGenomeData
             ? 'Applied Lineage Mutations preset (inline pills + top Genome Lollipop Strip)'
             : 'Applied Lineage Mutations preset (load FASTA/GFF3 to display branch mutation callouts)'
@@ -1443,30 +2278,32 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         const hiddenTracks = baseTracks.map((t) => ({ ...t, visible: false }));
         const nextLayout: TreeLayoutMode =
           s.viewState.layoutMode === 'circular' ? 'rectangular' : s.viewState.layoutMode;
-        s.updateViewState({
-          editorialPreset: 'classic-monograph',
-          layoutMode: nextLayout,
-          palette: 'monochrome-accent',
-          branchGeometry: 'orthogonal',
-          tipAlignment: 'at-tips',
-          branchColorMode: 'clade-consensus',
-          colorBranchesBy: null,
-          tipNodeColorBy: null,
-          tipNodeShapeBy: null,
-          spotlight: null,
-          supportDisplayMode: 'branch-weight',
-          showNodeSupports: true,
-          supportLabelDisplay: 'off',
-          showCladeWashes: true,
-          branchMutationMode: 'off',
-          genomeTrackMode: 'off',
-          tipLabelMode: 'all',
-          showTipLabels: true,
-          showSnpTrack: false,
-          showGenomeMap: false,
-          tracks: hiddenTracks,
-        });
-        showToast('Applied Classic Monograph preset (Support-by-Weight + soft clade washes)');
+        commitPreset(
+          {
+            editorialPreset: 'classic-monograph',
+            layoutMode: nextLayout,
+            palette: 'monochrome-accent',
+            branchGeometry: 'orthogonal',
+            tipAlignment: 'at-tips',
+            branchColorMode: 'clade-consensus',
+            colorBranchesBy: null,
+            tipNodeColorBy: null,
+            tipNodeShapeBy: null,
+            spotlight: null,
+            supportDisplayMode: 'branch-weight',
+            showNodeSupports: true,
+            supportLabelDisplay: 'off',
+            showCladeWashes: true,
+            branchMutationMode: 'off',
+            genomeTrackMode: 'off',
+            tipLabelMode: 'all',
+            showTipLabels: true,
+            showSnpTrack: false,
+            showGenomeMap: false,
+            tracks: hiddenTracks,
+          },
+          'Applied Classic Monograph preset (Support-by-Weight + soft clade washes)'
+        );
         return;
       }
 
@@ -1479,27 +2316,29 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         if (visible) autoCount++;
         return { ...t, visible };
       });
-      s.updateViewState({
-        editorialPreset: 'surveillance-matrix',
-        palette,
-        branchGeometry: 'orthogonal',
-        tipAlignment: 'aligned',
-        branchColorMode: 'clade-consensus',
-        tipNodeColorBy: null,
-        tipNodeShapeBy: null,
-        spotlight: null,
-        supportDisplayMode: 'node-dots',
-        showNodeSupports: true,
-        showCladeWashes: false,
-        branchMutationMode: 'off',
-        genomeTrackMode: s.alignment !== null ? 'snp-matrix' : 'off',
-        tipLabelMode: 'auto',
-        showTipLabels: true,
-        tracks: matrixTracks,
-        showSnpTrack: s.alignment !== null,
-        showGenomeMap: s.features.length > 0,
-      });
-      showToast('Applied Surveillance Matrix preset');
+      commitPreset(
+        {
+          editorialPreset: 'surveillance-matrix',
+          palette,
+          branchGeometry: 'orthogonal',
+          tipAlignment: 'aligned',
+          branchColorMode: 'clade-consensus',
+          tipNodeColorBy: null,
+          tipNodeShapeBy: null,
+          spotlight: null,
+          supportDisplayMode: 'node-dots',
+          showNodeSupports: true,
+          showCladeWashes: false,
+          branchMutationMode: 'off',
+          genomeTrackMode: s.alignment !== null ? 'snp-matrix' : 'off',
+          tipLabelMode: 'auto',
+          showTipLabels: true,
+          tracks: matrixTracks,
+          showSnpTrack: s.alignment !== null,
+          showGenomeMap: s.features.length > 0,
+        },
+        'Applied Surveillance Matrix preset'
+      );
     },
 
     clearSelections: () => {
@@ -1519,17 +2358,20 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         highlightedTipIds: [],
         searchQuery: '',
       };
-      const { scene, layoutMs } = recomputeScene({
+      const computed = recomputeScene({
         ...s,
         searchMatches: [],
         viewState: nextViewState,
       });
       set({
+        viewRevision: s.viewRevision + 1,
         searchMatches: [],
         searchRegexError: null,
         viewState: nextViewState,
-        scene,
-        metrics: { ...s.metrics, lastLayoutMs: layoutMs },
+        scene: computed.scene,
+        scopedCounts: computed.scopedCounts,
+        preflightReport: computed.preflightReport,
+        metrics: { ...s.metrics, lastLayoutMs: computed.layoutMs },
       });
     },
 
@@ -1543,9 +2385,330 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       set((prev) => ({ cameraResetNonce: prev.cameraResetNonce + 1 }));
     },
 
+    selectJournalProfile: (profileId) => {
+      const s = get();
+      const prevProfileId = s.viewState.journalProfileId ?? 'generic';
+      if (profileId === prevProfileId) {
+        set({ pendingJournalPreview: null });
+        return;
+      }
+
+      const undoSnapshot: Partial<VphyViewState> = {
+        journalProfileId: prevProfileId,
+        journalStage: s.viewState.journalStage ?? null,
+        journalPreset: s.viewState.journalPreset,
+        widthMm: s.viewState.widthMm,
+        heightMm: s.viewState.heightMm,
+        autoFitHeight: s.viewState.autoFitHeight ?? false,
+        tipFontPtOverride: s.viewState.tipFontPtOverride ?? null,
+        keyFontPtOverride: s.viewState.keyFontPtOverride ?? null,
+        panelFontPtOverride: s.viewState.panelFontPtOverride ?? null,
+        branchStrokePt: s.viewState.branchStrokePt ?? null,
+        leaderStrokePtOverride: s.viewState.leaderStrokePtOverride ?? null,
+        showTipLeaderLines: s.viewState.showTipLeaderLines ?? true,
+        branchGeometry: s.viewState.branchGeometry ?? 'orthogonal',
+        horizontalTrackHeaders: s.viewState.horizontalTrackHeaders ?? false,
+        supportDisplayMode: s.viewState.supportDisplayMode ?? 'node-dots',
+        showNodeSupports: s.viewState.showNodeSupports,
+      };
+
+      const savedGenericDims =
+        prevProfileId === 'generic'
+          ? {
+              journalPreset: s.viewState.journalPreset,
+              widthMm: s.viewState.widthMm,
+              heightMm: s.viewState.heightMm,
+            }
+          : s.genericCustomDimensions;
+
+      // Returning to Generic restores remembered custom dimensions and clears journal-only overrides
+      // without touching source data, topology, focus membership, support semantics, or user pins.
+      if (profileId === 'generic') {
+        const restoredDims = savedGenericDims ?? {
+          journalPreset: s.viewState.journalPreset,
+          widthMm: s.viewState.widthMm,
+          heightMm: s.viewState.heightMm,
+        };
+        const nextViewState: VphyViewState = {
+          ...s.viewState,
+          journalProfileId: 'generic',
+          journalStage: null,
+          journalPreset: restoredDims.journalPreset,
+          widthMm: restoredDims.widthMm,
+          heightMm: restoredDims.heightMm,
+          tipFontPtOverride: null,
+          keyFontPtOverride: null,
+          panelFontPtOverride: null,
+          leaderStrokePtOverride: null,
+          horizontalTrackHeaders: false,
+        };
+        const computed = recomputeScene({
+          ...s,
+          savedSessionJournalMeta: null,
+          lastExportPdfBytes: null,
+          viewState: nextViewState,
+        });
+        set({
+          viewRevision: s.viewRevision + 1,
+          pendingJournalPreview: null,
+          journalUndoSnapshot: undoSnapshot,
+          genericCustomDimensions: savedGenericDims,
+          savedSessionJournalMeta: null,
+          lastExportPdfBytes: null,
+          viewState: nextViewState,
+          scene: computed.scene,
+          scopedCounts: computed.scopedCounts,
+          preflightReport: computed.preflightReport,
+          cameraResetNonce: s.cameraResetNonce + 1,
+          metrics: { ...s.metrics, lastLayoutMs: computed.layoutMs },
+        });
+        showToast('Publication target set to Generic (custom dimensions restored)');
+        return;
+      }
+
+      const profile = getJournalProfile(profileId);
+      const nextViewState: VphyViewState = {
+        ...s.viewState,
+        journalProfileId: profileId,
+        journalStage: profile.defaultStage ?? null,
+      };
+      const computed = recomputeScene({
+        ...s,
+        savedSessionJournalMeta:
+          s.savedSessionJournalMeta?.profileId === profileId ? s.savedSessionJournalMeta : null,
+        viewState: nextViewState,
+      });
+      set({
+        viewRevision: s.viewRevision + 1,
+        pendingJournalPreview: { profileId, previousProfileId: prevProfileId },
+        journalUndoSnapshot: undoSnapshot,
+        genericCustomDimensions: savedGenericDims,
+        savedSessionJournalMeta:
+          s.savedSessionJournalMeta?.profileId === profileId ? s.savedSessionJournalMeta : null,
+        viewState: nextViewState,
+        scene: computed.scene,
+        scopedCounts: computed.scopedCounts,
+        preflightReport: computed.preflightReport,
+        metrics: { ...s.metrics, lastLayoutMs: computed.layoutMs },
+      });
+    },
+
+    applyJournalSuggestedSizes: () => {
+      const s = get();
+      const profile = resolveEffectiveJournalProfile(s);
+      const d = profile.defaults;
+      const prevW = s.viewState.widthMm;
+      const prevH = s.viewState.heightMm;
+
+      // Guardrail: If Support-by-Weight is active and the profile recommends >= 1.0 pt strokes (e.g., Nature Comms),
+      // NEVER silently collapse distinct support branch weights to one uniform stroke without warning!
+      const preserveSupportWeight =
+        (s.viewState.supportDisplayMode ?? 'node-dots') === 'branch-weight' &&
+        d.branchStrokePt !== undefined &&
+        d.branchStrokePt >= 1.0;
+
+      const nextViewState: VphyViewState = {
+        ...s.viewState,
+        ...(d.widthMm !== undefined ? { widthMm: d.widthMm } : {}),
+        ...(d.heightMm !== undefined ? { heightMm: d.heightMm } : {}),
+        autoFitHeight: false,
+        tipFontPtOverride: d.tipFontPt ?? null,
+        keyFontPtOverride: d.keyFontPt ?? null,
+        panelFontPtOverride: d.panelFontPt ?? null,
+        branchStrokePt: preserveSupportWeight
+          ? (s.viewState.branchStrokePt ?? null)
+          : (d.branchStrokePt ?? s.viewState.branchStrokePt ?? null),
+        leaderStrokePtOverride: d.leaderStrokePt ?? null,
+        ...(d.showTipLeaderLines !== undefined ? { showTipLeaderLines: d.showTipLeaderLines } : {}),
+        ...(d.branchGeometry !== undefined ? { branchGeometry: d.branchGeometry } : {}),
+        ...(d.horizontalTrackHeaders !== undefined
+          ? { horizontalTrackHeaders: d.horizontalTrackHeaders }
+          : {}),
+      };
+      const computed = recomputeScene({
+        ...s,
+        lastExportPdfBytes: null,
+        viewState: nextViewState,
+      });
+      const sizeChanged = nextViewState.widthMm !== prevW || nextViewState.heightMm !== prevH;
+      set({
+        viewRevision: s.viewRevision + 1,
+        pendingJournalPreview: null,
+        lastExportPdfBytes: null,
+        viewState: nextViewState,
+        scene: computed.scene,
+        scopedCounts: computed.scopedCounts,
+        preflightReport: computed.preflightReport,
+        cameraResetNonce: sizeChanged ? s.cameraResetNonce + 1 : s.cameraResetNonce,
+        metrics: { ...s.metrics, lastLayoutMs: computed.layoutMs },
+      });
+      if (preserveSupportWeight) {
+        showToast(
+          `Applied ${profile.shortName} sizes — Support-by-Weight kept intact (switch to Node Dots or Numerals in Preflight for ≥1 pt uniform strokes)`
+        );
+      } else {
+        showToast(`Applied ${profile.shortName} suggested layout & typography sizes`);
+      }
+    },
+
+    keepJournalSettings: () => {
+      const s = get();
+      const profile = resolveEffectiveJournalProfile(s);
+      set({ pendingJournalPreview: null });
+      showToast(`Kept current dimensions & styles — Preflight reflects ${profile.shortName} rules`);
+    },
+
+    undoJournalProfileChange: () => {
+      const s = get();
+      if (!s.journalUndoSnapshot) {
+        set({ pendingJournalPreview: null });
+        return;
+      }
+      const nextViewState: VphyViewState = {
+        ...s.viewState,
+        ...s.journalUndoSnapshot,
+      };
+      const computed = recomputeScene({
+        ...s,
+        lastExportPdfBytes: null,
+        viewState: nextViewState,
+      });
+      set({
+        viewRevision: s.viewRevision + 1,
+        pendingJournalPreview: null,
+        journalUndoSnapshot: null,
+        lastExportPdfBytes: null,
+        viewState: nextViewState,
+        scene: computed.scene,
+        scopedCounts: computed.scopedCounts,
+        preflightReport: computed.preflightReport,
+        cameraResetNonce: s.cameraResetNonce + 1,
+        metrics: { ...s.metrics, lastLayoutMs: computed.layoutMs },
+      });
+      showToast('Reverted publication profile change');
+    },
+
+    setJournalStage: (stageId) => {
+      get().updateViewState({ journalStage: stageId });
+    },
+
+    setJournalRuleOverride: (override) => {
+      const s = get();
+      const existing = s.viewState.journalRuleOverrides ?? [];
+      const filtered = existing.filter((o) => o.ruleId !== override.ruleId);
+      s.updateViewState({ journalRuleOverrides: [...filtered, override] });
+      showToast(`Saved project-local override for "${override.ruleId}"`);
+    },
+
+    removeJournalRuleOverride: (ruleId) => {
+      const s = get();
+      const existing = s.viewState.journalRuleOverrides ?? [];
+      s.updateViewState({
+        journalRuleOverrides: existing.filter((o) => o.ruleId !== ruleId),
+      });
+    },
+
+    getSavedJournalDiffs: () => {
+      const s = get();
+      const saved = s.savedSessionJournalMeta;
+      if (!saved || !saved.savedProfileSpec) return [];
+      const latest = getJournalProfile(saved.profileId);
+      return compareJournalProfileSpecs(saved.savedProfileSpec, latest);
+    },
+
+    updateSavedJournalRulesToLatest: () => {
+      const s = get();
+      if (!s.savedSessionJournalMeta) return;
+      const computed = recomputeScene({
+        ...s,
+        savedSessionJournalMeta: null,
+      });
+      set({
+        viewRevision: s.viewRevision + 1,
+        savedSessionJournalMeta: null,
+        scene: computed.scene,
+        scopedCounts: computed.scopedCounts,
+        preflightReport: computed.preflightReport,
+        metrics: { ...s.metrics, lastLayoutMs: computed.layoutMs },
+      });
+      showToast(`Updated journal rules to registry revision ${JOURNAL_REGISTRY_REVISION}`);
+    },
+
+    runPreflightQuickAction: (actionId) => {
+      const s = get();
+      switch (actionId) {
+        case 'apply-journal-sizes':
+          s.applyJournalSuggestedSizes();
+          return;
+        case 'disable-optional-leaders':
+          s.updateViewState({ showTipLeaderLines: false, leaderStrokePtOverride: null });
+          showToast('Disabled optional tip leader lines');
+          return;
+        case 'switch-support-dots':
+          s.updateViewState({ supportDisplayMode: 'node-dots', showNodeSupports: true });
+          showToast('Switched node supports to Node Dots');
+          return;
+        case 'switch-support-numerals':
+          s.updateViewState({ supportDisplayMode: 'numerals-only', showNodeSupports: true });
+          showToast('Switched node supports to Numerals');
+          return;
+        case 'enable-horizontal-headers':
+          s.updateViewState({ horizontalTrackHeaders: true });
+          showToast('Switched track headers to horizontal orientation');
+          return;
+        case 'enable-spotlight-focus':
+          s.applyEditorialPreset('spotlight-focus');
+          return;
+        case 'enable-clade-brackets': {
+          const catCol = (s.metadata?.columns ?? []).find(
+            (c) =>
+              c.kind === 'categorical' &&
+              (c.uniqueValues?.length ?? 0) >= 2 &&
+              (c.uniqueValues?.length ?? 0) <= 12
+          );
+          s.updateViewState({
+            tipLabelMode: 'clade-brackets',
+            bracketColumn: s.viewState.bracketColumn ?? catCol?.name ?? null,
+          });
+          showToast('Switched tip labels to Clade Brackets');
+          return;
+        }
+        case 'enable-tall-atlas': {
+          const minNeeded = s.preflightReport?.fitFeasibility.minRequiredPageHeightMm ?? 280;
+          s.updateViewState({
+            autoFitHeight: true,
+            heightMm: Math.min(1200, Math.max(s.viewState.heightMm, minNeeded)),
+          });
+          showToast('Enabled tall Supplementary Atlas height');
+          return;
+        }
+        case 'pin-transient-spotlight':
+          s.pinTransientSpotlightSamples();
+          return;
+        case 'open-study-isolates':
+          showToast('Configure Study Isolates under Label Format in the left sidebar');
+          if (typeof document !== 'undefined') {
+            document
+              .querySelector('[data-testid="study-isolates-section"]')
+              ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+          return;
+        case 'fix-panel-label-lowercase': {
+          const current = (s.viewState.panelLabel ?? '').trim();
+          if (current) {
+            const cleaned = current.toLowerCase().replace(/[^a-z]/g, '').slice(0, 1) || 'a';
+            s.updateViewState({ panelLabel: cleaned });
+            showToast(`Updated panel label to lowercase "${cleaned}"`);
+          }
+          return;
+        }
+      }
+    },
+
     setLayoutMode: (layoutMode) => {
       const s = get();
-      const effUnit = s.scene?.effectiveBranchUnit ?? s.viewState.branchUnit ?? s.tree?.branchUnit ?? 'unknown';
+      const effUnit =
+        s.scene?.effectiveBranchUnit ?? s.viewState.branchUnit ?? s.tree?.branchUnit ?? 'unknown';
       if (layoutMode === 'time-scaled' && effUnit !== 'years') {
         showToast(
           'Time-Scaled layout requires a time-scaled tree (branch lengths in years, e.g., BEAST or TreeTime).'
@@ -1637,7 +2800,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         s.updateViewState({ referenceTipName: cleaned });
         return;
       }
-      set({ busy: true, busyMessage: cleaned ? `Re-indexing sites to ${cleaned}…` : 'Re-indexing alignment columns…' });
+      const opToken = ++latestTreeOpToken;
+      set({
+        busy: true,
+        busyMessage: cleaned ? `Re-indexing sites to ${cleaned}…` : 'Re-indexing alignment columns…',
+      });
       try {
         const res = await phyloWorker.call({
           type: 'reconstructParsimony',
@@ -1646,26 +2813,33 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           features: s.features,
           referenceTipName: cleaned,
         });
+        if (opToken !== latestTreeOpToken) return;
         const parsimony = res.data.parsimony;
-        const { scene, layoutMs } = recomputeScene({
+        const computed = recomputeScene({
           ...s,
           parsimony,
+          lastExportPdfBytes: null,
           viewState: nextViewState,
         });
-        set({
+        set((prev) => ({
           busy: false,
           busyMessage: '',
+          viewRevision: prev.viewRevision + 1,
           parsimony,
+          lastExportPdfBytes: null,
           viewState: nextViewState,
-          scene,
-          metrics: { ...s.metrics, lastWorkerParseMs: res.elapsedMs, lastLayoutMs: layoutMs },
-        });
+          scene: computed.scene,
+          scopedCounts: computed.scopedCounts,
+          preflightReport: computed.preflightReport,
+          metrics: { ...prev.metrics, lastWorkerParseMs: res.elapsedMs, lastLayoutMs: computed.layoutMs },
+        }));
         showToast(
           cleaned
             ? `Site numbering anchored to ${cleaned}`
             : 'Site numbering reset to alignment columns'
         );
       } catch (err) {
+        if (opToken !== latestTreeOpToken) return;
         set({ busy: false, busyMessage: '', error: (err as Error).message });
       }
     },
@@ -1683,27 +2857,37 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         return;
       }
 
+      const searchToken = ++latestSearchToken;
+      const targetTree = s.tree;
       let searchMatches: readonly TreeSearchMatch[] = [];
-      if (s.tree && query.trim()) {
+      if (targetTree && query.trim()) {
         const res = await phyloWorker.call({
           type: 'searchTree',
-          tree: s.tree,
+          tree: targetTree,
           query,
           metadata: s.metadata,
         });
+        // Discard stale search replies if a newer search OR tree mutation committed while worker was running
+        if (searchToken !== latestSearchToken || get().tree !== targetTree) return;
         searchMatches = res.data.matches;
       }
-      const { scene, layoutMs } = recomputeScene({
-        ...s,
+      const cur = get();
+      if (cur.tree !== targetTree) return;
+      const committedView: VphyViewState = { ...cur.viewState, searchQuery: query };
+      const computed = recomputeScene({
+        ...cur,
         searchMatches,
-        viewState: nextViewState,
+        viewState: committedView,
       });
       set({
+        viewRevision: cur.viewRevision + 1,
         searchMatches,
         searchRegexError: null,
-        viewState: nextViewState,
-        scene,
-        metrics: { ...s.metrics, lastLayoutMs: layoutMs },
+        viewState: committedView,
+        scene: computed.scene,
+        scopedCounts: computed.scopedCounts,
+        preflightReport: computed.preflightReport,
+        metrics: { ...cur.metrics, lastLayoutMs: computed.layoutMs },
       });
     },
 
@@ -1741,6 +2925,45 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       if (cur.has(nodeId)) cur.delete(nodeId);
       else cur.add(nodeId);
       s.updateViewState({ focalTipIds: Array.from(cur) });
+    },
+
+    pinTransientSpotlightSamples: () => {
+      const s = get();
+      const transientIds = getTransientSpotlightTipIds(s);
+      if (transientIds.length === 0) return;
+      const merged = new Set<number>(s.viewState.focalTipIds ?? []);
+      for (const id of transientIds) merged.add(id);
+      const nextSpotlight =
+        s.viewState.spotlight && s.viewState.spotlight.mode !== 'off'
+          ? s.viewState.spotlight
+          : ({ mode: 'selection' } as const);
+      s.updateViewState({
+        focalTipIds: Array.from(merged),
+        spotlight: nextSpotlight,
+      });
+      showToast(
+        `Pinned ${transientIds.length} sample${transientIds.length === 1 ? '' : 's'} into persistent Spotlight (preserved in Clean Figure)`
+      );
+    },
+
+    togglePinStudyIsolate: (tipId) => {
+      const s = get();
+      const cleaned = tipId.trim();
+      if (!cleaned) return;
+      const cur = s.viewState.studyIsolates;
+      const setIds = new Set<string>(cur?.mode === 'pinned' ? (cur.tipIds ?? []) : []);
+      const wasPinned = setIds.has(cleaned);
+      if (wasPinned) setIds.delete(cleaned);
+      else setIds.add(cleaned);
+      const nextArr = Array.from(setIds);
+      s.updateViewState({
+        studyIsolates: nextArr.length > 0 ? { mode: 'pinned', tipIds: nextArr } : { mode: 'off' },
+      });
+      showToast(
+        wasPinned
+          ? `Removed "${cleaned}" from Study Isolates`
+          : `Marked "${cleaned}" as a Study Isolate (bold)`
+      );
     },
 
     clearFocalTips: () => {
@@ -1782,57 +3005,28 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       s.updateViewState({ customCladeLabels: nextLabels });
     },
 
-    getGeneratedCaption: () => {
+    getStructuredCaption: () => {
       const s = get();
-      if (!s.tree || !s.scene) return '';
-      const vs = s.viewState;
-      const sc = s.scene;
-      const hasBeastHpd = s.tree.annotations.some((a) => Boolean(a?.height95Hpd));
-      return generateFigureCaption({
-        tipCount: s.tree.tipCount,
-        collapsedCladeCount: sc.stats.collapsedClades,
-        layoutMode: sc.layoutMode,
-        branchGeometry: sc.branchGeometry,
-        widthMm: sc.widthMm,
-        heightMm: sc.heightMm,
-        branchUnit: sc.effectiveBranchUnit,
-        supportDisplayMode: sc.supportDisplayMode,
-        supportType: sc.effectiveSupportType,
-        supportScale: sc.effectiveSupportScale,
-        supportThreshold: vs.supportThreshold,
-        hasHpdBars: Boolean(vs.showHpdBars && hasBeastHpd && sc.layoutMode !== 'circular'),
-        palette: sc.palette,
-        colorBranchesBy: vs.colorBranchesBy,
-        branchColorMode: sc.branchColorMode,
-        tipNodeColorBy: vs.tipNodeColorBy,
-        tipNodeShapeBy: vs.tipNodeShapeBy,
-        visibleTrackColumns: vs.tracks.filter((t) => t.visible).map((t) => t.column),
-        bracketSummary: sc.bracketSummary,
-        spotlight: sc.spotlightActive ? vs.spotlight : null,
-        spotlightCount: sc.spotlightCount,
-        branchMutationMode: sc.branchMutationMode,
-        branchMutationFilter:
-          vs.branchMutationFilter ??
-          (s.alignment?.alphabet === 'aa' || s.features.length > 0 ? 'nonsyn-aa' : 'all-nt'),
-        branchMutationSynapomorphiesOnly: vs.branchMutationSynapomorphiesOnly ?? true,
-        branchMutationMaxPerBranch: vs.branchMutationMaxPerBranch ?? 3,
-        displayedMutationPillCount: sc.stats.mutationPillCount,
-        genomeTrackMode: sc.genomeTrackMode,
-        snpTrackMode: vs.snpTrackMode,
-        genomeLengthBp: s.alignment?.length ?? null,
-        genomeWindow: vs.genomeWindow,
-        hasGff3Features: s.features.length > 0,
-        alignmentAlphabet: s.alignment?.alphabet,
-        compressLongBranches: Boolean(vs.compressLongBranches),
-        truncatedBranchCount: sc.truncatedBranchCount,
-        referenceTipName: vs.referenceTipName ?? null,
-        subtreeInfo: s.fullTreeSnapshot
-          ? {
-              extractedTips: s.tree.tipCount,
-              fullTreeTips: s.fullTreeSnapshot.tree.tipCount,
-            }
-          : null,
-      });
+      if (!s.tree) {
+        return { text: '', wordCount: 0, clauses: [], omittedPrompts: [] };
+      }
+      const exportScene = buildSceneForState(s, { forExport: true }) ?? s.scene;
+      if (!exportScene) {
+        return { text: '', wordCount: 0, clauses: [], omittedPrompts: [] };
+      }
+      return generateStructuredCaption(buildCaptionInputFromState(s, exportScene));
+    },
+
+    getGeneratedCaption: () => {
+      return get().getStructuredCaption().text;
+    },
+
+    getGeneratedAltText: () => {
+      const s = get();
+      if (!s.tree) return '';
+      const exportScene = buildSceneForState(s, { forExport: true }) ?? s.scene;
+      if (!exportScene) return '';
+      return generateAltText(buildCaptionInputFromState(s, exportScene));
     },
 
     copyFigureCaption: async () => {
@@ -1845,13 +3039,70 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       } catch {
         // Ignore clipboard permission errors in headless environments; caller still receives caption text
       }
-      showToast('Copied figure caption & methods snippet');
+      showToast('Copied structured figure caption');
       return caption;
+    },
+
+    copyAltText: async () => {
+      const altText = get().getGeneratedAltText();
+      if (!altText) return '';
+      try {
+        if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(altText);
+        }
+      } catch {
+        // Ignore clipboard permission errors in headless environments
+      }
+      showToast('Copied concise alt-text draft');
+      return altText;
+    },
+
+    copyTechReport: async () => {
+      const s = get();
+      const report = buildPrivacySafeTechReport({
+        counts: s.scopedCounts,
+        layoutMode: s.viewState.layoutMode,
+        widthMm: s.scene?.widthMm ?? s.viewState.widthMm,
+        heightMm: s.scene?.heightMm ?? s.viewState.heightMm,
+        visibleTrackCount: s.viewState.tracks.filter((t) => t.visible).length,
+        hasAlignment: s.alignment !== null,
+        alignmentLength: s.alignment?.length ?? null,
+        journalProfileId: s.viewState.journalProfileId ?? 'generic',
+        journalStage: s.viewState.journalStage ?? null,
+        journalRegistryRevision: s.savedSessionJournalMeta?.revision ?? JOURNAL_REGISTRY_REVISION,
+        viewRevision: s.viewRevision,
+        lastWorkerParseMs: s.metrics.lastWorkerParseMs,
+        lastLayoutMs: s.metrics.lastLayoutMs,
+        userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : undefined,
+        viewportPx:
+          typeof window !== 'undefined' ? [window.innerWidth, window.innerHeight] : null,
+      });
+      try {
+        if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(report);
+        }
+      } catch {
+        // Ignore clipboard permission errors in headless environments
+      }
+      showToast('Copied privacy-safe technical report (no sample IDs or paths)');
+      return report;
+    },
+
+    getVphyDataScopeSummary: () => {
+      const s = get();
+      const base = estimateEmbeddedDataSummary(s.rawTexts);
+      return {
+        ...base,
+        isSubset: s.scopedCounts.active.isSubset,
+        activeTips: s.scopedCounts.active.totalTips,
+        sourceTips: s.scopedCounts.source.totalTips,
+      };
     },
 
     runMidpointRoot: async () => {
       const s = get();
       if (!s.tree) return;
+      const opToken = ++latestTreeOpToken;
       const prevSnapshot: RootHistoryEntry = {
         tree: s.tree,
         collapsedNodeIds: s.viewState.collapsedNodeIds,
@@ -1859,12 +3110,15 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         customCladeLabels: s.viewState.customCladeLabels ?? {},
         branchUnit: s.viewState.branchUnit ?? s.tree.branchUnit,
         calendarAnchor: s.viewState.calendarAnchor ?? s.tree.calendarAnchor ?? null,
+        topologyOps: s.topologyOps,
         label: 'Midpoint root',
         previousFullTreeSnapshot: s.fullTreeSnapshot,
       };
+      const nextTopologyOps: readonly VphyTopologyOp[] = [...s.topologyOps, { op: 'midpoint-root' }];
       set({ busy: true, busyMessage: 'Midpoint rooting…' });
       try {
         const res = await phyloWorker.call({ type: 'midpointRoot', tree: s.tree });
+        if (opToken !== latestTreeOpToken) return;
         const nextViewState: VphyViewState = {
           ...s.viewState,
           collapsedNodeIds: [],
@@ -1879,32 +3133,45 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           s.features,
           nextViewState
         );
+        if (opToken !== latestTreeOpToken) return;
         const inferred = inferBranchUnit(res.data.tree, derived.tempEst);
         const preservedUnit: BranchUnit =
           s.viewState.branchUnit === 'years' ? 'years' : inferred.branchUnit;
         const finalView: VphyViewState = {
           ...nextViewState,
           branchUnit: preservedUnit,
-          calendarAnchor: inferred.calendarAnchor ?? s.viewState.calendarAnchor ?? res.data.tree.calendarAnchor ?? null,
+          calendarAnchor:
+            inferred.calendarAnchor ?? s.viewState.calendarAnchor ?? res.data.tree.calendarAnchor ?? null,
         };
-        const { scene, layoutMs } = recomputeScene({
+        const computed = recomputeScene({
           ...s,
           tree: res.data.tree,
           ...derived,
+          lastExportPdfBytes: null,
           viewState: finalView,
         });
         set((prev) => ({
           busy: false,
           busyMessage: '',
+          viewRevision: prev.viewRevision + 1,
+          topologyOps: nextTopologyOps,
           tree: res.data.tree,
           rootHistory: [...prev.rootHistory.slice(-14), prevSnapshot],
           ...derived,
+          lastExportPdfBytes: null,
           viewState: finalView,
-          scene,
-          metrics: { lastWorkerParseMs: res.elapsedMs, lastLayoutMs: layoutMs, lastOpLabel: 'Midpoint rooted' },
+          scene: computed.scene,
+          scopedCounts: computed.scopedCounts,
+          preflightReport: computed.preflightReport,
+          metrics: {
+            lastWorkerParseMs: res.elapsedMs,
+            lastLayoutMs: computed.layoutMs,
+            lastOpLabel: 'Midpoint rooted',
+          },
         }));
         showToast(`Midpoint rooted (${res.elapsedMs.toFixed(1)} ms)`);
       } catch (err) {
+        if (opToken !== latestTreeOpToken) return;
         set({ busy: false, busyMessage: '', error: (err as Error).message });
       }
     },
@@ -1912,6 +3179,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     runRerootAtBranch: async (childNodeIndex, fraction = 0.5) => {
       const s = get();
       if (!s.tree || childNodeIndex === s.tree.rootIndex) return;
+      const opToken = ++latestTreeOpToken;
+      const cladeTipIds = getDescendantTipIds(s.tree, childNodeIndex);
       const prevSnapshot: RootHistoryEntry = {
         tree: s.tree,
         collapsedNodeIds: s.viewState.collapsedNodeIds,
@@ -1919,9 +3188,14 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         customCladeLabels: s.viewState.customCladeLabels ?? {},
         branchUnit: s.viewState.branchUnit ?? s.tree.branchUnit,
         calendarAnchor: s.viewState.calendarAnchor ?? s.tree.calendarAnchor ?? null,
+        topologyOps: s.topologyOps,
         label: `Branch #${childNodeIndex} reroot`,
         previousFullTreeSnapshot: s.fullTreeSnapshot,
       };
+      const nextTopologyOps: readonly VphyTopologyOp[] = [
+        ...s.topologyOps,
+        { op: 'reroot-branch', cladeTipIds, fraction },
+      ];
       set({ busy: true, busyMessage: 'Rerooting on selected branch…' });
       try {
         const res = await phyloWorker.call({
@@ -1930,6 +3204,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           childNodeIndex,
           fraction,
         });
+        if (opToken !== latestTreeOpToken) return;
         const nextViewState: VphyViewState = {
           ...s.viewState,
           collapsedNodeIds: [],
@@ -1944,32 +3219,45 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           s.features,
           nextViewState
         );
+        if (opToken !== latestTreeOpToken) return;
         const inferred = inferBranchUnit(res.data.tree, derived.tempEst);
         const preservedUnit: BranchUnit =
           s.viewState.branchUnit === 'years' ? 'years' : inferred.branchUnit;
         const finalView: VphyViewState = {
           ...nextViewState,
           branchUnit: preservedUnit,
-          calendarAnchor: inferred.calendarAnchor ?? s.viewState.calendarAnchor ?? res.data.tree.calendarAnchor ?? null,
+          calendarAnchor:
+            inferred.calendarAnchor ?? s.viewState.calendarAnchor ?? res.data.tree.calendarAnchor ?? null,
         };
-        const { scene, layoutMs } = recomputeScene({
+        const computed = recomputeScene({
           ...s,
           tree: res.data.tree,
           ...derived,
+          lastExportPdfBytes: null,
           viewState: finalView,
         });
         set((prev) => ({
           busy: false,
           busyMessage: '',
+          viewRevision: prev.viewRevision + 1,
+          topologyOps: nextTopologyOps,
           tree: res.data.tree,
           rootHistory: [...prev.rootHistory.slice(-14), prevSnapshot],
           ...derived,
+          lastExportPdfBytes: null,
           viewState: finalView,
-          scene,
-          metrics: { lastWorkerParseMs: res.elapsedMs, lastLayoutMs: layoutMs, lastOpLabel: 'Rerooted branch' },
+          scene: computed.scene,
+          scopedCounts: computed.scopedCounts,
+          preflightReport: computed.preflightReport,
+          metrics: {
+            lastWorkerParseMs: res.elapsedMs,
+            lastLayoutMs: computed.layoutMs,
+            lastOpLabel: 'Rerooted branch',
+          },
         }));
         showToast('Rerooted tree on selected branch');
       } catch (err) {
+        if (opToken !== latestTreeOpToken) return;
         set({ busy: false, busyMessage: '', error: (err as Error).message });
       }
     },
@@ -1977,6 +3265,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     extractCladeSubtree: async (nodeId) => {
       const s = get();
       if (!s.tree || s.tree.isTip[nodeId] || nodeId === s.tree.rootIndex) return;
+      const opToken = ++latestTreeOpToken;
+      const cladeTipIds = getDescendantTipIds(s.tree, nodeId);
       const currentSnap: FullTreeSnapshot = {
         tree: s.tree,
         collapsedNodeIds: s.viewState.collapsedNodeIds,
@@ -1984,6 +3274,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         customCladeLabels: s.viewState.customCladeLabels ?? {},
         branchUnit: s.viewState.branchUnit ?? s.tree.branchUnit,
         calendarAnchor: s.viewState.calendarAnchor ?? s.tree.calendarAnchor ?? null,
+        topologyOps: s.topologyOps,
       };
       const prevSnapshot: RootHistoryEntry = {
         ...currentSnap,
@@ -1991,6 +3282,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         previousFullTreeSnapshot: s.fullTreeSnapshot,
       };
       const nextFullTreeSnapshot = s.fullTreeSnapshot ?? currentSnap;
+      const nextTopologyOps: readonly VphyTopologyOp[] = [
+        ...s.topologyOps,
+        { op: 'focus-subtree', cladeTipIds },
+      ];
       set({ busy: true, busyMessage: 'Extracting clade subtree…' });
       try {
         const res = await phyloWorker.call({
@@ -1998,6 +3293,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           tree: s.tree,
           cladeNodeIndex: nodeId,
         });
+        if (opToken !== latestTreeOpToken) return;
         const subTree = res.data.tree;
         const nextViewState: VphyViewState = {
           ...s.viewState,
@@ -2015,6 +3311,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           s.features,
           nextViewState
         );
+        if (opToken !== latestTreeOpToken) return;
         const inferred = inferBranchUnit(subTree, derived.tempEst);
         const preservedUnit: BranchUnit =
           s.viewState.branchUnit === 'years' ? 'years' : inferred.branchUnit;
@@ -2024,25 +3321,32 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           calendarAnchor:
             inferred.calendarAnchor ?? s.viewState.calendarAnchor ?? subTree.calendarAnchor ?? null,
         };
-        const { scene, layoutMs } = recomputeScene({
+        const computed = recomputeScene({
           ...s,
           tree: subTree,
+          fullTreeSnapshot: nextFullTreeSnapshot,
           ...derived,
+          lastExportPdfBytes: null,
           viewState: finalView,
         });
         set((prev) => ({
           busy: false,
           busyMessage: '',
+          viewRevision: prev.viewRevision + 1,
+          topologyOps: nextTopologyOps,
           tree: subTree,
           fullTreeSnapshot: nextFullTreeSnapshot,
           rootHistory: [...prev.rootHistory.slice(-14), prevSnapshot],
           ...derived,
+          lastExportPdfBytes: null,
           viewState: finalView,
-          scene,
+          scene: computed.scene,
+          scopedCounts: computed.scopedCounts,
+          preflightReport: computed.preflightReport,
           cameraResetNonce: prev.cameraResetNonce + 1,
           metrics: {
             lastWorkerParseMs: res.elapsedMs,
-            lastLayoutMs: layoutMs,
+            lastLayoutMs: computed.layoutMs,
             lastOpLabel: `Focused subtree (${subTree.tipCount} tips)`,
           },
         }));
@@ -2050,6 +3354,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           `Focused subtree (${subTree.tipCount}/${nextFullTreeSnapshot.tree.tipCount} tips) — Return to Full Tree anytime`
         );
       } catch (err) {
+        if (opToken !== latestTreeOpToken) return;
         set({ busy: false, busyMessage: '', error: (err as Error).message });
       }
     },
@@ -2057,6 +3362,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     returnToFullTree: async () => {
       const s = get();
       if (!s.fullTreeSnapshot || !s.tree) return;
+      const opToken = ++latestTreeOpToken;
       const target = s.fullTreeSnapshot;
       const prevSnapshot: RootHistoryEntry = {
         tree: s.tree,
@@ -2065,6 +3371,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         customCladeLabels: s.viewState.customCladeLabels ?? {},
         branchUnit: s.viewState.branchUnit ?? s.tree.branchUnit,
         calendarAnchor: s.viewState.calendarAnchor ?? s.tree.calendarAnchor ?? null,
+        topologyOps: s.topologyOps,
         label: 'Return to full tree',
         previousFullTreeSnapshot: s.fullTreeSnapshot,
       };
@@ -2088,30 +3395,39 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           s.features,
           nextViewState
         );
-        const { scene, layoutMs } = recomputeScene({
+        if (opToken !== latestTreeOpToken) return;
+        const computed = recomputeScene({
           ...s,
           tree: target.tree,
+          fullTreeSnapshot: null,
           ...derived,
+          lastExportPdfBytes: null,
           viewState: nextViewState,
         });
         set((prev) => ({
           busy: false,
           busyMessage: '',
+          viewRevision: prev.viewRevision + 1,
+          topologyOps: target.topologyOps,
           tree: target.tree,
           fullTreeSnapshot: null,
           rootHistory: [...prev.rootHistory.slice(-14), prevSnapshot],
           ...derived,
+          lastExportPdfBytes: null,
           viewState: nextViewState,
-          scene,
+          scene: computed.scene,
+          scopedCounts: computed.scopedCounts,
+          preflightReport: computed.preflightReport,
           cameraResetNonce: prev.cameraResetNonce + 1,
           metrics: {
             lastWorkerParseMs: 0,
-            lastLayoutMs: layoutMs,
+            lastLayoutMs: computed.layoutMs,
             lastOpLabel: `Returned to full tree (${target.tree.tipCount} tips)`,
           },
         }));
         showToast(`Returned to full tree (${target.tree.tipCount.toLocaleString()} tips)`);
       } catch (err) {
+        if (opToken !== latestTreeOpToken) return;
         set({ busy: false, busyMessage: '', error: (err as Error).message });
       }
     },
@@ -2127,6 +3443,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         showToast('Cannot prune — at least 2 tips must remain in the phylogeny');
         return;
       }
+      const opToken = ++latestTreeOpToken;
+      const prunedTipNames = validTips
+        .map((id) => s.tree!.names[id] ?? '')
+        .filter((n) => n.length > 0);
       const prevSnapshot: RootHistoryEntry = {
         tree: s.tree,
         collapsedNodeIds: s.viewState.collapsedNodeIds,
@@ -2134,9 +3454,14 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         customCladeLabels: s.viewState.customCladeLabels ?? {},
         branchUnit: s.viewState.branchUnit ?? s.tree.branchUnit,
         calendarAnchor: s.viewState.calendarAnchor ?? s.tree.calendarAnchor ?? null,
+        topologyOps: s.topologyOps,
         label: reasonLabel ?? `Prune ${validTips.length} tip${validTips.length === 1 ? '' : 's'}`,
         previousFullTreeSnapshot: s.fullTreeSnapshot,
       };
+      const nextTopologyOps: readonly VphyTopologyOp[] = [
+        ...s.topologyOps,
+        { op: 'prune-tips', tipIds: prunedTipNames, reason: reasonLabel },
+      ];
       set({ busy: true, busyMessage: `Pruning ${validTips.length} tip(s)…` });
       try {
         const res = await phyloWorker.call({
@@ -2144,6 +3469,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           tree: s.tree,
           tipIndices: validTips,
         });
+        if (opToken !== latestTreeOpToken) return;
         const prunedTree = res.data.tree;
         const nextViewState: VphyViewState = {
           ...s.viewState,
@@ -2161,6 +3487,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           s.features,
           nextViewState
         );
+        if (opToken !== latestTreeOpToken) return;
         const inferred = inferBranchUnit(prunedTree, derived.tempEst);
         const preservedUnit: BranchUnit =
           s.viewState.branchUnit === 'years' ? 'years' : inferred.branchUnit;
@@ -2170,23 +3497,29 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           calendarAnchor:
             inferred.calendarAnchor ?? s.viewState.calendarAnchor ?? prunedTree.calendarAnchor ?? null,
         };
-        const { scene, layoutMs } = recomputeScene({
+        const computed = recomputeScene({
           ...s,
           tree: prunedTree,
           ...derived,
+          lastExportPdfBytes: null,
           viewState: finalView,
         });
         set((prev) => ({
           busy: false,
           busyMessage: '',
+          viewRevision: prev.viewRevision + 1,
+          topologyOps: nextTopologyOps,
           tree: prunedTree,
           rootHistory: [...prev.rootHistory.slice(-14), prevSnapshot],
           ...derived,
+          lastExportPdfBytes: null,
           viewState: finalView,
-          scene,
+          scene: computed.scene,
+          scopedCounts: computed.scopedCounts,
+          preflightReport: computed.preflightReport,
           metrics: {
             lastWorkerParseMs: res.elapsedMs,
-            lastLayoutMs: layoutMs,
+            lastLayoutMs: computed.layoutMs,
             lastOpLabel: `Pruned ${validTips.length} tip${validTips.length === 1 ? '' : 's'}`,
           },
         }));
@@ -2194,6 +3527,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           `Pruned ${validTips.length} tip${validTips.length === 1 ? '' : 's'} (${prunedTree.tipCount} remaining) — click Undo anytime`
         );
       } catch (err) {
+        if (opToken !== latestTreeOpToken) return;
         set({ busy: false, busyMessage: '', error: (err as Error).message });
       }
     },
@@ -2201,6 +3535,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     undoReroot: async () => {
       const s = get();
       if (s.rootHistory.length === 0) return;
+      const opToken = ++latestTreeOpToken;
       const previous = s.rootHistory[s.rootHistory.length - 1]!;
       const remaining = s.rootHistory.slice(0, -1);
       const tipCountChanged = s.tree !== null && previous.tree.tipCount !== s.tree.tipCount;
@@ -2224,26 +3559,39 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           s.features,
           nextViewState
         );
-        const { scene, layoutMs } = recomputeScene({
+        if (opToken !== latestTreeOpToken) return;
+        const computed = recomputeScene({
           ...s,
           tree: previous.tree,
+          fullTreeSnapshot: previous.previousFullTreeSnapshot ?? null,
           ...derived,
+          lastExportPdfBytes: null,
           viewState: nextViewState,
         });
         set((prev) => ({
           busy: false,
           busyMessage: '',
+          viewRevision: prev.viewRevision + 1,
+          topologyOps: previous.topologyOps,
           tree: previous.tree,
           fullTreeSnapshot: previous.previousFullTreeSnapshot ?? null,
           rootHistory: remaining,
           ...derived,
+          lastExportPdfBytes: null,
           viewState: nextViewState,
-          scene,
+          scene: computed.scene,
+          scopedCounts: computed.scopedCounts,
+          preflightReport: computed.preflightReport,
           cameraResetNonce: tipCountChanged ? prev.cameraResetNonce + 1 : prev.cameraResetNonce,
-          metrics: { lastWorkerParseMs: 0, lastLayoutMs: layoutMs, lastOpLabel: `Undid ${previous.label.toLowerCase()}` },
+          metrics: {
+            lastWorkerParseMs: 0,
+            lastLayoutMs: computed.layoutMs,
+            lastOpLabel: `Undid ${previous.label.toLowerCase()}`,
+          },
         }));
         showToast(`Undid ${previous.label.toLowerCase()} (restored previous tree)`);
       } catch (err) {
+        if (opToken !== latestTreeOpToken) return;
         set({ busy: false, busyMessage: '', error: (err as Error).message });
       }
     },
@@ -2251,13 +3599,32 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     runLadderize: async (direction) => {
       const s = get();
       if (!s.tree) return;
+      const opToken = ++latestTreeOpToken;
+      // Extract stable tip-ID clade annotations before ladderize so collapsed clades, pinned branches,
+      // custom clade labels, and pinned focal tips survive child reordering intact!
+      const stableBefore = extractStableAnnotations(s.tree, {
+        collapsedNodeIds: s.viewState.collapsedNodeIds,
+        pinnedMutationNodeIds: s.viewState.pinnedMutationNodeIds ?? [],
+        customCladeLabels: s.viewState.customCladeLabels ?? {},
+        focalTipIds: s.viewState.focalTipIds ?? [],
+        studyIsolates: s.viewState.studyIsolates,
+      });
+      const nextTopologyOps: readonly VphyTopologyOp[] = [
+        ...s.topologyOps,
+        { op: 'ladderize', direction },
+      ];
       set({ busy: true, busyMessage: `Ladderizing ${direction}…` });
       try {
         const res = await phyloWorker.call({ type: 'ladderize', tree: s.tree, direction });
+        if (opToken !== latestTreeOpToken) return;
+        const resolved = resolveStableAnnotations(res.data.tree, stableBefore);
         const nextViewState: VphyViewState = {
           ...s.viewState,
           ladderize: direction,
-          collapsedNodeIds: [],
+          collapsedNodeIds: resolved.collapsedNodeIds,
+          pinnedMutationNodeIds: resolved.pinnedMutationNodeIds,
+          customCladeLabels: resolved.customCladeLabels,
+          focalTipIds: resolved.focalTipIds,
           selectedNodeId: null,
           branchUnit: s.viewState.branchUnit ?? res.data.tree.branchUnit,
           calendarAnchor: s.viewState.calendarAnchor ?? res.data.tree.calendarAnchor ?? null,
@@ -2269,22 +3636,34 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           s.features,
           nextViewState
         );
-        const { scene, layoutMs } = recomputeScene({
+        if (opToken !== latestTreeOpToken) return;
+        const computed = recomputeScene({
           ...s,
           tree: res.data.tree,
           ...derived,
+          lastExportPdfBytes: null,
           viewState: nextViewState,
         });
-        set({
+        set((prev) => ({
           busy: false,
           busyMessage: '',
+          viewRevision: prev.viewRevision + 1,
+          topologyOps: nextTopologyOps,
           tree: res.data.tree,
           ...derived,
+          lastExportPdfBytes: null,
           viewState: nextViewState,
-          scene,
-          metrics: { lastWorkerParseMs: res.elapsedMs, lastLayoutMs: layoutMs, lastOpLabel: `Ladderized ${direction}` },
-        });
+          scene: computed.scene,
+          scopedCounts: computed.scopedCounts,
+          preflightReport: computed.preflightReport,
+          metrics: {
+            lastWorkerParseMs: res.elapsedMs,
+            lastLayoutMs: computed.layoutMs,
+            lastOpLabel: `Ladderized ${direction}`,
+          },
+        }));
       } catch (err) {
+        if (opToken !== latestTreeOpToken) return;
         set({ busy: false, busyMessage: '', error: (err as Error).message });
       }
     },
@@ -2292,6 +3671,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     runBestFitRoot: async (objective) => {
       const s = get();
       if (!s.tree) return;
+      const opToken = ++latestTreeOpToken;
       const prevSnapshot: RootHistoryEntry = {
         tree: s.tree,
         collapsedNodeIds: s.viewState.collapsedNodeIds,
@@ -2299,6 +3679,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         customCladeLabels: s.viewState.customCladeLabels ?? {},
         branchUnit: s.viewState.branchUnit ?? s.tree.branchUnit,
         calendarAnchor: s.viewState.calendarAnchor ?? s.tree.calendarAnchor ?? null,
+        topologyOps: s.topologyOps,
         label: `Best-fit root (${objective})`,
         previousFullTreeSnapshot: s.fullTreeSnapshot,
       };
@@ -2310,7 +3691,18 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           dateByTipName: s.dateByTipName,
           objective,
         });
+        if (opToken !== latestTreeOpToken) return;
         const opt = res.data.optimization;
+        const bestCladeTipIds = getDescendantTipIds(s.tree, opt.bestEdgeChildIndex);
+        const nextTopologyOps: readonly VphyTopologyOp[] = [
+          ...s.topologyOps,
+          {
+            op: 'best-fit-root',
+            objective,
+            cladeTipIds: bestCladeTipIds,
+            fraction: opt.bestEdgeFraction,
+          },
+        ];
         const nextViewState: VphyViewState = {
           ...s.viewState,
           collapsedNodeIds: [],
@@ -2325,31 +3717,39 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           s.features,
           nextViewState
         );
+        if (opToken !== latestTreeOpToken) return;
         const inferred = inferBranchUnit(opt.tree, derived.tempEst);
         const preservedUnit: BranchUnit =
           s.viewState.branchUnit === 'years' ? 'years' : inferred.branchUnit;
         const finalView: VphyViewState = {
           ...nextViewState,
           branchUnit: preservedUnit,
-          calendarAnchor: inferred.calendarAnchor ?? s.viewState.calendarAnchor ?? opt.tree.calendarAnchor ?? null,
+          calendarAnchor:
+            inferred.calendarAnchor ?? s.viewState.calendarAnchor ?? opt.tree.calendarAnchor ?? null,
         };
-        const { scene, layoutMs } = recomputeScene({
+        const computed = recomputeScene({
           ...s,
           tree: opt.tree,
           ...derived,
+          lastExportPdfBytes: null,
           viewState: finalView,
         });
         set((prev) => ({
           busy: false,
           busyMessage: '',
+          viewRevision: prev.viewRevision + 1,
+          topologyOps: nextTopologyOps,
           tree: opt.tree,
           rootHistory: [...prev.rootHistory.slice(-14), prevSnapshot],
           ...derived,
+          lastExportPdfBytes: null,
           viewState: finalView,
-          scene,
+          scene: computed.scene,
+          scopedCounts: computed.scopedCounts,
+          preflightReport: computed.preflightReport,
           metrics: {
             lastWorkerParseMs: res.elapsedMs,
-            lastLayoutMs: layoutMs,
+            lastLayoutMs: computed.layoutMs,
             lastOpLabel: `Best-fit root (${objective})`,
           },
         }));
@@ -2357,6 +3757,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           `Best-fit root applied: R² = ${opt.regression.rSquared.toFixed(3)}, tMRCA = ${opt.regression.tmrca.toFixed(2)}`
         );
       } catch (err) {
+        if (opToken !== latestTreeOpToken) return;
         set({ busy: false, busyMessage: '', error: (err as Error).message });
       }
     },
@@ -2364,36 +3765,47 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     setDateColumn: async (dateColumn) => {
       const s = get();
       if (!s.tree) return;
-      const dateByTipName = resolveTipDates(s.tree, s.metadata, dateColumn);
+      const opToken = ++latestTreeOpToken;
+      const targetTree = s.tree;
+      const dateByTipName = resolveTipDates(targetTree, s.metadata, dateColumn);
       const tempEst =
         Object.keys(dateByTipName).length >= 2
-          ? (await phyloWorker.call({ type: 'computeTempEst', tree: s.tree, dateByTipName })).data.tempEst
+          ? (await phyloWorker.call({ type: 'computeTempEst', tree: targetTree, dateByTipName })).data
+              .tempEst
           : null;
-      const inferred = inferBranchUnit(s.tree, tempEst);
+      if (opToken !== latestTreeOpToken || get().tree !== targetTree) return;
+      const inferred = inferBranchUnit(targetTree, tempEst);
       const nextBranchUnit: BranchUnit =
-        s.tree.branchUnit === 'years' ? 'years' : inferred.branchUnit;
+        targetTree.branchUnit === 'years' ? 'years' : inferred.branchUnit;
       const nextViewState: VphyViewState = {
         ...s.viewState,
         dateColumn,
         branchUnit: nextBranchUnit,
-        calendarAnchor: inferred.calendarAnchor ?? s.viewState.calendarAnchor ?? s.tree.calendarAnchor ?? null,
+        calendarAnchor:
+          inferred.calendarAnchor ?? s.viewState.calendarAnchor ?? targetTree.calendarAnchor ?? null,
         layoutMode:
           s.viewState.layoutMode === 'time-scaled' && nextBranchUnit !== 'years'
             ? 'rectangular'
             : s.viewState.layoutMode,
       };
-      const { scene, layoutMs } = recomputeScene({
+      const branchUnitConfirmed = nextBranchUnit !== 'unknown';
+      const computed = recomputeScene({
         ...s,
         dateByTipName,
+        branchUnitConfirmed,
         viewState: nextViewState,
       });
-      set({
+      set((prev) => ({
+        viewRevision: prev.viewRevision + 1,
+        branchUnitConfirmed,
         dateByTipName,
         tempEst,
         viewState: nextViewState,
-        scene,
-        metrics: { ...s.metrics, lastLayoutMs: layoutMs },
-      });
+        scene: computed.scene,
+        scopedCounts: computed.scopedCounts,
+        preflightReport: computed.preflightReport,
+        metrics: { ...prev.metrics, lastLayoutMs: computed.layoutMs },
+      }));
     },
 
     zoomGenomeWindow: (genomeWindow) => {
@@ -2410,8 +3822,22 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           title: s.datasetName || 'viralphy-figure',
         });
         const safeName = (s.datasetName || 'viralphy-figure').replace(/[^a-zA-Z0-9_-]+/g, '_');
-        triggerBlobDownload(pdfBytes, `${safeName}_${s.viewState.journalPreset}.pdf`, 'application/pdf');
-        set({ busy: false, busyMessage: '' });
+        const profileTag =
+          s.viewState.journalProfileId && s.viewState.journalProfileId !== 'generic'
+            ? s.viewState.journalProfileId
+            : s.viewState.journalPreset;
+        triggerBlobDownload(pdfBytes, `${safeName}_${profileTag}.pdf`, 'application/pdf');
+        const cur = get();
+        const refreshed = recomputeScene({
+          ...cur,
+          lastExportPdfBytes: pdfBytes.byteLength,
+        });
+        set({
+          busy: false,
+          busyMessage: '',
+          lastExportPdfBytes: pdfBytes.byteLength,
+          preflightReport: refreshed.preflightReport,
+        });
         const modeTag = s.viewState.exportIncludeSelections ? 'Current View' : 'Clean Figure';
         showToast(`Exported ${modeTag} PDF (${(pdfBytes.byteLength / 1024).toFixed(1)} KB)`);
       } catch (err) {
@@ -2425,7 +3851,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       if (!exportScene) return;
       const svg = exportSceneToSvg(exportScene);
       const safeName = (s.datasetName || 'viralphy-figure').replace(/[^a-zA-Z0-9_-]+/g, '_');
-      triggerBlobDownload(svg, `${safeName}_${s.viewState.journalPreset}.svg`, 'image/svg+xml;charset=utf-8');
+      const profileTag =
+        s.viewState.journalProfileId && s.viewState.journalProfileId !== 'generic'
+          ? s.viewState.journalProfileId
+          : s.viewState.journalPreset;
+      triggerBlobDownload(svg, `${safeName}_${profileTag}.svg`, 'image/svg+xml;charset=utf-8');
       const modeTag = s.viewState.exportIncludeSelections ? 'Current View' : 'Clean Figure';
       showToast(`Exported ${modeTag} layered SVG 1.1`);
     },
@@ -2460,19 +3890,76 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     saveSessionVphy: (embedData) => {
       const s = get();
       const shouldEmbed = embedData ?? s.embedDataInVphy;
-      const session = createVphySession(
-        s.datasetName || 'viralphy-session',
-        s.viewState,
-        shouldEmbed && s.rawTexts ? s.rawTexts : undefined
-      );
+      const stableAnnotations = s.tree
+        ? extractStableAnnotations(s.tree, {
+            collapsedNodeIds: s.viewState.collapsedNodeIds,
+            pinnedMutationNodeIds: s.viewState.pinnedMutationNodeIds ?? [],
+            customCladeLabels: s.viewState.customCladeLabels ?? {},
+            focalTipIds: s.viewState.focalTipIds ?? [],
+            studyIsolates: s.viewState.studyIsolates,
+          })
+        : {
+            collapsedClades: [],
+            pinnedMutationBranches: [],
+            customCladeLabels: [],
+            pinnedFocalTipIds: [],
+            studyIsolateTipIds: [],
+          };
+
+      const sourceTreeForIds = s.sourceTree ?? s.fullTreeSnapshot?.tree ?? s.tree;
+      const journalProfileId = s.viewState.journalProfileId ?? 'generic';
+      const savedSpec = resolveEffectiveJournalProfile(s);
+      const savedRevision =
+        s.savedSessionJournalMeta?.profileId === journalProfileId
+          ? s.savedSessionJournalMeta.revision
+          : JOURNAL_REGISTRY_REVISION;
+
+      const session = createVphySessionV2({
+        name: s.datasetName || 'viralphy-session',
+        viewState: s.viewState,
+        embeddedData: shouldEmbed && s.rawTexts ? s.rawTexts : undefined,
+        originalTipIds: sourceTreeForIds ? getOriginalTipIds(sourceTreeForIds) : undefined,
+        topologyOps: s.topologyOps,
+        stableAnnotations,
+        persistentSearchQuery: s.viewState.searchQuery,
+        sourceCategoryColors: s.sourceCategoryColors,
+        journalProfile: {
+          profileId: journalProfileId,
+          revision: savedRevision,
+          stage: s.viewState.journalStage ?? null,
+          localOverrides: s.viewState.journalRuleOverrides ?? [],
+          savedProfileSpec: savedSpec,
+        },
+      });
       const json = serializeVphySession(session);
       const safeName = (s.datasetName || 'viralphy-session').replace(/[^a-zA-Z0-9_-]+/g, '_');
       triggerBlobDownload(json, `${safeName}.vphy`, 'application/json;charset=utf-8');
       showToast(
         shouldEmbed
-          ? 'Saved portable .vphy session (styling + local data)'
-          : 'Saved lightweight .vphy session (styling only)'
+          ? 'Saved self-contained .vphy v2 session (full source + active view state)'
+          : 'Saved lightweight .vphy v2 session (view state only)'
       );
+    },
+
+    saveStyleTemplateVphy: () => {
+      const s = get();
+      const journalProfileId = s.viewState.journalProfileId ?? 'generic';
+      const savedSpec = resolveEffectiveJournalProfile(s);
+      const savedRevision =
+        s.savedSessionJournalMeta?.profileId === journalProfileId
+          ? s.savedSessionJournalMeta.revision
+          : JOURNAL_REGISTRY_REVISION;
+      const session = createStyleTemplateVphy(s.datasetName || 'viralphy-style', s.viewState, {
+        profileId: journalProfileId,
+        revision: savedRevision,
+        stage: s.viewState.journalStage ?? null,
+        localOverrides: s.viewState.journalRuleOverrides ?? [],
+        savedProfileSpec: savedSpec,
+      });
+      const json = serializeVphySession(session);
+      const safeName = (s.datasetName || 'viralphy-style').replace(/[^a-zA-Z0-9_-]+/g, '_');
+      triggerBlobDownload(json, `${safeName}_style_template.vphy`, 'application/json;charset=utf-8');
+      showToast('Saved privacy-safe Style Template .vphy (zero sequences, topology, or sample IDs)');
     },
   };
 });

@@ -103,11 +103,15 @@ export interface FigureCaptionSubtreeInfo {
 export interface FigureCaptionInput {
   readonly tipCount: number;
   readonly collapsedCladeCount: number;
+  readonly renderedGraphicalUnits?: number;
   readonly layoutMode: TreeLayoutMode;
   readonly branchGeometry: BranchGeometryStyle;
   readonly widthMm: number;
   readonly heightMm: number;
   readonly branchUnit: BranchUnit;
+  readonly branchUnitConfirmed?: boolean;
+  readonly showScaleBar?: boolean;
+  readonly scaleBarLengthValue?: number | null;
   readonly supportDisplayMode: SupportDisplayMode;
   readonly supportType: SupportType;
   readonly supportScale: ResolvedSupportScale;
@@ -122,6 +126,10 @@ export interface FigureCaptionInput {
   readonly bracketSummary?: FigureCaptionBracketInfo | null;
   readonly spotlight?: SpotlightFilter | null;
   readonly spotlightCount?: number;
+  readonly spotlightTrackLayout?: 'callout-cells' | 'full-context';
+  readonly studyIsolateCount?: number;
+  readonly studyIsolateTotalTips?: number;
+  readonly hasMissingRenderedValues?: boolean;
   readonly branchMutationMode: BranchMutationCalloutMode;
   readonly branchMutationFilter: BranchMutationFilterMode;
   readonly branchMutationSynapomorphiesOnly: boolean;
@@ -139,6 +147,33 @@ export interface FigureCaptionInput {
   readonly subtreeInfo?: FigureCaptionSubtreeInfo | null;
 }
 
+export type CaptionClauseId =
+  | 'dataset-scope'
+  | 'scale-units'
+  | 'support'
+  | 'visual-channels'
+  | 'grouping'
+  | 'genomics';
+
+export interface CaptionClause {
+  readonly id: CaptionClauseId;
+  readonly label: string;
+  readonly text: string;
+}
+
+export interface OmittedCaptionPrompt {
+  readonly clauseId: CaptionClauseId;
+  readonly reason: string;
+  readonly suggestion: string;
+}
+
+export interface StructuredCaptionResult {
+  readonly clauses: readonly CaptionClause[];
+  readonly omittedPrompts: readonly OmittedCaptionPrompt[];
+  readonly text: string;
+  readonly wordCount: number;
+}
+
 function paletteDisplayName(palette: EditorialPaletteId): string {
   switch (palette) {
     case 'okabe-ito':
@@ -151,6 +186,15 @@ function paletteDisplayName(palette: EditorialPaletteId): string {
     default:
       return 'Nature Editorial';
   }
+}
+
+function formatScaleBarNumber(val: number): string {
+  if (!Number.isFinite(val) || val <= 0) return '';
+  if (val >= 1) {
+    return Number.isInteger(val) ? String(val) : val.toPrecision(3).replace(/\.?0+$/, '');
+  }
+  const fixed = val.toFixed(6).replace(/0+$/, '').replace(/\.$/, '');
+  return fixed;
 }
 
 function formatSupportThresholdText(
@@ -183,14 +227,22 @@ function formatSupportThresholdText(
   };
 }
 
-/**
- * Generate a plain-English 2–3 sentence publication figure caption & methods snippet
- * strictly reflecting the active rendered figure state.
- */
-export function generateFigureCaption(input: FigureCaptionInput): string {
-  const sentences: string[] = [];
+export function countCaptionWords(text: string): number {
+  const trimmed = text.trim();
+  if (!trimmed) return 0;
+  return trimmed.split(/\s+/).length;
+}
 
-  // Sentence 1: Tree geometry, tip count, branch-length units, support & HPD encoding
+/**
+ * Generate structured, independent, source-grounded publication caption clauses
+ * strictly derived from the exported scene (never inventing inference software
+ * or unconfirmed branch/support semantics).
+ */
+export function generateStructuredCaption(input: FigureCaptionInput): StructuredCaptionResult {
+  const clauses: CaptionClause[] = [];
+  const omittedPrompts: OmittedCaptionPrompt[] = [];
+
+  // 1. Dataset & scope clause
   const layoutDesc =
     input.layoutMode === 'circular'
       ? 'circular phylogeny'
@@ -202,25 +254,90 @@ export function generateFigureCaption(input: FigureCaptionInput): string {
 
   const collapseNote =
     input.collapsedCladeCount > 0
-      ? ` (with ${input.collapsedCladeCount} collapsed clade${input.collapsedCladeCount === 1 ? '' : 's'})`
+      ? input.renderedGraphicalUnits !== undefined
+        ? ` (${input.renderedGraphicalUnits.toLocaleString('en-US')} graphical row units including ${input.collapsedCladeCount} collapsed clade${input.collapsedCladeCount === 1 ? '' : 's'})`
+        : ` (with ${input.collapsedCladeCount} collapsed clade${input.collapsedCladeCount === 1 ? '' : 's'})`
       : '';
 
-  const unitDesc =
-    input.layoutMode === 'cladogram'
-      ? 'Branch lengths are uniform (topology only).'
-      : input.branchUnit === 'years'
-        ? 'Branch lengths represent calendar time in years.'
-        : input.branchUnit === 'substitutions'
-          ? 'Branch lengths represent genetic distance in substitutions per site.'
-          : 'Branch lengths reflect input tree units.';
+  const article = /^[aeiou]/i.test(layoutDesc) ? 'an' : 'a';
+  const subjectLead = input.subtreeInfo
+    ? `Focused subtree of ${input.subtreeInfo.extractedTips.toLocaleString('en-US')} tips (from a ${input.subtreeInfo.fullTreeTips.toLocaleString('en-US')}-tip phylogeny)`
+    : `Phylogenetic tree of ${input.tipCount.toLocaleString('en-US')} tips`;
 
-  const supParts: string[] = [];
+  clauses.push({
+    id: 'dataset-scope',
+    label: 'Dataset & scope',
+    text: `${subjectLead} rendered as ${article} ${layoutDesc}${collapseNote} (${Math.round(input.widthMm)} × ${Math.round(input.heightMm)} mm).`,
+  });
+
+  // 2. Scale & units clause (emitted only when confirmed or cladogram)
+  const scaleParts: string[] = [];
+  if (input.layoutMode === 'cladogram') {
+    scaleParts.push('Branch lengths are displayed uniformly (topology only; no evolutionary distance scale).');
+  } else if (input.branchUnit === 'years' || input.branchUnit === 'substitutions') {
+    const confirmed = input.branchUnitConfirmed !== false;
+    if (confirmed) {
+      const unitPhrase =
+        input.branchUnit === 'years'
+          ? 'calendar time in years'
+          : 'genetic distance in substitutions per site';
+      const barVal =
+        input.showScaleBar !== false &&
+        typeof input.scaleBarLengthValue === 'number' &&
+        input.scaleBarLengthValue > 0
+          ? formatScaleBarNumber(input.scaleBarLengthValue)
+          : '';
+      if (barVal) {
+        const barUnit =
+          input.branchUnit === 'years'
+            ? Number(barVal) === 1
+              ? 'year'
+              : 'years'
+            : 'substitutions per site';
+        scaleParts.push(
+          `Branch lengths represent ${unitPhrase} (scale bar = ${barVal} ${barUnit}).`
+        );
+      } else {
+        scaleParts.push(`Branch lengths represent ${unitPhrase}.`);
+        if (input.showScaleBar === false) {
+          omittedPrompts.push({
+            clauseId: 'scale-units',
+            reason: 'Scale bar is currently hidden.',
+            suggestion: 'Enable the scale bar before citing a numeric scale length.',
+          });
+        }
+      }
+    } else {
+      omittedPrompts.push({
+        clauseId: 'scale-units',
+        reason: 'Branch-length units are not confirmed.',
+        suggestion: 'Confirm branch units (substitutions/site or calendar years) to include a scale-unit statement.',
+      });
+    }
+  } else {
+    omittedPrompts.push({
+      clauseId: 'scale-units',
+      reason: 'Branch-length units are unconfirmed (unknown).',
+      suggestion: 'Select explicit branch units in Tree Semantics to emit a verified scale-bar clause.',
+    });
+  }
+
   if (input.compressLongBranches && (input.truncatedBranchCount ?? 0) > 0) {
     const k = input.truncatedBranchCount!;
-    supParts.push(
+    scaleParts.push(
       `${k} extreme outlier branch${k === 1 ? ' is' : 'es are'} visually truncated (//) to preserve ingroup resolution.`
     );
   }
+  if (scaleParts.length > 0) {
+    clauses.push({
+      id: 'scale-units',
+      label: 'Scale & units',
+      text: scaleParts.join(' '),
+    });
+  }
+
+  // 3. Support & HPD clause
+  const supParts: string[] = [];
   if (input.supportDisplayMode !== 'off' && input.supportType !== 'node-id') {
     const supName = supportTypeDisplayLabel(input.supportType);
     const supPhrase =
@@ -242,20 +359,26 @@ export function generateFigureCaption(input: FigureCaptionInput): string {
         `Node ${supPhrase} values${scaleNote} are indicated by filled circles (${th.high}) and open circles (${th.mid}).`
       );
     }
+    if (input.supportType === 'support') {
+      omittedPrompts.push({
+        clauseId: 'support',
+        reason: 'Node support metric is generic ("Support").',
+        suggestion: 'Specify Bootstrap, UFBoot, SH-aLRT, or Posterior only if known from your inference run.',
+      });
+    }
   }
   if (input.hasHpdBars && input.layoutMode !== 'circular' && input.layoutMode !== 'cladogram') {
     supParts.push('Horizontal node bars denote 95% highest posterior density (HPD) intervals.');
   }
+  if (supParts.length > 0) {
+    clauses.push({
+      id: 'support',
+      label: 'Support & uncertainty',
+      text: supParts.join(' '),
+    });
+  }
 
-  const article = /^[aeiou]/i.test(layoutDesc) ? 'an' : 'a';
-  const subjectLead = input.subtreeInfo
-    ? `Extracted clade subtree of ${input.subtreeInfo.extractedTips.toLocaleString('en-US')} tips (from a ${input.subtreeInfo.fullTreeTips.toLocaleString('en-US')}-tip phylogeny)`
-    : `Phylogenetic reconstruction of ${input.tipCount.toLocaleString('en-US')} tips`;
-  sentences.push(
-    `${subjectLead} rendered as ${article} ${layoutDesc}${collapseNote} (${Math.round(input.widthMm)} × ${Math.round(input.heightMm)} mm). ${unitDesc}${supParts.length > 0 ? ' ' + supParts.join(' ') : ''}`
-  );
-
-  // Sentence 2: Encodings, tracks/rings, brackets + exact coverage, spotlight, palette
+  // 4. Visual channels clause (strictly rendered elements only)
   const encParts: string[] = [];
   if (input.colorBranchesBy) {
     const method =
@@ -271,49 +394,68 @@ export function generateFigureCaption(input: FigureCaptionInput): string {
     encParts.push(`tip shapes encode ${input.tipNodeShapeBy}`);
   }
   if (input.visibleTrackColumns.length > 0) {
+    const spotlightActive = Boolean(
+      input.spotlight && input.spotlight.mode !== 'off' && (input.spotlightCount ?? 0) > 0
+    );
     const trackNoun =
       input.layoutMode === 'circular'
         ? 'concentric outer metadata rings'
-        : 'aligned metadata strips';
+        : spotlightActive && input.spotlightTrackLayout !== 'full-context'
+          ? 'callout-attached focal metadata cells'
+          : 'aligned metadata strips';
     encParts.push(`${trackNoun} display ${input.visibleTrackColumns.join(', ')}`);
   }
 
-  const extraClauses: string[] = [];
+  const channelSentences: string[] = [];
   if (encParts.length > 0) {
     const joined = encParts.join('; ');
-    extraClauses.push(
+    channelSentences.push(
       `${joined.charAt(0).toUpperCase()}${joined.slice(1)} using the ${paletteDisplayName(input.palette)} palette.`
     );
-  } else {
-    extraClauses.push(`Styled using the ${paletteDisplayName(input.palette)} editorial palette.`);
+  }
+  if ((input.studyIsolateCount ?? 0) > 0) {
+    const nStudy = input.studyIsolateCount!;
+    const nTotal = input.studyIsolateTotalTips ?? input.tipCount;
+    const nRef = Math.max(0, nTotal - nStudy);
+    channelSentences.push(
+      `Study isolates (n = ${nStudy.toLocaleString('en-US')}) are shown in bold type and reference taxa (n = ${nRef.toLocaleString('en-US')}) in regular weight.`
+    );
+  }
+  if (input.spotlight && input.spotlight.mode !== 'off' && (input.spotlightCount ?? 0) > 0) {
+    const targetDesc =
+      input.spotlight.mode === 'metadata' && input.spotlight.column && input.spotlight.values?.length
+        ? `${input.spotlight.column} = ${input.spotlight.values.join(', ')}`
+        : 'pinned focal samples';
+    channelSentences.push(
+      `Spotlight focus emphasizes ${targetDesc} (${(input.spotlightCount ?? 0).toLocaleString('en-US')} tips) with context lineages dimmed.`
+    );
+  }
+  if (input.hasMissingRenderedValues) {
+    channelSentences.push('Missing or unavailable metadata values are shown with light neutral fills.');
+  }
+  if (channelSentences.length > 0) {
+    clauses.push({
+      id: 'visual-channels',
+      label: 'Visual channels',
+      text: channelSentences.join(' '),
+    });
   }
 
+  // 5. Grouping clause
   if (input.bracketSummary && input.bracketSummary.bracketCount > 0) {
     const ruleLabel =
       input.bracketSummary.rule === 'monophyletic'
         ? 'monophyletic clades'
         : 'contiguous tip runs';
-    extraClauses.push(
-      `Clade brackets delineate ${input.bracketSummary.bracketCount} ${ruleLabel} by ${input.bracketSummary.column}, covering ${input.bracketSummary.coveredTips.toLocaleString('en-US')}/${input.bracketSummary.totalTips.toLocaleString('en-US')} tips (minimum size ${input.bracketSummary.minSize}).`
-    );
+    clauses.push({
+      id: 'grouping',
+      label: 'Clade grouping',
+      text: `Brackets delineate ${input.bracketSummary.bracketCount} ${ruleLabel} by ${input.bracketSummary.column}, covering ${input.bracketSummary.coveredTips.toLocaleString('en-US')}/${input.bracketSummary.totalTips.toLocaleString('en-US')} tips (minimum size ${input.bracketSummary.minSize}).`,
+    });
   }
 
-  if (input.spotlight && input.spotlight.mode !== 'off' && (input.spotlightCount ?? 0) > 0) {
-    const targetDesc =
-      input.spotlight.mode === 'metadata' && input.spotlight.column && input.spotlight.values?.length
-        ? `${input.spotlight.column} = ${input.spotlight.values.join(', ')}`
-        : 'active focal selection';
-    extraClauses.push(
-      `Spotlight focus emphasizes ${targetDesc} (${(input.spotlightCount ?? 0).toLocaleString('en-US')} tips) with background lineages dimmed.`
-    );
-  }
-
-  if (extraClauses.length > 0) {
-    sentences.push(extraClauses.join(' '));
-  }
-
-  // Sentence 3: Genomic Fitch parsimony mutations, Lollipop Strip, or SNP Matrix
-  const showBranchMuts = input.branchMutationMode !== 'off';
+  // 6. Genomics clause
+  const showBranchMuts = Boolean(input.branchMutationMode && input.branchMutationMode !== 'off');
   const showLollipop = input.genomeTrackMode === 'lollipop-strip' && input.layoutMode !== 'circular';
   const showSnp = input.genomeTrackMode === 'snp-matrix' && input.layoutMode !== 'circular';
   const isProtein = input.alignmentAlphabet === 'aa';
@@ -334,7 +476,9 @@ export function generateFigureCaption(input: FigureCaptionInput): string {
     const fitchDesc = isProtein
       ? '20-state protein Fitch parsimony'
       : '2-pass Fitch parsimony';
-    const ciDesc = input.branchMutationSynapomorphiesOnly ? ' (CI = 1.0 synapomorphies only)' : ' (including homoplasies)';
+    const ciDesc = input.branchMutationSynapomorphiesOnly
+      ? ' (CI = 1.0 synapomorphies only)'
+      : ' (including homoplasies)';
     const capDesc = showBranchMuts
       ? `, capped at ${input.branchMutationMaxPerBranch} labels per branch`
       : '';
@@ -346,9 +490,11 @@ export function generateFigureCaption(input: FigureCaptionInput): string {
     const lollipopDesc = showLollipop
       ? ` and mapped onto the ${isProtein ? 'protein' : input.hasGff3Features ? 'GFF3 ORF genome' : 'genome'} lollipop strip${lenDesc}`
       : '';
-    sentences.push(
-      `Defining ${filterDesc} on ${scope} were reconstructed via ${fitchDesc}${ciDesc}${capDesc}${refNote}${lollipopDesc}.`
-    );
+    clauses.push({
+      id: 'genomics',
+      label: 'Mutations & genome track',
+      text: `Defining ${filterDesc} on ${scope} were reconstructed via ${fitchDesc}${ciDesc}${capDesc}${refNote}${lollipopDesc}.`,
+    });
   } else if (showSnp) {
     const modeDesc = isProtein
       ? 'amino-acid'
@@ -364,10 +510,86 @@ export function generateFigureCaption(input: FigureCaptionInput): string {
           : ` (${(input.genomeLengthBp / 1000).toFixed(1)} kb genome)`
         : '';
     const mapDesc = !isProtein && input.hasGff3Features ? ' aligned beneath the GFF3 ORF schematic' : '';
-    sentences.push(
-      `Per-tip ${modeDesc} variants relative to the alignment consensus are plotted across the ${isProtein ? 'protein variant' : 'SNP'} highlighter${winDesc}${refNote}${mapDesc}.`
-    );
+    clauses.push({
+      id: 'genomics',
+      label: 'Variant highlighter',
+      text: `Per-tip ${modeDesc} variants relative to the alignment consensus are plotted across the ${isProtein ? 'protein variant' : 'SNP'} highlighter${winDesc}${refNote}${mapDesc}.`,
+    });
   }
 
-  return sentences.join(' ');
+  const text = clauses.map((c) => c.text).join(' ');
+  return {
+    clauses,
+    omittedPrompts,
+    text,
+    wordCount: countCaptionWords(text),
+  };
 }
+
+/**
+ * Generate a plain-English publication figure caption derived from the structured clause builder.
+ */
+export function generateFigureCaption(input: FigureCaptionInput): string {
+  return generateStructuredCaption(input).text;
+}
+
+/**
+ * Generate a concise, purely visual alt-text draft describing rendered graphical elements
+ * without inferring transmission, emergence, or causality from tree proximity.
+ */
+export function generateAltText(input: FigureCaptionInput): string {
+  const layoutWord =
+    input.layoutMode === 'circular'
+      ? 'Circular'
+      : input.layoutMode === 'time-scaled'
+        ? 'Time-scaled'
+        : input.layoutMode === 'cladogram'
+          ? 'Cladogram'
+          : 'Rectangular';
+  const scopePart = input.subtreeInfo
+    ? `${layoutWord} phylogenetic tree showing a focused subtree of ${input.subtreeInfo.extractedTips.toLocaleString('en-US')} tips (from ${input.subtreeInfo.fullTreeTips.toLocaleString('en-US')} total tips)`
+    : `${layoutWord} phylogenetic tree with ${input.tipCount.toLocaleString('en-US')} tips`;
+  const collapsePart =
+    input.collapsedCladeCount > 0
+      ? `, with ${input.collapsedCladeCount} collapsed clade triangle${input.collapsedCladeCount === 1 ? '' : 's'}`
+      : '';
+
+  const visualBits: string[] = [];
+  if (input.spotlight && input.spotlight.mode !== 'off' && (input.spotlightCount ?? 0) > 0) {
+    visualBits.push(
+      `${input.spotlightCount} focal tips highlighted in full contrast against dimmed context branches`
+    );
+  }
+  if ((input.studyIsolateCount ?? 0) > 0) {
+    visualBits.push(`${input.studyIsolateCount} bold tip labels distinguishing study isolates from regular-weight labels`);
+  }
+  if (input.visibleTrackColumns.length > 0) {
+    const noun =
+      input.layoutMode === 'circular'
+        ? 'outer color rings'
+        : input.spotlight && input.spotlight.mode !== 'off' && input.spotlightTrackLayout !== 'full-context'
+          ? 'callout-attached metadata swatches'
+          : 'adjacent color strips';
+    visualBits.push(`${noun} for ${input.visibleTrackColumns.join(', ')}`);
+  }
+  if (input.bracketSummary && input.bracketSummary.bracketCount > 0) {
+    const kind = input.bracketSummary.rule === 'monophyletic' ? 'monophyletic clade' : 'contiguous run';
+    visualBits.push(`${input.bracketSummary.bracketCount} labeled ${kind} brackets by ${input.bracketSummary.column}`);
+  }
+  if (input.supportDisplayMode !== 'off' && input.supportType !== 'node-id') {
+    visualBits.push(
+      input.supportDisplayMode === 'branch-weight'
+        ? 'varying branch line weights indicating internal support'
+        : input.supportDisplayMode === 'numerals-only'
+          ? 'numeric support labels on internal nodes'
+          : 'circle markers on supported internal nodes'
+    );
+  }
+  if (input.showScaleBar !== false && input.layoutMode !== 'cladogram') {
+    visualBits.push('a horizontal distance scale bar');
+  }
+
+  const tail = visualBits.length > 0 ? `. Visual features include ${visualBits.join('; ')}.` : '.';
+  return `${scopePart}${collapsePart}${tail}`;
+}
+

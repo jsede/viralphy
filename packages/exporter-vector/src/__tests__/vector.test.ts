@@ -4,6 +4,9 @@ import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import {
   extractAnnotationMetadata,
+  extractSubtree,
+  findNodeByDescendantTipIds,
+  getJournalProfile,
   ladderizeTree,
   parseFasta,
   parseGff3,
@@ -19,11 +22,14 @@ import {
 import {
   buildCategoryColorMap,
   buildSceneGraph,
+  buildSourceCategoryColorMap,
   computeAutoBranchStrokePt,
   computeCladeBrackets,
   computeContiguousRunBrackets,
+  computeFitFeasibility,
   computeMonophyleticCladeBrackets,
   computeTextObb,
+  evaluateJournalPreflight,
   extractDebugSceneSnapshot,
   isObbInsideRect,
   obbsOverlap,
@@ -1903,5 +1909,533 @@ describe('Gate 2: SceneGraph geometry invariants, rbush spatial index, PDFKit & 
     const pdfPath = resolve(TMP_OUT_DIR, 'v07_italic_panel_break_colors.pdf');
     const fontsOut = execFileSync('pdffonts', [pdfPath], { encoding: 'utf-8' });
     expect(fontsOut).toMatch(/Italic/i);
+  });
+});
+
+describe('v0.8 Spotlight Identity, Study Isolates BoldItalic, Journal Preflight Boundaries & Hidden-Data Privacy', () => {
+  const FIX_A_DIR = resolve(REPO_ROOT, 'qa/fixtures/v08_spotlight_identity_12');
+  const FIX_C_DIR = resolve(REPO_ROOT, 'qa/fixtures/v08_dense_205_stress');
+
+  it('Fixture A: Spotlight Callout-Attached Cells (default) & Full-Context Tracks preserve exact tipId-to-metadata association, duplicate display names, missing shape, Study Isolates BoldItalic, and non-monophyletic Contiguous Runs', async () => {
+    const tree = parseNewick(readFileSync(resolve(FIX_A_DIR, 'tree.nwk'), 'utf-8'));
+    const meta = parseMetadataTable(readFileSync(resolve(FIX_A_DIR, 'metadata.tsv'), 'utf-8'), tree);
+    const tracks: VphyTrackConfig[] = [
+      { column: 'state', visible: true, kind: 'categorical' },
+      { column: 'shape', visible: true, kind: 'categorical' },
+    ];
+    const lockedColors = buildSourceCategoryColorMap(
+      meta.columns,
+      'nature-editorial',
+      ['state', 'shape', 'group']
+    );
+
+    // 1. Tight vertical height (58 mm) forces focal tip labels T04–T09 to fan vertically!
+    const calloutScene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      layoutMode: 'rectangular',
+      journalPreset: 'custom',
+      widthMm: 174,
+      heightMm: 58,
+      spotlight: { mode: 'metadata', column: 'group', values: ['focal'] },
+      spotlightTrackLayout: 'callout-cells',
+      tipLabelFormat: { displayColumn: 'display' },
+      tipNodeShapeBy: 'shape',
+      studyIsolates: { mode: 'metadata', column: 'study', values: ['yes'] },
+      lockedCategoryColors: lockedColors,
+      showLegends: true,
+      tracks,
+    });
+    const calloutSnap = extractDebugSceneSnapshot(calloutScene);
+    assertGeometryInvariants(calloutSnap, 'v08_fixA_spotlight_callout_cells', ['state', 'shape']);
+
+    // Verify full-height unaligned metadata strip is omitted and callout cells are emitted on each focal callout!
+    expect(calloutSnap.trackRows).toHaveLength(0);
+    expect(calloutScene.spotlightCallouts).toHaveLength(6);
+    expect(calloutScene.spotlightCallouts.map((c) => c.tipId)).toEqual([
+      'T04',
+      'T05',
+      'T06',
+      'T07',
+      'T08',
+      'T09',
+    ]);
+    // Confirm labels genuinely fanned (vertical displacement > 0.5 pt on at least some focal tips)
+    expect(calloutScene.spotlightCallouts.some((c) => Math.abs(c.labelY - c.sourceY) > 0.5)).toBe(true);
+    // Confirm displayed tree order is strictly preserved during collision-avoidance spacing
+    for (let i = 1; i < calloutScene.spotlightCallouts.length; i++) {
+      expect(calloutScene.spotlightCallouts[i]!.labelY).toBeGreaterThan(
+        calloutScene.spotlightCallouts[i - 1]!.labelY
+      );
+    }
+
+    // Verify EVERY callout cell matches immutable tipId metadata record AND aligns within <= 0.5 pt of labelCenterY!
+    const expectedStates: Record<string, string> = {
+      T04: 'A',
+      T05: 'B',
+      T06: 'C',
+      T07: 'D',
+      T08: 'E',
+      T09: 'F',
+    };
+    const expectedShapes: Record<string, string | null> = {
+      T04: 'square',
+      T05: 'circle',
+      T06: 'square',
+      T07: 'circle',
+      T08: null, // missing shape!
+      T09: 'circle',
+    };
+
+    for (const c of calloutScene.spotlightCallouts) {
+      expect(c.cells).toHaveLength(2);
+      const stateCell = c.cells.find((cl) => cl.column === 'state')!;
+      const shapeCell = c.cells.find((cl) => cl.column === 'shape')!;
+      expect(stateCell.value).toBe(expectedStates[c.tipId]);
+      expect(stateCell.fill).toBe(lockedColors.state![expectedStates[c.tipId]!]);
+      expect(Math.abs(stateCell.centerY - c.labelCenterY)).toBeLessThanOrEqual(0.5);
+
+      expect(shapeCell.value).toBe(expectedShapes[c.tipId]);
+      expect(Math.abs(shapeCell.centerY - c.labelCenterY)).toBeLessThanOrEqual(0.5);
+      if (c.tipId === 'T08') {
+        expect(shapeCell.isMissing).toBe(true);
+        expect(shapeCell.fill).toBe('#F1F5F9');
+        expect(c.tipMarkerMissing).toBe(true);
+      } else {
+        expect(shapeCell.isMissing).toBe(false);
+        expect(shapeCell.fill).toBe(lockedColors.shape![expectedShapes[c.tipId]!]!);
+      }
+    }
+
+    // Duplicate display name 'Shared' on T06 and T07 MUST keep distinct C/square vs D/circle colours!
+    const c6 = calloutScene.spotlightCallouts.find((c) => c.tipId === 'T06')!;
+    const c7 = calloutScene.spotlightCallouts.find((c) => c.tipId === 'T07')!;
+    expect(c6.displayLabel).toBe('Shared');
+    expect(c7.displayLabel).toBe('Shared');
+    expect(c6.cells[0]!.fill).not.toBe(c7.cells[0]!.fill);
+    expect(c6.cells[1]!.fill).not.toBe(c7.cells[1]!.fill);
+
+    // 'Focal samples' title + track headers emitted cleanly; export SVG & PDF pass full vector audit
+    const axisNodes = calloutScene.layers.find((l) => l.name === 'grid-and-axes')!.nodes;
+    expect(axisNodes.some((n) => n.kind === 'text' && n.id === 'spotlight-focal-header' && n.text === 'Focal samples')).toBe(true);
+    expect(calloutScene.visibleAxisTexts).toContain('Focal samples');
+    expect(calloutScene.visibleTrackHeaderTexts).toContain('state');
+    expect(calloutScene.visibleTrackHeaderTexts).toContain('shape');
+
+    const calloutSvg = exportSceneToSvg(calloutScene);
+    assertLayeredSvg(calloutSvg, 'v08_fixA_spotlight_callout_cells');
+    const calloutPdf = await exportSceneToPdf(calloutScene, { title: 'v08_fixA_spotlight_callout_cells' });
+    runPdfAudit(
+      calloutPdf,
+      'v08_fixA_spotlight_callout_cells',
+      [
+        'Focal samples',
+        ...calloutScene.visibleTipLabelTexts,
+        ...calloutScene.visibleAxisTexts,
+        ...calloutScene.visibleTrackHeaderTexts,
+        ...calloutScene.visibleLegendTexts,
+      ],
+      calloutScene.widthPt,
+      calloutScene.heightPt,
+      ['state', 'shape']
+    );
+
+    // 2. Full-Context Tracks mode: full strips sit adjacent to tree at true sourceY BEFORE outer displaced labels!
+    const fullContextScene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      layoutMode: 'rectangular',
+      journalPreset: 'custom',
+      widthMm: 174,
+      heightMm: 58,
+      spotlight: { mode: 'metadata', column: 'group', values: ['focal'] },
+      spotlightTrackLayout: 'full-context',
+      tipLabelFormat: { displayColumn: 'display' },
+      lockedCategoryColors: lockedColors,
+      showLegends: true,
+      tracks,
+    });
+    const fullContextSnap = extractDebugSceneSnapshot(fullContextScene);
+    assertGeometryInvariants(fullContextSnap, 'v08_fixA_spotlight_full_context', ['state', 'shape']);
+    expect(fullContextSnap.trackRows).toHaveLength(24); // 2 tracks × 12 tips
+    expect(new Set(fullContextSnap.trackRows.map((r) => r.tipName)).size).toBe(12);
+    expect(fullContextSnap.regions.metadataTracks).not.toBeNull();
+    // Every displaced focal label MUST sit strictly to the right of the full-context metadata strip!
+    const trackRightX = fullContextSnap.regions.metadataTracks!.maxX;
+    for (const lb of fullContextSnap.tipLabelBoxes) {
+      expect(lb.bbox.minX).toBeGreaterThan(trackRightX);
+    }
+    const fullCtxPdf = await exportSceneToPdf(fullContextScene, { title: 'v08_fixA_spotlight_full_context' });
+    runPdfAudit(
+      fullCtxPdf,
+      'v08_fixA_spotlight_full_context',
+      [
+        ...fullContextScene.visibleTipLabelTexts,
+        ...fullContextScene.visibleAxisTexts,
+        ...fullContextScene.visibleTrackHeaderTexts,
+        ...fullContextScene.visibleLegendTexts,
+      ],
+      fullContextScene.widthPt,
+      fullContextScene.heightPt,
+      ['state', 'shape']
+    );
+
+    // 3. Study Isolates (study = yes) + Italic => 6 BoldItalic labels & 6 Italic labels with genuine embedded BoldItalic TrueType!
+    const studyScene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      tipLabelMode: 'all',
+      tipLabelFormat: { displayColumn: 'display', italic: true, appendColumn: 'state', keepSuffixUpright: true },
+      studyIsolates: { mode: 'metadata', column: 'study', values: ['yes'] },
+      tipNodeShapeBy: 'shape',
+      showLegends: true,
+    });
+    const studySnap = extractDebugSceneSnapshot(studyScene);
+    assertGeometryInvariants(studySnap, 'v08_fixA_study_isolates_bolditalic');
+    expect(studyScene.studyIsolateCount).toBe(6);
+
+    const tipLayerNodes = studyScene.layers.find((l) => l.name === 'tip-labels')!.nodes;
+    const italicTipIdsBold = new Set<string>();
+    const italicTipIdsRegular = new Set<string>();
+    const uprightSuffixNodes: string[] = [];
+    for (const n of tipLayerNodes) {
+      if (n.kind !== 'text' || n.meta?.role !== 'tip-label' || !n.meta.tipName) continue;
+      if (n.fontStyle === 'italic' && n.fontWeight === 'bold') italicTipIdsBold.add(n.meta.tipName);
+      if (n.fontStyle === 'italic' && n.fontWeight === 'normal') italicTipIdsRegular.add(n.meta.tipName);
+      if (n.fontStyle !== 'italic') uprightSuffixNodes.push(n.text);
+    }
+    expect(italicTipIdsBold.size).toBe(6);
+    expect(italicTipIdsRegular.size).toBe(6);
+    expect(uprightSuffixNodes.length).toBeGreaterThanOrEqual(6);
+
+    const studySvg = exportSceneToSvg(studyScene);
+    expect(studySvg).toContain('font-weight="bold"');
+    expect(studySvg).toContain('font-style="italic"');
+
+    const studyPdf = await exportSceneToPdf(studyScene, { title: 'v08_fixA_study_isolates_bolditalic' });
+    runPdfAudit(
+      studyPdf,
+      'v08_fixA_study_isolates_bolditalic',
+      [
+        ...studyScene.visibleAxisTexts,
+        ...studyScene.visibleLegendTexts,
+        'Focus-04',
+        'Ref-01',
+      ],
+      studyScene.widthPt,
+      studyScene.heightPt
+    );
+    const studyPdfPath = resolve(TMP_OUT_DIR, 'v08_fixA_study_isolates_bolditalic.pdf');
+    const studyFontsOut = execFileSync('pdffonts', [studyPdfPath], { encoding: 'utf-8' });
+    expect(studyFontsOut).toMatch(/BoldItalic/i);
+    expect(studyFontsOut).toMatch(/Italic/i);
+
+    // 4. Adjacent non-monophyletic T03 + T04 produces a Contiguous Runs bracket (min 2) but NEVER a Monophyletic Clades bracket!
+    const borderMeta = parseMetadataTable(
+      [
+        'taxon\tzone',
+        'T01\tNorth',
+        'T02\tNorth',
+        'T03\tBorder',
+        'T04\tBorder',
+        'T05\tSouth',
+        'T06\tSouth',
+        'T07\tSouth',
+        'T08\tSouth',
+        'T09\tSouth',
+        'T10\tEast',
+        'T11\tEast',
+        'T12\tEast',
+      ].join('\n'),
+      tree
+    );
+    const getZone = (tipName: string): string | null => {
+      const rec = borderMeta.rowsByTipName[tipName];
+      const val = rec?.['zone'];
+      return val !== null && val !== undefined && String(val).trim() !== '' ? String(val) : null;
+    };
+    const displayedRows = Array.from(tree.tipIndices).map((ni) => {
+      const name = tree.names[ni]!;
+      return {
+        nodeIndex: ni,
+        isCollapsedClade: false,
+        descendantTipNames: [name],
+        collapsedTipCount: 1,
+      };
+    });
+    const contig = computeContiguousRunBrackets(
+      displayedRows.map((r) => getZone(r.descendantTipNames[0]!)),
+      undefined,
+      2
+    );
+    const mono = computeMonophyleticCladeBrackets(tree, displayedRows, getZone, 2);
+    expect(contig.brackets.some((b) => b.label === 'Border' && b.count === 2)).toBe(true);
+    expect(mono.brackets.some((b) => b.label === 'Border')).toBe(false);
+  });
+
+  it('Fixture C (205-tip stress): Fit-Feasibility notice, sequential journal profile switching, strict Preflight boundaries, locked category colours, and zero SENTINEL_EXCLUDED_999 export leakage', async () => {
+    const tree = parseNewick(readFileSync(resolve(FIX_C_DIR, 'tree.nwk'), 'utf-8'));
+    const meta = parseMetadataTable(readFileSync(resolve(FIX_C_DIR, 'metadata.tsv'), 'utf-8'), tree);
+    expect(tree.tipCount).toBe(205);
+    const divCol = meta.columns.find((c) => c.name === 'division')!;
+    expect(divCol.uniqueValues?.length).toBe(22);
+
+    const lockedColors = buildSourceCategoryColorMap(
+      meta.columns,
+      'nature-editorial',
+      ['clade', 'state', 'host', 'division', 'group']
+    );
+
+    // 1. On nature-main (183 × 170 mm, 5 pt tips): Fit-Feasibility explains ~434 mm budget without pruning tips
+    const natureScene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      layoutMode: 'rectangular',
+      journalPreset: 'custom',
+      widthMm: 183,
+      heightMm: 170,
+      tipFontPtOverride: 5,
+      keyFontPtOverride: 5.5,
+      branchStrokePt: 0.55,
+      leaderStrokePtOverride: 0.3,
+      panelLabel: 'a',
+      panelFontPtOverride: 8,
+      lockedCategoryColors: lockedColors,
+      showLegends: true,
+      tracks: [
+        { column: 'clade', visible: true, kind: 'categorical' },
+        { column: 'state', visible: true, kind: 'categorical' },
+      ],
+    });
+    expect(natureScene.tipRows).toHaveLength(205); // NEVER prunes tips!
+    const fit = computeFitFeasibility({
+      activeTipCount: 205,
+      tipFontPt: 5,
+      availableTreeHeightMm: 150,
+      layoutMode: 'rectangular',
+    });
+    expect(fit.feasible).toBe(false);
+    expect(Math.round(fit.rowBudgetMm)).toBeGreaterThanOrEqual(430);
+    expect(Math.round(fit.rowBudgetMm)).toBeLessThanOrEqual(438);
+    expect(fit.message).toContain('205 labels');
+    expect(fit.message).toContain('Spotlight Focus');
+
+    // 2. Sequential profile switching: nature-main -> nature-comms -> nature-micro
+    const pfNatureMain = evaluateJournalPreflight({
+      scene: natureScene,
+      profile: getJournalProfile('nature-main'),
+      activeTipCount: 205,
+      sourceTipCount: 205,
+    });
+    // 8 pt lowercase panel ID passes Nature while 5 pt ordinary text passes 5-7 pt range!
+    expect(pfNatureMain.checks.find((c) => c.id === 'panel-id-rule')?.status).toBe('passed');
+    expect(pfNatureMain.checks.find((c) => c.id === 'width-preset')?.status).toBe('passed');
+    expect(pfNatureMain.checks.find((c) => c.id === 'stroke-pt')?.status).toBe('passed');
+
+    // Switch to Nature Communications (keeps 0.55 pt branches -> flags < 1.0 pt strokes + Support-by-Weight quick actions!)
+    const pfNatureComms = evaluateJournalPreflight({
+      scene: natureScene,
+      profile: getJournalProfile('nature-comms'),
+      activeTipCount: 205,
+      sourceTipCount: 205,
+      supportDisplayMode: 'branch-weight',
+    });
+    const ncStroke = pfNatureComms.checks.find((c) => c.id === 'stroke-pt')!;
+    expect(ncStroke.status).toBe('advisory');
+    expect(ncStroke.quickActions?.map((a) => a.id)).toContain('switch-support-dots');
+    expect(ncStroke.quickActions?.map((a) => a.id)).toContain('switch-support-numerals');
+
+    // Switch to Nature Microbiology (keeps 183 mm width -> explicitly flags > 180 mm requirement!)
+    const pfNatureMicro = evaluateJournalPreflight({
+      scene: natureScene,
+      profile: getJournalProfile('nature-micro'),
+      activeTipCount: 205,
+      sourceTipCount: 205,
+    });
+    expect(pfNatureMicro.checks.find((c) => c.id === 'width-range')?.status).toBe('failed');
+    expect(pfNatureMicro.checks.find((c) => c.id === 'panel-id-rule')).toBeUndefined(); // Does NOT inherit flagship 8 pt rule!
+
+    // 3. Strict numeric boundary matrix
+    // 3a. 0.25 pt stroke: passes Nature (>= 0.25) and FAILS BMC (> 0.25); 0.35 pt PASSES BMC!
+    const scene025 = buildSceneGraph({
+      tree,
+      metadata: meta,
+      layoutMode: 'rectangular',
+      journalPreset: 'custom',
+      widthMm: 170,
+      heightMm: 150,
+      branchStrokePt: 0.25,
+      showTipLeaderLines: false,
+      tipFontPtOverride: 6.5,
+      keyFontPtOverride: 6.5,
+    });
+    expect(
+      evaluateJournalPreflight({ scene: scene025, profile: getJournalProfile('nature-main'), activeTipCount: 205, sourceTipCount: 205 })
+        .checks.find((c) => c.id === 'stroke-pt')?.status
+    ).toBe('passed');
+    expect(
+      evaluateJournalPreflight({ scene: scene025, profile: getJournalProfile('bmc'), activeTipCount: 205, sourceTipCount: 205 })
+        .checks.find((c) => c.id === 'stroke-pt')?.status
+    ).toBe('failed');
+
+    const scene035 = buildSceneGraph({
+      tree,
+      metadata: meta,
+      layoutMode: 'rectangular',
+      journalPreset: 'custom',
+      widthMm: 170,
+      heightMm: 150,
+      branchStrokePt: 0.35,
+      showTipLeaderLines: false,
+      tipFontPtOverride: 6.5,
+      keyFontPtOverride: 6.5,
+    });
+    expect(
+      evaluateJournalPreflight({ scene: scene035, profile: getJournalProfile('bmc'), activeTipCount: 205, sourceTipCount: 205 })
+        .checks.find((c) => c.id === 'stroke-pt')?.status
+    ).toBe('passed');
+
+    // 3b. 8 pt ordinary tip fails Nature (5-7 pt) while 8 pt panel ID passes!
+    const scene8ptTip = buildSceneGraph({
+      tree: parseNewick('(A:0.1,B:0.1,(C:0.1,D:0.1):0.1);'),
+      layoutMode: 'rectangular',
+      journalPreset: 'custom',
+      widthMm: 183,
+      heightMm: 120,
+      tipFontPtOverride: 8,
+      keyFontPtOverride: 6,
+      panelLabel: 'a',
+      panelFontPtOverride: 8,
+      branchStrokePt: 0.5,
+    });
+    const pf8ptNature = evaluateJournalPreflight({
+      scene: scene8ptTip,
+      profile: getJournalProfile('nature-main'),
+      activeTipCount: 4,
+      sourceTipCount: 4,
+    });
+    expect(pf8ptNature.checks.find((c) => c.id === 'panel-id-rule')?.status).toBe('passed');
+    expect(pf8ptNature.checks.find((c) => c.id === 'ordinary-text-pt')?.status).toBe('failed');
+
+    // 3c. PLOS Pathogens strict text boundary: 7.99 fails, 8.00 passes, 12.00 passes, 12.01 fails + Liberation Sans advisory + working-master delivery!
+    const tinyTree = parseNewick('(A:0.1,B:0.1,(C:0.1,D:0.1):0.1);');
+    const mkPlosScene = (pt: number) =>
+      buildSceneGraph({
+        tree: tinyTree,
+        layoutMode: 'rectangular',
+        journalPreset: 'custom',
+        widthMm: 132,
+        heightMm: 120,
+        tipFontPtOverride: pt,
+        keyFontPtOverride: pt,
+        showScaleBar: false,
+        showLegends: false,
+      });
+    const pf799 = evaluateJournalPreflight({
+      scene: mkPlosScene(7.99),
+      profile: getJournalProfile('plos-pathogens'),
+      activeTipCount: 4,
+      sourceTipCount: 4,
+    });
+    const pf800 = evaluateJournalPreflight({
+      scene: mkPlosScene(8.0),
+      profile: getJournalProfile('plos-pathogens'),
+      activeTipCount: 4,
+      sourceTipCount: 4,
+    });
+    const pf1200 = evaluateJournalPreflight({
+      scene: mkPlosScene(12.0),
+      profile: getJournalProfile('plos-pathogens'),
+      activeTipCount: 4,
+      sourceTipCount: 4,
+    });
+    const pf1201 = evaluateJournalPreflight({
+      scene: mkPlosScene(12.01),
+      profile: getJournalProfile('plos-pathogens'),
+      activeTipCount: 4,
+      sourceTipCount: 4,
+    });
+    expect(pf799.checks.find((c) => c.id === 'ordinary-text-pt')?.status).toBe('failed');
+    expect(pf800.checks.find((c) => c.id === 'ordinary-text-pt')?.status).toBe('passed');
+    expect(pf1200.checks.find((c) => c.id === 'ordinary-text-pt')?.status).toBe('passed');
+    expect(pf1201.checks.find((c) => c.id === 'ordinary-text-pt')?.status).toBe('failed');
+    // PLOS Liberation Sans must be 'advisory' (NEVER 'failed') and delivery 'working-master'
+    expect(pf800.checks.find((c) => c.id === 'font-advisory')?.status).toBe('advisory');
+    expect(pf800.checks.find((c) => c.id === 'delivery-policy')?.status).toBe('working-master');
+
+    // 3d. ASM Initial Review file size: 17 MB fails (<= 15 MB), 14 MB passes; Revision is working-master
+    const pfAsm17 = evaluateJournalPreflight({
+      scene: scene035,
+      profile: getJournalProfile('asm'),
+      stageId: 'initial-review',
+      activeTipCount: 205,
+      sourceTipCount: 205,
+      estimatedPdfBytes: 17 * 1024 * 1024,
+    });
+    expect(pfAsm17.checks.find((c) => c.id === 'max-file-size-mb')?.status).toBe('failed');
+    const pfAsm14 = evaluateJournalPreflight({
+      scene: scene035,
+      profile: getJournalProfile('asm'),
+      stageId: 'initial-review',
+      activeTipCount: 205,
+      sourceTipCount: 205,
+      estimatedPdfBytes: 14 * 1024 * 1024,
+    });
+    expect(pfAsm14.checks.find((c) => c.id === 'max-file-size-mb')?.status).toBe('passed');
+    const pfAsmRev = evaluateJournalPreflight({
+      scene: scene035,
+      profile: getJournalProfile('asm'),
+      stageId: 'revision',
+      activeTipCount: 205,
+      sourceTipCount: 205,
+    });
+    expect(pfAsmRev.checks.find((c) => c.id === 'delivery-policy')?.status).toBe('working-master');
+
+    // 4. Hidden-Data Export Privacy & Category Colour Stability across Focus Subtree!
+    const focalTipNames = Array.from({ length: 37 }, (_, k) => `S${String(81 + k).padStart(3, '0')}`);
+    const focalCladeIdx = findNodeByDescendantTipIds(tree, focalTipNames)!;
+    expect(focalCladeIdx).toBeGreaterThan(0);
+    const focusedSubtree = extractSubtree(tree, focalCladeIdx);
+    expect(focusedSubtree.tipCount).toBe(37);
+
+    const focusedScene = buildSceneGraph({
+      tree: focusedSubtree,
+      metadata: meta,
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      lockedCategoryColors: lockedColors,
+      expandLegendRows: true,
+      showLegends: true,
+      tracks: [
+        { column: 'clade', visible: true, kind: 'categorical' },
+        { column: 'state', visible: true, kind: 'categorical' },
+        { column: 'division', visible: true, kind: 'categorical' },
+      ],
+    });
+
+    // Category colour stability: surviving state cell colours match full-source lockedColors identically!
+    const trackLayerNodes = focusedScene.layers.find((l) => l.name === 'metadata-tracks')!.nodes;
+    for (const n of trackLayerNodes) {
+      if (n.kind === 'rect' && n.meta?.role === 'track-cell' && n.meta.column === 'state' && n.meta.value) {
+        const expectedHex = lockedColors.state![String(n.meta.value)];
+        expect(n.fill).toBe(expectedHex);
+      }
+    }
+
+    // Export SVG & PDF and prove SENTINEL_EXCLUDED_999 and SENTINEL_CAT_999 appear ZERO times anywhere!
+    const focusedSvg = exportSceneToSvg(focusedScene);
+    expect(focusedSvg).not.toContain('SENTINEL_EXCLUDED_999');
+    expect(focusedSvg).not.toContain('SENTINEL_CAT_999');
+
+    const focusedPdfBytes = await exportSceneToPdf(focusedScene, { title: 'v08_fixC_focused_privacy' });
+    const focusedPdfPath = resolve(TMP_OUT_DIR, 'v08_fixC_focused_privacy.pdf');
+    writeFileSync(focusedPdfPath, focusedPdfBytes);
+    const extractedPdfText = execFileSync('pdftotext', [focusedPdfPath, '-'], { encoding: 'utf-8' });
+    expect(extractedPdfText).not.toContain('SENTINEL_EXCLUDED_999');
+    expect(extractedPdfText).not.toContain('SENTINEL_CAT_999');
+    expect(extractedPdfText).toContain('S081');
+    expect(extractedPdfText).toContain('S117');
   });
 });

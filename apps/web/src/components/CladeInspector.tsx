@@ -32,6 +32,7 @@ export const CladeInspector: React.FC = () => {
   const updateViewState = useWorkbenchStore((s) => s.updateViewState);
   const toggleCollapseNode = useWorkbenchStore((s) => s.toggleCollapseNode);
   const togglePinFocalTip = useWorkbenchStore((s) => s.togglePinFocalTip);
+  const togglePinStudyIsolate = useWorkbenchStore((s) => s.togglePinStudyIsolate);
   const togglePinMutationBranch = useWorkbenchStore((s) => s.togglePinMutationBranch);
   const setCustomCladeLabel = useWorkbenchStore((s) => s.setCustomCladeLabel);
   const runRerootAtBranch = useWorkbenchStore((s) => s.runRerootAtBranch);
@@ -186,14 +187,35 @@ export const CladeInspector: React.FC = () => {
                   </button>
                 )}
                 {isTip && (
-                  <button
-                    data-testid="btn-pin-focal"
-                    className={`btn btn-xs ${isPinnedFocal ? 'btn-toggle active' : ''}`}
-                    onClick={() => togglePinFocalTip(nodeId!)}
-                    title="Pin this tip for Focal Callouts label mode"
-                  >
-                    <Pin size={11} /> {isPinnedFocal ? 'Pinned Focal' : 'Pin Focal'}
-                  </button>
+                  <>
+                    <button
+                      data-testid="btn-pin-focal"
+                      className={`btn btn-xs ${isPinnedFocal ? 'btn-toggle active' : ''}`}
+                      onClick={() => togglePinFocalTip(nodeId!)}
+                      title="Pin this tip for Focal Callouts / Spotlight mode"
+                    >
+                      <Pin size={11} /> {isPinnedFocal ? 'Pinned Focal' : 'Pin Focal'}
+                    </button>
+                    {tipName && (
+                      <button
+                        data-testid="btn-pin-study-isolate"
+                        className={`btn btn-xs ${
+                          viewState.studyIsolates?.mode === 'pinned' &&
+                          (viewState.studyIsolates.tipIds ?? []).includes(tipName)
+                            ? 'btn-toggle active'
+                            : ''
+                        }`}
+                        onClick={() => togglePinStudyIsolate(tipName)}
+                        title="Mark this tip as a Study Isolate (renders label in bold)"
+                      >
+                        <strong>B</strong>{' '}
+                        {viewState.studyIsolates?.mode === 'pinned' &&
+                        (viewState.studyIsolates.tipIds ?? []).includes(tipName)
+                          ? 'Study Isolate'
+                          : 'Mark Study'}
+                      </button>
+                    )}
+                  </>
                 )}
                 <button
                   className="btn btn-xs"

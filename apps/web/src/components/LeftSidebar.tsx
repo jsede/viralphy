@@ -20,9 +20,11 @@ import {
   Undo2,
   Palette,
   SlidersHorizontal,
+  Bold,
 } from 'lucide-react';
 import {
   formatTipDisplayLabel,
+  JOURNAL_REGISTRY_REVISION,
   type BracketGroupingRule,
   type BranchColorMode,
   type BranchGeometryStyle,
@@ -33,6 +35,8 @@ import {
   type GenomeTrackMode,
   type LollipopPosition,
   type SpotlightMode,
+  type SpotlightTrackLayout,
+  type StudyIsolatesMode,
   type SupportDisplayMode,
   type SupportLabelDisplay,
   type SupportScale,
@@ -65,6 +69,9 @@ export const LeftSidebar: React.FC = () => {
   const recombination = useWorkbenchStore((s) => s.recombination);
   const searchMatches = useWorkbenchStore((s) => s.searchMatches);
   const searchRegexError = useWorkbenchStore((s) => s.searchRegexError);
+  const scopedCounts = useWorkbenchStore((s) => s.scopedCounts);
+  const viewRevision = useWorkbenchStore((s) => s.viewRevision);
+  const sourceCategoryColors = useWorkbenchStore((s) => s.sourceCategoryColors);
   const rootHistory = useWorkbenchStore((s) => s.rootHistory);
   const viewState = useWorkbenchStore((s) => s.viewState);
   const clickMode = useWorkbenchStore((s) => s.clickMode);
@@ -89,6 +96,7 @@ export const LeftSidebar: React.FC = () => {
   const runLadderize = useWorkbenchStore((s) => s.runLadderize);
   const expandAllClades = useWorkbenchStore((s) => s.expandAllClades);
   const clearFocalTips = useWorkbenchStore((s) => s.clearFocalTips);
+  const pinTransientSpotlightSamples = useWorkbenchStore((s) => s.pinTransientSpotlightSamples);
   const zoomGenomeWindow = useWorkbenchStore((s) => s.zoomGenomeWindow);
   const selectNode = useWorkbenchStore((s) => s.selectNode);
   const setCustomCladeLabel = useWorkbenchStore((s) => s.setCustomCladeLabel);
@@ -141,15 +149,25 @@ export const LeftSidebar: React.FC = () => {
     viewState.genomeTrackMode ?? (viewState.showSnpTrack ? 'snp-matrix' : 'off');
   const activeLollipopPosition: LollipopPosition = viewState.lollipopPosition ?? 'top';
   const activeSpotlightMode: SpotlightMode = viewState.spotlight?.mode ?? 'off';
+  const activeSpotlightTrackLayout: SpotlightTrackLayout =
+    viewState.spotlightTrackLayout ?? 'callout-cells';
   const spotlightColMeta =
     viewState.spotlight?.mode === 'metadata'
       ? categoricalCols.find((c) => c.name === viewState.spotlight?.column) ?? null
+      : null;
+
+  const activeStudyIsolatesMode: StudyIsolatesMode = viewState.studyIsolates?.mode ?? 'off';
+  const studyIsolateColMeta =
+    activeStudyIsolatesMode === 'metadata'
+      ? categoricalCols.find((c) => c.name === viewState.studyIsolates?.column) ?? null
       : null;
 
   const labelFmt: TipLabelFormatConfig = viewState.tipLabelFormat ?? {};
   const hasCustomLabelFormat = Boolean(
     labelFmt.replaceUnderscores ||
       labelFmt.italic ||
+      labelFmt.keepSuffixUpright ||
+      labelFmt.displayColumn ||
       labelFmt.delimiter ||
       labelFmt.appendColumn
   );
@@ -181,8 +199,67 @@ export const LeftSidebar: React.FC = () => {
   const updateLabelFormat = (patch: Partial<TipLabelFormatConfig>) => {
     const next: TipLabelFormatConfig = { ...labelFmt, ...patch };
     const isEmpty =
-      !next.replaceUnderscores && !next.italic && !next.delimiter && !next.appendColumn;
+      !next.replaceUnderscores &&
+      !next.italic &&
+      !next.keepSuffixUpright &&
+      !next.displayColumn &&
+      !next.delimiter &&
+      !next.appendColumn;
     updateViewState({ tipLabelFormat: isEmpty ? null : next });
+  };
+
+  const handleStudyIsolatesModeChange = (mode: StudyIsolatesMode) => {
+    if (mode === 'off') {
+      updateViewState({ studyIsolates: { mode: 'off' } });
+      return;
+    }
+    if (mode === 'pinned') {
+      updateViewState({
+        studyIsolates: {
+          mode: 'pinned',
+          tipIds:
+            viewState.studyIsolates?.mode === 'pinned'
+              ? [...(viewState.studyIsolates.tipIds ?? [])]
+              : [],
+        },
+      });
+      return;
+    }
+    // Metadata mode: explicit user-selected column & value (never auto-inferred from year/country/search)
+    const defaultCol =
+      categoricalCols.find((c) => /study|isolate|focal|novel|this_study/i.test(c.name)) ??
+      categoricalCols[0];
+    if (!defaultCol) {
+      updateViewState({ studyIsolates: { mode: 'off' } });
+      return;
+    }
+    const vals = defaultCol.uniqueValues ?? [];
+    const preferred =
+      vals.find((v) => /^(yes|true|1|study|focal)$/i.test(v.trim())) ?? vals[0];
+    updateViewState({
+      studyIsolates: {
+        mode: 'metadata',
+        column: defaultCol.name,
+        values: preferred ? [preferred] : [],
+      },
+    });
+  };
+
+  const toggleStudyIsolateValue = (val: string) => {
+    if (viewState.studyIsolates?.mode !== 'metadata' || !viewState.studyIsolates.column) return;
+    const current = new Set(viewState.studyIsolates.values ?? []);
+    if (current.has(val)) {
+      if (current.size > 1) current.delete(val);
+    } else {
+      current.add(val);
+    }
+    updateViewState({
+      studyIsolates: {
+        mode: 'metadata',
+        column: viewState.studyIsolates.column,
+        values: Array.from(current),
+      },
+    });
   };
 
   const toggleKeepToken = (tok: number) => {
@@ -350,21 +427,41 @@ export const LeftSidebar: React.FC = () => {
 
         {tree && (
           <div className="import-diag-strip" data-testid="import-diagnostics-bar">
-            <span className="mono">{tree.tipCount.toLocaleString()} tips</span>
+            <span className="mono">{scopedCounts.active.totalTips.toLocaleString()} tips</span>
             {metadata && (
               <span
-                className={`mono ${metadata.matchReport.unmatchedTreeTips.length > 0 ? 'diag-pill-warn' : 'diag-pill-ok'}`}
-                title="Metadata rows matched to tree tip labels"
+                className={`mono ${scopedCounts.active.unmatchedTips > 0 ? 'diag-pill-warn' : 'diag-pill-ok'}`}
+                data-testid="active-matched-badge"
+                title={
+                  scopedCounts.active.isSubset
+                    ? `Active tree: ${scopedCounts.active.matchedTips}/${scopedCounts.active.totalTips} matched · Source: ${scopedCounts.source.matchedTips}/${scopedCounts.source.totalTips} source tips matched`
+                    : 'Metadata rows matched to active tree tip labels'
+                }
               >
-                {metadata.matchReport.matchedCount}/{metadata.matchReport.totalTreeTips} matched
+                {scopedCounts.active.matchedTips}/{scopedCounts.active.totalTips} matched
+              </span>
+            )}
+            {scopedCounts.active.datedTips > 0 && (
+              <span className="mono" data-testid="active-dated-badge" title="Active tips with parseable collection dates">
+                {scopedCounts.active.datedTips} dated
+              </span>
+            )}
+            {scopedCounts.active.searchQuery && (
+              <span className="mono" data-testid="active-search-hits-badge">
+                {scopedCounts.active.searchHitCount} {scopedCounts.active.searchQuery} hit{scopedCounts.active.searchHitCount === 1 ? '' : 's'}
               </span>
             )}
             <span
-              className={`mono ${tree.diagnostics.zeroLengthBranchCount > 0 ? 'diag-pill-warn' : ''}`}
-              title="Count of branches with branch length = 0"
+              className={`mono ${scopedCounts.active.zeroLengthBranches > 0 ? 'diag-pill-warn' : ''}`}
+              title="Count of branches with branch length = 0 in active tree"
             >
-              {tree.diagnostics.zeroLengthBranchCount} zero-len
+              {scopedCounts.active.zeroLengthBranches} zero-len
             </span>
+            {scopedCounts.active.isSubset && metadata && (
+              <div className="source-scope-subline mono" data-testid="source-scope-subline">
+                Source: {scopedCounts.source.matchedTips}/{scopedCounts.source.totalTips} source tips matched
+              </div>
+            )}
           </div>
         )}
       </section>
@@ -551,8 +648,19 @@ export const LeftSidebar: React.FC = () => {
           </button>
           <button
             type="button"
+            data-testid="preset-study-isolates"
+            className={`preset-btn ${viewState.editorialPreset === 'study-isolates' ? 'active' : ''}`}
+            onClick={() => applyEditorialPreset('study-isolates')}
+            disabled={!tree}
+            title="Orthogonal 0.7 pt neutral branches, horizontal labels, bold study isolates + regular references, shape fallback, no background washes"
+          >
+            <Bold size={11} />
+            <span>Study Isolates</span>
+          </button>
+          <button
+            type="button"
             data-testid="preset-surveillance-matrix"
-            className={`preset-btn preset-btn-wide ${viewState.editorialPreset === 'surveillance-matrix' ? 'active' : ''}`}
+            className={`preset-btn ${viewState.editorialPreset === 'surveillance-matrix' ? 'active' : ''}`}
             onClick={() => applyEditorialPreset('surveillance-matrix')}
             disabled={!tree}
             title="Orthogonal branches, Aligned tips, harmonized metadata strips & flat GFF3 ORF/SNP track"
@@ -792,7 +900,7 @@ export const LeftSidebar: React.FC = () => {
                 <label
                   className="checkbox-row"
                   style={{ padding: 0, fontSize: 11 }}
-                  title="Renders tip labels in bundled vector Liberation Sans Italic across Canvas, SVG, and PDF"
+                  title="Renders tip labels in bundled vector Liberation Sans Italic (and BoldItalic for study isolates) across Canvas, SVG, and PDF"
                 >
                   <span>
                     Italicize labels <span style={{ fontStyle: 'italic', color: 'var(--ink-muted)' }}>(species)</span>
@@ -804,6 +912,42 @@ export const LeftSidebar: React.FC = () => {
                     onChange={(e) => updateLabelFormat({ italic: e.target.checked })}
                   />
                 </label>
+
+                {labelFmt.italic && (
+                  <label
+                    className="checkbox-row"
+                    style={{ padding: 0, fontSize: 11 }}
+                    title="Keep appended accession/ID suffix upright while italicizing taxon/species span"
+                  >
+                    <span>Keep suffix upright</span>
+                    <input
+                      type="checkbox"
+                      data-testid="toggle-label-keep-suffix-upright"
+                      checked={Boolean(labelFmt.keepSuffixUpright)}
+                      onChange={(e) => updateLabelFormat({ keepSuffixUpright: e.target.checked })}
+                    />
+                  </label>
+                )}
+
+                {allMetaCols.length > 0 && (
+                  <div className="field-row" style={{ marginTop: 0 }}>
+                    <span style={{ color: 'var(--ink-muted)' }}>Display Field</span>
+                    <select
+                      data-testid="select-label-display-column"
+                      className="select-compact"
+                      style={{ maxWidth: 118, height: 22, fontSize: 10.5, padding: '0 4px' }}
+                      value={labelFmt.displayColumn ?? ''}
+                      onChange={(e) => updateLabelFormat({ displayColumn: e.target.value || null })}
+                    >
+                      <option value="">Tip ID (default)</option>
+                      {allMetaCols.map((c) => (
+                        <option key={c.name} value={c.name}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
 
                 <div className="field-row" style={{ marginTop: 0 }}>
                   <span style={{ color: 'var(--ink-muted)' }}>Split Header</span>
@@ -904,6 +1048,107 @@ export const LeftSidebar: React.FC = () => {
                 )}
               </div>
             )}
+
+            {/* Explicit Study Isolates selector (renders matching tips in Bold / BoldItalic) */}
+            <div data-testid="study-isolates-section" style={{ marginTop: 4, marginBottom: 4 }}>
+              <div className="field-row" style={{ marginTop: 0 }}>
+                <span title="Render explicitly designated study isolates in bold while keeping reference taxa regular (never auto-inferred)">
+                  Study Isolates
+                </span>
+                <select
+                  data-testid="select-study-isolates-mode"
+                  className="select-compact"
+                  style={{ maxWidth: 132, height: 22, fontSize: 11 }}
+                  value={activeStudyIsolatesMode}
+                  onChange={(e) => handleStudyIsolatesModeChange(e.target.value as StudyIsolatesMode)}
+                  disabled={!tree}
+                >
+                  <option value="off">Off</option>
+                  <option value="metadata" disabled={categoricalCols.length === 0}>
+                    Metadata Value
+                  </option>
+                  <option value="pinned">Pinned Tips</option>
+                </select>
+              </div>
+
+              {activeStudyIsolatesMode === 'metadata' && viewState.studyIsolates && (
+                <div className="diag-box" style={{ marginTop: 4, gap: 5 }} data-testid="study-isolates-controls">
+                  <div className="field-row" style={{ marginTop: 0 }}>
+                    <span style={{ color: 'var(--ink-muted)' }}>Column</span>
+                    <select
+                      data-testid="select-study-isolates-column"
+                      className="select-compact"
+                      style={{ maxWidth: 126, height: 22, fontSize: 10.5 }}
+                      value={viewState.studyIsolates.column ?? ''}
+                      onChange={(e) => {
+                        const colName = e.target.value;
+                        const metaCol = categoricalCols.find((c) => c.name === colName);
+                        const vals = metaCol?.uniqueValues ?? [];
+                        const preferred =
+                          vals.find((v) => /^(yes|true|1|study|focal)$/i.test(v.trim())) ?? vals[0];
+                        updateViewState({
+                          studyIsolates: {
+                            mode: 'metadata',
+                            column: colName,
+                            values: preferred ? [preferred] : [],
+                          },
+                        });
+                      }}
+                    >
+                      {categoricalCols.map((c) => (
+                        <option key={c.name} value={c.name}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  {studyIsolateColMeta && (
+                    <div className="spotlight-chips" data-testid="study-isolates-value-chips">
+                      {(studyIsolateColMeta.uniqueValues ?? []).slice(0, 12).map((val) => {
+                        const isActive = (viewState.studyIsolates?.values ?? []).includes(val);
+                        return (
+                          <button
+                            key={val}
+                            type="button"
+                            data-testid={`study-isolate-value-${val}`}
+                            className={`spotlight-chip ${isActive ? 'active' : ''}`}
+                            onClick={() => toggleStudyIsolateValue(val)}
+                          >
+                            {val}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <div className="mono" style={{ fontSize: 10, color: 'var(--ink-secondary)' }} data-testid="study-isolates-count">
+                    {scene?.studyIsolateCount ?? 0} bold study isolate{(scene?.studyIsolateCount ?? 0) === 1 ? '' : 's'}
+                  </div>
+                </div>
+              )}
+
+              {activeStudyIsolatesMode === 'pinned' && (
+                <div className="diag-box" style={{ marginTop: 4, gap: 4 }} data-testid="study-isolates-pinned-box">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span className="mono" style={{ fontSize: 10 }} data-testid="study-isolates-count">
+                      {viewState.studyIsolates?.tipIds?.length ?? 0} pinned study isolate(s)
+                    </span>
+                    {(viewState.studyIsolates?.tipIds?.length ?? 0) > 0 && (
+                      <button
+                        type="button"
+                        className="btn btn-xs"
+                        style={{ padding: '1px 5px', fontSize: 10 }}
+                        onClick={() => updateViewState({ studyIsolates: { mode: 'off' } })}
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                  <div style={{ fontSize: 10, color: 'var(--ink-muted)' }}>
+                    Click any tip on the tree and press <strong>Mark Study</strong> in Inspector.
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         )}
 
@@ -1209,12 +1454,58 @@ export const LeftSidebar: React.FC = () => {
         )}
 
         {activeSpotlightMode === 'selection' && (
-          <div className="diag-box" style={{ marginTop: 4, marginBottom: 4 }} data-testid="spotlight-selection-note">
-            <span className="mono" style={{ fontSize: 10 }}>
-              Spotlighted: {scene?.spotlightCount ?? 0} tip(s) from search / pinned / brush
-            </span>
+          <div className="diag-box" style={{ marginTop: 4, marginBottom: 4, gap: 4 }} data-testid="spotlight-selection-note">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+              <span className="mono" style={{ fontSize: 10 }}>
+                Spotlighted: {scene?.spotlightCount ?? 0} tip(s)
+              </span>
+              {(searchMatches.length > 0 || viewState.highlightedTipIds.length > 0) && (
+                <button
+                  type="button"
+                  className="btn btn-xs"
+                  data-testid="sidebar-pin-transient-spotlight"
+                  style={{ padding: '1px 6px', fontSize: 10 }}
+                  onClick={() => pinTransientSpotlightSamples()}
+                  title="Pin transient search/brush samples so they persist in Clean Figure exports"
+                >
+                  Pin samples
+                </button>
+              )}
+            </div>
           </div>
         )}
+
+        {(activeSpotlightMode !== 'off' || activeLabelMode === 'focal') &&
+          viewState.layoutMode !== 'circular' && (
+            <div className="field-row" style={{ marginTop: 4, marginBottom: 4 }} data-testid="spotlight-track-layout-toggle">
+              <span
+                style={{ color: 'var(--ink-muted)' }}
+                title="Callout cells attach compact tipId-matched metadata directly to each fanned focal label; Full context places full strips beside the tree before outer leader routing."
+              >
+                Spotlight Tracks
+              </span>
+              <div className="segmented" role="group" aria-label="Spotlight metadata track layout">
+                <button
+                  type="button"
+                  data-testid="spotlight-layout-callout-cells"
+                  style={{ padding: '2px 6px', fontSize: 10 }}
+                  className={activeSpotlightTrackLayout === 'callout-cells' ? 'active' : ''}
+                  onClick={() => updateViewState({ spotlightTrackLayout: 'callout-cells' })}
+                >
+                  Callout cells
+                </button>
+                <button
+                  type="button"
+                  data-testid="spotlight-layout-full-context"
+                  style={{ padding: '2px 6px', fontSize: 10 }}
+                  className={activeSpotlightTrackLayout === 'full-context' ? 'active' : ''}
+                  onClick={() => updateViewState({ spotlightTrackLayout: 'full-context' })}
+                >
+                  Full context
+                </button>
+              </div>
+            </div>
+          )}
 
         {/* Tip-Node Colour & Shape Encoding */}
         {traitCols.length > 0 && (
@@ -1708,15 +1999,37 @@ export const LeftSidebar: React.FC = () => {
             <span>
               Metadata {viewState.layoutMode === 'circular' ? 'Rings' : 'Tracks'}
             </span>
-            <span className="mono">
-              {metadata.matchReport.matchedCount}/{metadata.matchReport.totalTreeTips}
+            <span
+              className="mono"
+              data-testid="metadata-matched-count"
+              title={
+                scopedCounts.active.isSubset
+                  ? `Active: ${scopedCounts.active.matchedTips}/${scopedCounts.active.totalTips} · Source: ${scopedCounts.source.matchedTips}/${scopedCounts.source.totalTips} source tips matched`
+                  : 'Matched tips in active tree'
+              }
+            >
+              {scopedCounts.active.matchedTips}/{scopedCounts.active.totalTips}
             </span>
           </h2>
 
-          {viewState.layoutMode === 'circular' && (
+          {viewState.layoutMode === 'circular' ? (
             <div className="field-hint" style={{ marginTop: -2, marginBottom: 5 }} data-testid="circular-rings-hint">
               Enabled tracks render as concentric outer vector rings ({scene?.circularRingCount ?? 0} active).
             </div>
+          ) : (
+            <label
+              className="checkbox-row"
+              style={{ marginTop: -2, marginBottom: 5 }}
+              title="Render track column headers horizontally (0°) instead of angled (-58°), recommended for EID and strict horizontal-text journals"
+            >
+              <span>Horizontal Track Headers</span>
+              <input
+                type="checkbox"
+                data-testid="toggle-horizontal-headers"
+                checked={Boolean(viewState.horizontalTrackHeaders)}
+                onChange={(e) => updateViewState({ horizontalTrackHeaders: e.target.checked })}
+              />
+            </label>
           )}
 
           {viewState.tracks.map((tr, trIdx) => {
@@ -1729,11 +2042,12 @@ export const LeftSidebar: React.FC = () => {
             const hasOverrides = Object.keys(colOverrides).length > 0;
             const isColorEditorOpen = colorEditorCol === tr.column;
             const canEditColors = tr.kind === 'categorical' && uniqueCount >= 1 && uniqueCount <= 24;
+            const lockedColColors = sourceCategoryColors[tr.column];
             const effectiveColorMap = canEditColors
               ? {
                   ...buildCategoryColorMap(
                     uniqueVals,
-                    tr.categoryColors,
+                    lockedColColors ?? tr.categoryColors,
                     0,
                     tr.column,
                     activePalette
@@ -1955,11 +2269,11 @@ export const LeftSidebar: React.FC = () => {
             </div>
           )}
 
-          {metadata.matchReport.duplicateMetadataIds.length > 0 && (
+          {scopedCounts.source.duplicateMetadataCount > 0 && (
             <div className="diag-box diag-warn" style={{ marginTop: 8 }} data-testid="diag-duplicate-metadata">
               <div>
                 <AlertTriangle size={11} style={{ verticalAlign: '-1.5px', marginRight: 4 }} />
-                {metadata.matchReport.duplicateMetadataIds.length} duplicate metadata ID(s) (last row kept)
+                {scopedCounts.source.duplicateMetadataCount} duplicate metadata ID(s) (last row kept)
               </div>
               <div className="mono" style={{ fontSize: 10 }}>
                 {metadata.matchReport.duplicateMetadataIds.slice(0, 4).join(', ')}
@@ -1968,17 +2282,20 @@ export const LeftSidebar: React.FC = () => {
             </div>
           )}
 
-          {metadata.matchReport.unmatchedTreeTips.length > 0 && (
+          {scopedCounts.active.unmatchedTips > 0 && (
             <div className="diag-box diag-warn" style={{ marginTop: 8 }} data-testid="diag-unmatched-tips">
               <div>
                 <AlertTriangle size={11} style={{ verticalAlign: '-1.5px', marginRight: 4 }} />
-                {metadata.matchReport.unmatchedTreeTips.length} tree tip(s) unmatched
+                {scopedCounts.active.unmatchedTips} active tip(s) unmatched
               </div>
-              {metadata.matchReport.fuzzySuggestions.slice(0, 3).map((s, idx) => (
-                <div key={idx} className="mono" style={{ fontSize: 10 }}>
-                  {s.treeTip} ≈ {s.candidateMetadataId} (d={s.editDistance})
-                </div>
-              ))}
+              {metadata.matchReport.fuzzySuggestions
+                .filter((sug) => scopedCounts.active.unmatchedTipNames.includes(sug.treeTip))
+                .slice(0, 3)
+                .map((s, idx) => (
+                  <div key={idx} className="mono" style={{ fontSize: 10 }}>
+                    {s.treeTip} ≈ {s.candidateMetadataId} (d={s.editDistance})
+                  </div>
+                ))}
             </div>
           )}
         </section>
@@ -2249,12 +2566,24 @@ export const LeftSidebar: React.FC = () => {
         <section className="sidebar-section" style={{ borderBottom: 'none' }}>
           <h2 className="section-title">
             <span>Diagnostics</span>
-            <span className="mono">{tree.sourceFormat}</span>
+            <span className="mono">{tree.sourceFormat} · r{viewRevision}</span>
           </h2>
           <div className="diag-box">
             <div>
-              Tips: <strong className="mono">{tree.tipCount.toLocaleString()}</strong> · Nodes:{' '}
-              <strong className="mono">{tree.nodeCount.toLocaleString()}</strong>
+              Active: <strong className="mono">{scopedCounts.active.totalTips.toLocaleString()}</strong> tips
+              {scopedCounts.active.isSubset ? (
+                <span>
+                  {' '}(of <span className="mono">{scopedCounts.source.totalTips.toLocaleString()}</span> source)
+                </span>
+              ) : null}{' '}
+              · Nodes: <strong className="mono">{tree.nodeCount.toLocaleString()}</strong>
+            </div>
+            <div>
+              Rendered: <strong className="mono">{scopedCounts.rendered.visibleTips}</strong> tips
+              {scopedCounts.rendered.collapsedCladeUnits > 0
+                ? ` + ${scopedCounts.rendered.collapsedCladeUnits} collapsed`
+                : ''}{' '}
+              · <strong className="mono">{scopedCounts.rendered.visibleLabels}</strong> labels
             </div>
             <div>
               Units:{' '}
@@ -2268,7 +2597,8 @@ export const LeftSidebar: React.FC = () => {
             </div>
             <div>
               Worker: <span className="mono">{metrics.lastWorkerParseMs.toFixed(1)} ms</span> · Layout:{' '}
-              <span className="mono">{metrics.lastLayoutMs.toFixed(1)} ms</span>
+              <span className="mono">{metrics.lastLayoutMs.toFixed(1)} ms</span> · Reg:{' '}
+              <span className="mono">{JOURNAL_REGISTRY_REVISION}</span>
             </div>
             {tree.diagnostics.warnings.map((w, i) => (
               <div key={i} style={{ color: 'var(--warn)', fontSize: 10.5 }}>

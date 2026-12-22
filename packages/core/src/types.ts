@@ -261,6 +261,10 @@ export interface ParsimonyResult {
   readonly rootVariableStates: Uint8Array;
 }
 
+export const VIRALPHY_VERSION = '0.8.0';
+export const VIRALPHY_BUILD_ID = 'v0.8.0-2026.12.22';
+export const JOURNAL_REGISTRY_REVISION = '2026-12-22.1';
+
 export type TreeLayoutMode = 'rectangular' | 'cladogram' | 'time-scaled' | 'circular';
 export type JournalPresetId = 'single-column' | 'double-column' | 'a4-landscape' | 'custom';
 export type ContinuousPaletteName = 'Blues' | 'YlGnBu' | 'ViridisSoft';
@@ -284,12 +288,15 @@ export type BranchMutationFilterMode = 'nonsyn-aa' | 'all-nt';
 export type GenomeTrackMode = 'snp-matrix' | 'lollipop-strip' | 'off';
 export type LollipopPosition = 'top' | 'bottom';
 export type SpotlightMode = 'off' | 'metadata' | 'selection';
+export type SpotlightTrackLayout = 'callout-cells' | 'full-context';
+export type StudyIsolatesMode = 'off' | 'metadata' | 'pinned';
 export type EditorialPresetId =
   | 'editorial-minimal'
   | 'spotlight-focus'
   | 'surveillance-matrix'
   | 'lineage-mutations'
   | 'classic-monograph'
+  | 'study-isolates'
   | 'custom';
 
 export interface SpotlightFilter {
@@ -298,7 +305,17 @@ export interface SpotlightFilter {
   readonly values?: readonly string[];
 }
 
+export interface StudyIsolatesConfig {
+  readonly mode: StudyIsolatesMode;
+  readonly column?: string;
+  readonly values?: readonly string[];
+  /** Stable original tip IDs (names), never volatile node indices */
+  readonly tipIds?: readonly string[];
+}
+
 export interface TipLabelFormatConfig {
+  /** Optional metadata column to display instead of raw tip ID (e.g. "display"), while keeping immutable tipId as data key */
+  readonly displayColumn?: string | null;
   /** Replace underscores with spaces for cleaner publication typography */
   readonly replaceUnderscores?: boolean;
   /** Optional delimiter for splitting GISAID/GenBank composite headers (e.g. '|' or '/') */
@@ -309,6 +326,13 @@ export interface TipLabelFormatConfig {
   readonly appendColumn?: string | null;
   /** Render tip labels in true vector italics (e.g. viral species/genera) */
   readonly italic?: boolean;
+  /** When italic is active with split/appended tokens, keep accession/ID suffixes upright */
+  readonly keepSuffixUpright?: boolean;
+}
+
+export interface TipDisplaySpan {
+  readonly text: string;
+  readonly italic: boolean;
 }
 
 export interface VphyTrackConfig {
@@ -328,11 +352,223 @@ export interface FocalCategoryFilter {
   readonly value: string;
 }
 
+// =========================================================================
+// Decoupled Versioned Journal Profiles & Preflight Contracts (v0.8)
+// =========================================================================
+
+export type JournalProfileId =
+  | 'generic'
+  | 'nature-main'
+  | 'nature-comms'
+  | 'nature-micro'
+  | 'pnas'
+  | 'eid'
+  | 'bmc'
+  | 'asm'
+  | 'plos-pathogens'
+  | 'virus-evolution';
+
+export type JournalRuleLevel = 'requirement' | 'recommendation' | 'review' | 'design-default';
+
+export type JournalPreflightStatus =
+  | 'passed'
+  | 'advisory'
+  | 'needs-review'
+  | 'working-master'
+  | 'failed';
+
+export interface JournalProfileSource {
+  readonly id: string;
+  readonly label: string;
+  readonly url: string;
+  readonly section: string;
+  readonly checked: string;
+}
+
+export interface JournalRuleOverride {
+  readonly ruleId: string;
+  readonly note: string;
+  readonly value?: number | string | boolean | null;
+  readonly min?: number | null;
+  readonly max?: number | null;
+  readonly waived?: boolean;
+}
+
+export interface JournalNumericBound {
+  readonly min?: number | null;
+  readonly max?: number | null;
+  /** When true, lower bound is strictly open (value > min); otherwise closed (value >= min) */
+  readonly minExclusive?: boolean;
+  /** When true, upper bound is strictly open (value < max); otherwise closed (value <= max) */
+  readonly maxExclusive?: boolean;
+}
+
+export interface JournalProfileRules {
+  readonly widthPresetsMm?: readonly number[];
+  readonly widthPresetLevel?: JournalRuleLevel;
+  readonly widthPresetSourceId?: string;
+  readonly widthRangeMm?: JournalNumericBound & { readonly level: JournalRuleLevel; readonly sourceId: string; readonly note?: string };
+  readonly maxHeightMm?: { readonly max: number; readonly level: JournalRuleLevel; readonly sourceId: string; readonly includesCaption?: boolean; readonly note?: string };
+  readonly printEnvelopeMm?: { readonly maxWidthMm: number; readonly maxHeightMm: number; readonly level: JournalRuleLevel; readonly sourceId: string; readonly note: string };
+  readonly safetyBorderPt?: { readonly min: number; readonly level: JournalRuleLevel; readonly sourceId: string };
+  readonly ordinaryTextPt?: JournalNumericBound & { readonly level: JournalRuleLevel; readonly sourceId: string; readonly targetPt?: readonly [number, number]; readonly preferredValuesPt?: readonly number[]; readonly note?: string };
+  readonly panelIdRule?: {
+    readonly exactPt?: number;
+    readonly bold?: boolean;
+    readonly upright?: boolean;
+    readonly lowercase?: boolean;
+    readonly level: JournalRuleLevel;
+    readonly sourceId: string;
+    readonly note?: string;
+  };
+  readonly strokePt?: JournalNumericBound & {
+    readonly level: JournalRuleLevel;
+    readonly sourceId: string;
+    readonly appliesToLeaders?: boolean;
+    readonly note?: string;
+  };
+  readonly horizontalTextExpected?: { readonly level: JournalRuleLevel; readonly sourceId: string; readonly note: string };
+  readonly scaleBarRequired?: { readonly level: JournalRuleLevel; readonly sourceId: string; readonly note: string };
+  readonly studyIsolateBoldConvention?: { readonly level: JournalRuleLevel; readonly sourceId: string; readonly note: string };
+  readonly maxFileSizeMb?: {
+    readonly max: number;
+    readonly exclusive?: boolean;
+    readonly level: JournalRuleLevel;
+    readonly sourceId: string;
+    readonly byStage?: Readonly<Record<string, { readonly max: number; readonly exclusive?: boolean; readonly level: JournalRuleLevel }>>;
+  };
+  readonly captionMaxWords?: { readonly max: number; readonly level: JournalRuleLevel; readonly sourceId: string };
+  readonly titleMaxWords?: { readonly max: number; readonly level: JournalRuleLevel; readonly sourceId: string };
+  readonly fontAdvisory?: { readonly level: JournalRuleLevel; readonly sourceId: string; readonly note: string };
+  readonly deliveryPolicy: {
+    readonly preferredRoute: string;
+    readonly status: 'passed' | 'working-master';
+    readonly note: string;
+    readonly sourceId: string;
+    readonly byStage?: Readonly<Record<string, { readonly preferredRoute: string; readonly status: 'passed' | 'working-master'; readonly note: string }>>;
+  };
+  readonly reviewPrompts?: readonly {
+    readonly id: string;
+    readonly title: string;
+    readonly message: string;
+    readonly sourceId: string;
+  }[];
+}
+
+export interface JournalProfileDefaults {
+  readonly widthMm?: number;
+  readonly heightMm?: number;
+  readonly tipFontPt?: number;
+  readonly keyFontPt?: number;
+  readonly panelFontPt?: number;
+  readonly branchStrokePt?: number;
+  readonly leaderStrokePt?: number;
+  readonly showTipLeaderLines?: boolean;
+  readonly branchGeometry?: BranchGeometryStyle;
+  readonly horizontalTrackHeaders?: boolean;
+}
+
+export interface JournalProfileStage {
+  readonly id: string;
+  readonly label: string;
+  readonly description: string;
+}
+
+export interface JournalProfileSpec {
+  readonly id: JournalProfileId;
+  readonly name: string;
+  readonly shortName: string;
+  readonly subtitle: string;
+  readonly isAdvisoryPrepTarget?: boolean;
+  readonly defaultStage?: string | null;
+  readonly supportedStages: readonly JournalProfileStage[];
+  readonly sources: readonly JournalProfileSource[];
+  readonly rules: JournalProfileRules;
+  readonly defaults: JournalProfileDefaults;
+}
+
+export interface JournalRegistry {
+  readonly schemaVersion: 1;
+  readonly revision: string;
+  readonly checked: string;
+  readonly profiles: readonly JournalProfileSpec[];
+}
+
+// =========================================================================
+// Scoped View Counts & Session Persistence (v0.8)
+// =========================================================================
+
+export interface ScopedViewCounts {
+  readonly source: {
+    readonly totalTips: number;
+    readonly matchedTips: number;
+    readonly unmatchedTips: number;
+    readonly unmatchedTipNames: readonly string[];
+    readonly duplicateMetadataCount: number;
+    readonly totalMetadataRows: number;
+  };
+  readonly active: {
+    readonly totalTips: number;
+    readonly matchedTips: number;
+    readonly unmatchedTips: number;
+    readonly unmatchedTipNames: readonly string[];
+    readonly datedTips: number;
+    readonly searchHitCount: number;
+    readonly searchQuery: string;
+    readonly zeroLengthBranches: number;
+    readonly isSubset: boolean;
+  };
+  readonly rendered: {
+    readonly visibleGraphicalUnits: number;
+    readonly visibleTips: number;
+    readonly collapsedCladeUnits: number;
+    readonly collapsedUnderlyingTips: number;
+    readonly visibleLabels: number;
+    readonly totalFocalCandidates: number;
+  };
+  readonly exportScope: {
+    readonly activeTips: number;
+    readonly renderedUnits: number;
+    readonly visibleLabels: number;
+    readonly mode: 'Clean Figure' | 'Current View';
+    readonly summaryText: string;
+  };
+}
+
+export type VphyTopologyOp =
+  | { readonly op: 'midpoint-root' }
+  | { readonly op: 'reroot-branch'; readonly cladeTipIds: readonly string[]; readonly fraction: number }
+  | {
+      readonly op: 'best-fit-root';
+      readonly objective: RootOptimizationObjective;
+      readonly cladeTipIds: readonly string[];
+      readonly fraction: number;
+    }
+  | { readonly op: 'ladderize'; readonly direction: 'up' | 'down' }
+  | { readonly op: 'prune-tips'; readonly tipIds: readonly string[]; readonly reason?: string }
+  | { readonly op: 'focus-subtree'; readonly cladeTipIds: readonly string[] };
+
+export interface VphyCladeLabelRef {
+  readonly tipIds: readonly string[];
+  readonly label: string;
+}
+
+export interface VphyStableAnnotations {
+  readonly collapsedClades: readonly (readonly string[])[];
+  readonly pinnedMutationBranches: readonly (readonly string[])[];
+  readonly customCladeLabels: readonly VphyCladeLabelRef[];
+  readonly pinnedFocalTipIds: readonly string[];
+  readonly studyIsolateTipIds: readonly string[];
+}
+
 export interface VphyViewState {
   readonly layoutMode: TreeLayoutMode;
   readonly branchUnit?: BranchUnit;
   readonly calendarAnchor?: number | null;
   readonly journalPreset: JournalPresetId;
+  readonly journalProfileId?: JournalProfileId;
+  readonly journalStage?: string | null;
+  readonly journalRuleOverrides?: readonly JournalRuleOverride[];
   readonly widthMm: number;
   readonly heightMm: number;
   readonly autoFitHeight?: boolean;
@@ -340,7 +576,13 @@ export interface VphyViewState {
   readonly palette?: EditorialPaletteId;
   readonly tipAlignment?: TipAlignment;
   readonly tipFontSize?: TipFontSizePreset;
+  readonly tipFontPtOverride?: number | null;
+  readonly keyFontPtOverride?: number | null;
+  readonly panelFontPtOverride?: number | null;
+  readonly leaderStrokePtOverride?: number | null;
+  readonly horizontalTrackHeaders?: boolean;
   readonly tipLabelFormat?: TipLabelFormatConfig | null;
+  readonly studyIsolates?: StudyIsolatesConfig | null;
   readonly categoryColorOverrides?: Readonly<Record<string, Readonly<Record<string, string>>>>;
   readonly panelLabel?: string | null;
   readonly compressLongBranches?: boolean;
@@ -350,6 +592,7 @@ export interface VphyViewState {
   readonly tipNodeColorBy?: string | null;
   readonly tipNodeShapeBy?: string | null;
   readonly spotlight?: SpotlightFilter | null;
+  readonly spotlightTrackLayout?: SpotlightTrackLayout;
   readonly supportDisplayMode?: SupportDisplayMode;
   readonly supportLabelDisplay?: SupportLabelDisplay;
   readonly showCladeWashes?: boolean;
@@ -406,10 +649,37 @@ export interface VphyEmbeddedData {
   readonly recombinationText?: string;
 }
 
-export interface VphySession {
+export interface VphySessionV1 {
   readonly schemaVersion: '1.0.0';
   readonly createdAt: string;
   readonly name: string;
   readonly viewState: VphyViewState;
   readonly embeddedData?: VphyEmbeddedData;
 }
+
+export interface VphyJournalSessionMeta {
+  readonly profileId: JournalProfileId;
+  readonly revision: string;
+  readonly stage?: string | null;
+  readonly localOverrides?: readonly JournalRuleOverride[];
+  readonly savedProfileSpec?: JournalProfileSpec;
+}
+
+export interface VphySessionV2 {
+  readonly schemaVersion: 2;
+  readonly createdAt: string;
+  readonly name: string;
+  readonly mode: 'self-contained' | 'style-template';
+  readonly sourceFingerprint: string | null;
+  readonly originalTipIds?: readonly string[];
+  readonly topologyOps: readonly VphyTopologyOp[];
+  readonly stableAnnotations: VphyStableAnnotations;
+  readonly persistentSearchQuery: string;
+  readonly sourceCategoryColors?: Readonly<Record<string, Readonly<Record<string, string>>>>;
+  readonly journalProfile?: VphyJournalSessionMeta;
+  readonly viewState: VphyViewState;
+  readonly embeddedData?: VphyEmbeddedData;
+}
+
+export type VphySession = VphySessionV1 | VphySessionV2;
+

@@ -26,6 +26,8 @@ import type {
   ResolvedSupportScale,
   SnpTrackMode,
   SpotlightFilter,
+  SpotlightTrackLayout,
+  StudyIsolatesConfig,
   SupportDisplayMode,
   SupportLabelDisplay,
   SupportScale,
@@ -298,6 +300,81 @@ export interface LegendOverflowItem {
   readonly reason: 'item-cap' | 'row-cap';
 }
 
+export interface SpotlightCalloutCell {
+  readonly column: string;
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly centerY: number;
+  readonly fill: string;
+  readonly value: string | number | null;
+  readonly isMissing: boolean;
+  readonly isMixedCollapsed?: boolean;
+}
+
+export interface SpotlightCalloutRecord {
+  readonly tipId: string;
+  readonly nodeIndex: number;
+  readonly displayLabel: string;
+  readonly sourceY: number;
+  readonly labelY: number;
+  readonly labelCenterY: number;
+  readonly trackIds: readonly string[];
+  readonly anchorX: number;
+  readonly labelX: number;
+  readonly isStudyIsolate: boolean;
+  readonly isCollapsedClade?: boolean;
+  readonly tipMarkerShape?: string | null;
+  readonly tipMarkerFill?: string | null;
+  readonly tipMarkerMissing?: boolean;
+  readonly cells: readonly SpotlightCalloutCell[];
+}
+
+export interface FitFeasibilityReport {
+  readonly feasible: boolean;
+  readonly activeTipCount: number;
+  readonly tipFontPt: number;
+  readonly rowBudgetMm: number;
+  readonly availableTreeHeightMm: number;
+  readonly minRequiredPageHeightMm: number;
+  readonly message: string | null;
+}
+
+export type SceneTextSemanticRole =
+  | 'tip'
+  | 'key'
+  | 'axis'
+  | 'annotation'
+  | 'support'
+  | 'trackHeader'
+  | 'panelId';
+
+export interface TextRoleSizeSummary {
+  readonly role: SceneTextSemanticRole;
+  readonly minPt: number;
+  readonly maxPt: number;
+  readonly count: number;
+  readonly rotatedCount: number;
+}
+
+export type SceneStrokeClass = 'branch' | 'leader' | 'axis' | 'bracket' | 'other';
+
+export interface StrokeClassWidthSummary {
+  readonly strokeClass: SceneStrokeClass;
+  readonly minPt: number;
+  readonly maxPt: number;
+  readonly count: number;
+}
+
+export interface PanelIdMetrics {
+  readonly text: string;
+  readonly fontSizePt: number;
+  readonly fontWeight: FontWeight;
+  readonly fontStyle: FontStyle;
+  readonly isLowercase: boolean;
+}
+
 export interface SceneGraph {
   readonly version: '1.0.0';
   readonly widthPt: number;
@@ -323,6 +400,16 @@ export interface SceneGraph {
   readonly circularRingCount: number;
   readonly spotlightActive: boolean;
   readonly spotlightCount: number;
+  readonly spotlightTrackLayout: SpotlightTrackLayout;
+  readonly spotlightCallouts: readonly SpotlightCalloutRecord[];
+  readonly fitFeasibility: FitFeasibilityReport;
+  readonly scaleBarLengthValue: number | null;
+  readonly hasMissingRenderedValues: boolean;
+  readonly studyIsolateCount: number;
+  readonly textRoleSizes: readonly TextRoleSizeSummary[];
+  readonly strokeClassWidths: readonly StrokeClassWidthSummary[];
+  readonly panelIdMetrics: PanelIdMetrics | null;
+  readonly inkBoundsPt: BBox;
   readonly effectiveBranchUnit: BranchUnit;
   readonly effectiveSupportType: SupportType;
   readonly effectiveSupportScale: ResolvedSupportScale;
@@ -377,6 +464,7 @@ export interface LayoutInput {
   readonly parsimony?: ParsimonyResult | null;
   readonly layoutMode: TreeLayoutMode;
   readonly branchUnit?: BranchUnit;
+  readonly branchUnitConfirmed?: boolean;
   readonly calendarAnchor?: number | null;
   readonly journalPreset: JournalPresetId;
   readonly widthMm?: number;
@@ -385,7 +473,15 @@ export interface LayoutInput {
   readonly palette?: EditorialPaletteId;
   readonly tipAlignment?: TipAlignment;
   readonly tipFontSize?: TipFontSizePreset;
+  readonly tipFontPtOverride?: number | null;
+  readonly keyFontPtOverride?: number | null;
+  readonly panelFontPtOverride?: number | null;
+  readonly leaderStrokePtOverride?: number | null;
+  readonly horizontalTrackHeaders?: boolean;
   readonly tipLabelFormat?: TipLabelFormatConfig | null;
+  readonly studyIsolates?: StudyIsolatesConfig | null;
+  /** Deterministic category colors locked from the full source dataset so focus/prune never recolours categories */
+  readonly lockedCategoryColors?: Readonly<Record<string, Readonly<Record<string, string>>>>;
   readonly categoryColorOverrides?: Readonly<Record<string, Readonly<Record<string, string>>>>;
   readonly panelLabel?: string | null;
   readonly compressLongBranches?: boolean;
@@ -396,6 +492,7 @@ export interface LayoutInput {
   readonly tipNodeShapeBy?: string | null;
   readonly spotlight?: SpotlightFilter | null;
   readonly spotlightTipIds?: ReadonlySet<number>;
+  readonly spotlightTrackLayout?: SpotlightTrackLayout;
   readonly supportDisplayMode?: SupportDisplayMode;
   readonly supportLabelDisplay?: SupportLabelDisplay;
   readonly showCladeWashes?: boolean;
@@ -447,7 +544,11 @@ export interface DebugTextBox {
   readonly id: string;
   readonly text: string;
   readonly nodeIndex?: number;
+  readonly tipId?: string;
   readonly column?: string;
+  readonly fontSize?: number;
+  readonly fontWeight?: FontWeight;
+  readonly fontStyle?: FontStyle;
   readonly bbox: BBox;
   readonly rotationDeg?: number;
   readonly obb: readonly [Point2D, Point2D, Point2D, Point2D];
@@ -473,6 +574,16 @@ export interface DebugSceneSnapshot {
   readonly ringSectorCount: number;
   readonly spotlightActive: boolean;
   readonly spotlightCount: number;
+  readonly spotlightTrackLayout: SpotlightTrackLayout;
+  readonly spotlightCallouts: readonly SpotlightCalloutRecord[];
+  readonly fitFeasibility: FitFeasibilityReport;
+  readonly scaleBarLengthValue: number | null;
+  readonly hasMissingRenderedValues: boolean;
+  readonly studyIsolateCount: number;
+  readonly textRoleSizes: readonly TextRoleSizeSummary[];
+  readonly strokeClassWidths: readonly StrokeClassWidthSummary[];
+  readonly panelIdMetrics: PanelIdMetrics | null;
+  readonly inkBoundsPt: BBox;
   readonly totalFocalCandidates: number;
   readonly effectiveBranchUnit: BranchUnit;
   readonly effectiveSupportType: SupportType;

@@ -952,6 +952,155 @@ def generate_ml_outbreak_205_11orf() -> None:
     (sub / "genome.gff3").write_text("\n".join(gff_lines) + "\n", encoding="utf-8")
 
 
+def generate_v08_spotlight_identity_12() -> None:
+    """Fixture A: 12-tip Spotlight callout-to-metadata identity, duplicate display names, missing shape, Study Isolates."""
+    sub = Path(__file__).resolve().parent / "v08_spotlight_identity_12"
+    sub.mkdir(parents=True, exist_ok=True)
+
+    newick = (
+        "(((T01:0.1,T02:0.1):0.1,T03:0.2):0.1,"
+        "(((T04:0.1,T05:0.1)0.92:0.1,((T06:0.1,T07:0.1):0.1,(T08:0.1,T09:0.1):0.1):0.1)1:0.1,"
+        "(T10:0.1,(T11:0.1,T12:0.1):0.1):0.1):0.1);\n"
+    )
+    (sub / "tree.nwk").write_text(newick, encoding="utf-8")
+
+    rows = [
+        "taxon\tdisplay\tgroup\tstate\tshape\tstudy",
+        "T01\tRef-01\tcontext\tA\tcircle\tno",
+        "T02\tRef-02\tcontext\tB\tsquare\tno",
+        "T03\tRef-03\tcontext\tC\tcircle\tno",
+        "T04\tFocus-04\tfocal\tA\tsquare\tyes",
+        "T05\tFocus-05\tfocal\tB\tcircle\tyes",
+        "T06\tShared\tfocal\tC\tsquare\tyes",
+        "T07\tShared\tfocal\tD\tcircle\tyes",
+        "T08\tFocus-08\tfocal\tE\t\tyes",
+        "T09\tFocus-09\tfocal\tF\tcircle\tyes",
+        "T10\tRef-10\tcontext\tD\tsquare\tno",
+        "T11\tRef-11\tcontext\tE\tcircle\tno",
+        "T12\tRef-12\tcontext\tF\tsquare\tno",
+    ]
+    (sub / "metadata.tsv").write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+
+def generate_v08_ambiguous_support_6() -> None:
+    """Fixture B: 6-tip ambiguous support preservation (0, 1, 0.732, unlabeled), single zero-len branch, plus Node ID & dual SH-aLRT/UFBoot variants."""
+    sub = Path(__file__).resolve().parent / "v08_ambiguous_support_6"
+    sub.mkdir(parents=True, exist_ok=True)
+
+    (sub / "tree.nwk").write_text(
+        "(((A:0,B:0.01)0:0.02,(C:0.01,D:0.01)1:0.02)0.732:0.01,(E:0.01,F:0.02):0.01);\n",
+        encoding="utf-8",
+    )
+    (sub / "tree_node_ids.nwk").write_text(
+        "(((A:0,B:0.01)Node_AB:0.02,(C:0.01,D:0.01)Node_CD:0.02)Clade_Alpha:0.01,(E:0.01,F:0.02)Outgroup_EF:0.01);\n",
+        encoding="utf-8",
+    )
+    (sub / "tree_dual_support.nwk").write_text(
+        "(((A:0,B:0.01)42.5/51:0.02,(C:0.01,D:0.01)99.2/100:0.02)81.4/95:0.01,(E:0.01,F:0.02):0.01);\n",
+        encoding="utf-8",
+    )
+
+
+def generate_v08_dense_205_stress() -> None:
+    """Fixture C: Deterministic synthetic 205-tip stress tree (37 contiguous focal tips, 22 legend categories, long label, repeated aliases, Greek/Unicode, NA values, SENTINEL_EXCLUDED_999)."""
+    rng = random.Random(202608205)
+    sub = Path(__file__).resolve().parent / "v08_dense_205_stress"
+    sub.mkdir(parents=True, exist_ok=True)
+
+    clades_greek = ["α-Clade", "β-Clade", "γ-Clade", "δ-Clade", "λ-Focal"]
+    states = ["NSW", "VIC", "QLD", "WA", "SA"]
+    hosts = ["Human", "Swine", "Avian", "Bat"]
+    divisions = [f"Div_{i:02d}" for i in range(1, 22)]  # 21 regular divisions + 1 sentinel division = 22 categories
+
+    # Build 205 tip specs:
+    # - Indices 0..79 (80 tips): background clades α & β (context)
+    # - Indices 80..116 (37 tips): contiguous focal monophyletic clade λ-Focal (group=focal, study=yes)
+    # - Indices 117..203 (87 tips): background clades γ & δ (context)
+    # - Index 204 (1 tip): outgroup SENTINEL_EXCLUDED_999 with unique division SENTINEL_CAT_999
+    tip_ids: List[str] = []
+    meta_rows: List[str] = ["taxon\tdisplay\tgroup\tclade\tstate\thost\tdivision\tdate\tct_value\tstudy"]
+    base_date = dt.date(2022, 1, 15)
+
+    for i in range(205):
+        if i == 204:
+            taxon = "SENTINEL_EXCLUDED_999"
+            display = "SENTINEL_EXCLUDED_999_Outgroup"
+            group = "context"
+            clade = "α-Clade"
+            state = "SA"
+            host = "Bat"
+            division = "SENTINEL_CAT_999"
+            date_str = "2020-02-01"
+            ct_val = "28.4"
+            study = "no"
+        else:
+            taxon = f"S{i + 1:03d}"
+            is_focal = 80 <= i < 117  # exactly 37 contiguous focal tips
+            group = "focal" if is_focal else "context"
+            study = "yes" if is_focal else "no"
+            if is_focal:
+                clade = "λ-Focal"
+            elif i < 40:
+                clade = clades_greek[0]
+            elif i < 80:
+                clade = clades_greek[1]
+            elif i < 160:
+                clade = clades_greek[2]
+            else:
+                clade = clades_greek[3]
+
+            # Long label, repeated display aliases, and Greek/Unicode characters
+            if i == 41:
+                display = "Synthetic_Very_Long_Viral_Surveillance_Isolate_Alpha_Beta_Gamma_2025_S042"
+            elif i in (85, 86):
+                display = "Duplicate_Focal_Alias_α"
+            elif i in (95, 96):
+                display = "Duplicate_Focal_Alias_β"
+            elif i % 19 == 0:
+                display = f"São_Paulo_μ-{i + 1:03d}"
+            else:
+                display = f"Iso-{i + 1:03d}"
+
+            state = "" if i in (12, 88, 150) else states[i % len(states)]
+            host = "NA" if i in (25, 92, 175) else hosts[(i // 3) % len(hosts)]
+            division = divisions[i % len(divisions)]
+            sample_day = base_date + dt.timedelta(days=int(i * 5.2 + rng.randint(0, 12)))
+            date_str = "" if i in (14, 140) else sample_day.isoformat()
+            ct_val = "NA" if i in (9, 89, 130) else f"{rng.uniform(16.0, 35.5):.1f}"
+
+        tip_ids.append(taxon)
+        meta_rows.append(
+            f"{taxon}\t{display}\t{group}\t{clade}\t{state}\t{host}\t{division}\t{date_str}\t{ct_val}\t{study}"
+        )
+
+    def build_balanced_nwk(names: List[str], base_bl: float) -> str:
+        if len(names) == 1:
+            return f"{names[0]}:{base_bl + rng.uniform(0.0002, 0.0018):.6f}"
+        mid = len(names) // 2
+        left = build_balanced_nwk(names[:mid], base_bl * 0.92)
+        right = build_balanced_nwk(names[mid:], base_bl * 0.92)
+        sup_choices = ["0.98", "0.95", "0.87", "0.74", "1", "0.62", ""]
+        sup = sup_choices[len(names) % len(sup_choices)]
+        bl = rng.uniform(0.0004, 0.0022)
+        return f"({left},{right}){sup}:{bl:.6f}"
+
+    clade_alpha = build_balanced_nwk(tip_ids[0:40], 0.0020)
+    clade_beta = build_balanced_nwk(tip_ids[40:80], 0.0020)
+    clade_focal = build_balanced_nwk(tip_ids[80:117], 0.0016)  # exact 37-tip monophyletic focal clade
+    clade_gamma = build_balanced_nwk(tip_ids[117:160], 0.0020)
+    clade_delta = build_balanced_nwk(tip_ids[160:204], 0.0020)
+    sentinel_tip = f"{tip_ids[204]}:0.018000"
+
+    ingroup = (
+        f"(({clade_alpha},{clade_beta})0.97:0.003100,"
+        f"({clade_focal},({clade_gamma},{clade_delta})0.94:0.002700)0.99:0.002900)1:0.004200"
+    )
+    full_nwk = f"({ingroup},{sentinel_tip});\n"
+
+    (sub / "tree.nwk").write_text(full_nwk, encoding="utf-8")
+    (sub / "metadata.tsv").write_text("\n".join(meta_rows) + "\n", encoding="utf-8")
+
+
 def compute_manifest(root: Path) -> Dict[str, str]:
     manifest: Dict[str, str] = {}
     for p in sorted(root.rglob("*")):
@@ -968,17 +1117,28 @@ def main() -> None:
     generate_polytomy_edge()
     generate_recomb_viral_30kb()
     generate_ml_outbreak_205_11orf()
+    generate_v08_spotlight_identity_12()
+    generate_v08_ambiguous_support_6()
+    generate_v08_dense_205_stress()
+
     manifest = compute_manifest(OUT_DIR)
     print(f"Generated {len(manifest)} fixture files under {OUT_DIR}:")
     for rel, digest in manifest.items():
         size = (OUT_DIR / rel).stat().st_size
         print(f"  {rel:42s} {size:10d} B  sha256:{digest[:16]}")
-    reg_dir = Path(__file__).resolve().parent / "ml_outbreak_205_11orf"
-    reg_manifest = compute_manifest(reg_dir)
-    print(f"Generated {len(reg_manifest)} synthetic regression fixture files under {reg_dir}:")
-    for rel, digest in reg_manifest.items():
-        size = (reg_dir / rel).stat().st_size
-        print(f"  {rel:42s} {size:10d} B  sha256:{digest[:16]}")
+
+    for reg_name in (
+        "ml_outbreak_205_11orf",
+        "v08_spotlight_identity_12",
+        "v08_ambiguous_support_6",
+        "v08_dense_205_stress",
+    ):
+        reg_dir = Path(__file__).resolve().parent / reg_name
+        reg_manifest = compute_manifest(reg_dir)
+        print(f"Generated {len(reg_manifest)} synthetic regression fixture files under {reg_dir}:")
+        for rel, digest in reg_manifest.items():
+            size = (reg_dir / rel).stat().st_size
+            print(f"  {rel:42s} {size:10d} B  sha256:{digest[:16]}")
 
 
 if __name__ == "__main__":

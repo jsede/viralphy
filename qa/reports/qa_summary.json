@@ -7,10 +7,10 @@
     "consoleErrorCount": 0,
     "pageErrorCount": 0,
     "benchmark5000Tips": {
-      "workerParseMs": 114,
-      "layoutMs": 36.1,
+      "workerParseMs": 107.7,
+      "layoutMs": 67.2,
       "panZoomMedianFrameMs": 16.6,
-      "panZoomP95FrameMs": 16.9
+      "panZoomP95FrameMs": 17.1
     },
     "exports": [
       {
@@ -141,8 +141,8 @@
         "layoutMode": "rectangular",
         "resolvedTipLabelMode": "focal",
         "effectiveBranchStrokePt": 0.16,
-        "treeWidthPt": 182.4,
-        "visibleTipLabels": 8,
+        "treeWidthPt": 376.73,
+        "visibleTipLabels": 0,
         "visibleCladeBrackets": 0,
         "visibleAxisLabels": 1,
         "visibleTrackHeaders": 6,
@@ -357,10 +357,10 @@
         "layoutMode": "rectangular",
         "resolvedTipLabelMode": "focal",
         "effectiveBranchStrokePt": 0.646,
-        "treeWidthPt": 391.31,
+        "treeWidthPt": 384.11,
         "visibleTipLabels": 31,
         "visibleCladeBrackets": 0,
-        "visibleAxisLabels": 1,
+        "visibleAxisLabels": 2,
         "visibleTrackHeaders": 2,
         "visibleLegendTexts": 19
       },
@@ -525,6 +525,114 @@
         "visibleAxisLabels": 9,
         "visibleTrackHeaders": 2,
         "visibleLegendTexts": 14
+      },
+      {
+        "slug": "v08_spotlight_identity_callout_cells",
+        "geometry": {
+          "tipLabelOverlaps": 0,
+          "trackHeaderOverlaps": 0,
+          "clippedTrackHeaders": 0,
+          "clippedHpds": 0,
+          "clippedLabels": 0,
+          "maxTrackYErrorPt": 0,
+          "legendOverlaps": 0,
+          "mutationPillOverlaps": 0,
+          "clippedMutationPills": 0,
+          "lollipopOverlaps": 0,
+          "clippedLollipops": 0
+        },
+        "widthMm": 174,
+        "heightMm": 58,
+        "layoutMode": "rectangular",
+        "resolvedTipLabelMode": "focal",
+        "effectiveBranchStrokePt": 0.65,
+        "treeWidthPt": 386.09,
+        "visibleTipLabels": 6,
+        "visibleCladeBrackets": 0,
+        "visibleAxisLabels": 2,
+        "visibleTrackHeaders": 2,
+        "visibleLegendTexts": 18
+      },
+      {
+        "slug": "v08_spotlight_identity_full_context",
+        "geometry": {
+          "tipLabelOverlaps": 0,
+          "trackHeaderOverlaps": 0,
+          "clippedTrackHeaders": 0,
+          "clippedHpds": 0,
+          "clippedLabels": 0,
+          "maxTrackYErrorPt": 0,
+          "legendOverlaps": 0,
+          "mutationPillOverlaps": 0,
+          "clippedMutationPills": 0,
+          "lollipopOverlaps": 0,
+          "clippedLollipops": 0
+        },
+        "widthMm": 174,
+        "heightMm": 58,
+        "layoutMode": "rectangular",
+        "resolvedTipLabelMode": "focal",
+        "effectiveBranchStrokePt": 0.65,
+        "treeWidthPt": 390.13,
+        "visibleTipLabels": 6,
+        "visibleCladeBrackets": 0,
+        "visibleAxisLabels": 2,
+        "visibleTrackHeaders": 2,
+        "visibleLegendTexts": 18
+      },
+      {
+        "slug": "v08_study_isolates_bold_italic",
+        "geometry": {
+          "tipLabelOverlaps": 0,
+          "trackHeaderOverlaps": 0,
+          "clippedTrackHeaders": 0,
+          "clippedHpds": 0,
+          "clippedLabels": 0,
+          "maxTrackYErrorPt": 0,
+          "legendOverlaps": 0,
+          "mutationPillOverlaps": 0,
+          "clippedMutationPills": 0,
+          "lollipopOverlaps": 0,
+          "clippedLollipops": 0
+        },
+        "widthMm": 174,
+        "heightMm": 110,
+        "layoutMode": "rectangular",
+        "resolvedTipLabelMode": "all",
+        "effectiveBranchStrokePt": 0.7,
+        "treeWidthPt": 425.77,
+        "visibleTipLabels": 12,
+        "visibleCladeBrackets": 0,
+        "visibleAxisLabels": 1,
+        "visibleTrackHeaders": 0,
+        "visibleLegendTexts": 12
+      },
+      {
+        "slug": "v08_focused_subtree_clean",
+        "geometry": {
+          "tipLabelOverlaps": 0,
+          "trackHeaderOverlaps": 0,
+          "clippedTrackHeaders": 0,
+          "clippedHpds": 0,
+          "clippedLabels": 0,
+          "maxTrackYErrorPt": 0,
+          "legendOverlaps": 0,
+          "mutationPillOverlaps": 0,
+          "clippedMutationPills": 0,
+          "lollipopOverlaps": 0,
+          "clippedLollipops": 0
+        },
+        "widthMm": 174,
+        "heightMm": 125,
+        "layoutMode": "rectangular",
+        "resolvedTipLabelMode": "all",
+        "effectiveBranchStrokePt": 0.55,
+        "treeWidthPt": 357.97,
+        "visibleTipLabels": 37,
+        "visibleCladeBrackets": 0,
+        "visibleAxisLabels": 1,
+        "visibleTrackHeaders": 6,
+        "visibleLegendTexts": 23
       }
     ]
   },
@@ -539,7 +647,7 @@
       "resolvedTipLabelMode": "all",
       "effectiveBranchStrokePt": 0.65,
       "treeWidthPt": 272.29,
-      "pdfBytes": 47134,
+      "pdfBytes": 47191,
       "fonts": [
         {
           "name": "BZZZZZ+LiberationSans",
@@ -583,7 +691,7 @@
       "resolvedTipLabelMode": "all",
       "effectiveBranchStrokePt": 0.65,
       "treeWidthPt": 272.29,
-      "pdfBytes": 47910,
+      "pdfBytes": 47951,
       "fonts": [
         {
           "name": "BZZZZZ+LiberationSans",
@@ -627,7 +735,7 @@
       "resolvedTipLabelMode": "all",
       "effectiveBranchStrokePt": 0.6,
       "treeWidthPt": 118.07,
-      "pdfBytes": 45739,
+      "pdfBytes": 45783,
       "fonts": [
         {
           "name": "BZZZZZ+LiberationSans",
@@ -759,7 +867,7 @@
       "resolvedTipLabelMode": "clade-brackets",
       "effectiveBranchStrokePt": 0.646,
       "treeWidthPt": 252.83,
-      "pdfBytes": 68397,
+      "pdfBytes": 68364,
       "fonts": [
         {
           "name": "BZZZZZ+LiberationSans",
@@ -803,7 +911,7 @@
       "resolvedTipLabelMode": "all",
       "effectiveBranchStrokePt": 0.65,
       "treeWidthPt": 202.81,
-      "pdfBytes": 28963,
+      "pdfBytes": 28958,
       "fonts": [
         {
           "name": "BZZZZZ+LiberationSans",
@@ -1022,8 +1130,8 @@
       "journalPreset": "double-column",
       "resolvedTipLabelMode": "focal",
       "effectiveBranchStrokePt": 0.646,
-      "treeWidthPt": 391.31,
-      "pdfBytes": 66372,
+      "treeWidthPt": 384.11,
+      "pdfBytes": 69843,
       "fonts": [
         {
           "name": "BZZZZZ+LiberationSans",
@@ -1043,13 +1151,13 @@
         }
       ],
       "imageXObjectCount": 0,
-      "expectedTextCount": 53,
+      "expectedTextCount": 54,
       "missingTextCount": 0,
       "requiredTrackHeaderCount": 2,
       "missingTrackHeaders": [],
-      "ssim": 0.98646,
+      "ssim": 0.98578,
       "ssimPassed": true,
-      "meanAbsDiffRgb": 1.253,
+      "meanAbsDiffRgb": 1.294,
       "resolutionPx": [
         2056,
         1477
@@ -1067,7 +1175,7 @@
       "resolvedTipLabelMode": "clade-brackets",
       "effectiveBranchStrokePt": 0.16,
       "treeWidthPt": 333.81,
-      "pdfBytes": 234950,
+      "pdfBytes": 234993,
       "fonts": [
         {
           "name": "BZZZZZ+LiberationSans",
@@ -1110,8 +1218,8 @@
       "journalPreset": "double-column",
       "resolvedTipLabelMode": "focal",
       "effectiveBranchStrokePt": 0.16,
-      "treeWidthPt": 182.4,
-      "pdfBytes": 234375,
+      "treeWidthPt": 376.73,
+      "pdfBytes": 232273,
       "fonts": [
         {
           "name": "BZZZZZ+LiberationSans",
@@ -1131,13 +1239,13 @@
         }
       ],
       "imageXObjectCount": 0,
-      "expectedTextCount": 43,
+      "expectedTextCount": 35,
       "missingTextCount": 0,
       "requiredTrackHeaderCount": 6,
       "missingTrackHeaders": [],
-      "ssim": 0.9786,
+      "ssim": 0.97326,
       "ssimPassed": true,
-      "meanAbsDiffRgb": 1.987,
+      "meanAbsDiffRgb": 2.463,
       "resolutionPx": [
         2056,
         1477
@@ -1243,7 +1351,7 @@
       "resolvedTipLabelMode": "all",
       "effectiveBranchStrokePt": 0.65,
       "treeWidthPt": 195.08,
-      "pdfBytes": 41175,
+      "pdfBytes": 41168,
       "fonts": [
         {
           "name": "BZZZZZ+LiberationSans",
@@ -1287,7 +1395,7 @@
       "resolvedTipLabelMode": "all",
       "effectiveBranchStrokePt": 0.72,
       "treeWidthPt": 454.49,
-      "pdfBytes": 40751,
+      "pdfBytes": 40741,
       "fonts": [
         {
           "name": "BZZZZZ+LiberationSans",
@@ -1331,7 +1439,7 @@
       "resolvedTipLabelMode": "all",
       "effectiveBranchStrokePt": 0.65,
       "treeWidthPt": 395.99,
-      "pdfBytes": 37396,
+      "pdfBytes": 37393,
       "fonts": [
         {
           "name": "CZZZZZ+LiberationSans-Bold",
@@ -1372,6 +1480,198 @@
       ],
       "renderedPng": "qa/reports/render_300dpi_v07_iqtree_protein_panel_a_174mm.png",
       "errors": []
+    },
+    {
+      "slug": "v08_focused_subtree_clean",
+      "passed": true,
+      "widthMm": 174,
+      "heightMm": 125,
+      "layoutMode": "rectangular",
+      "journalPreset": "double-column",
+      "resolvedTipLabelMode": "all",
+      "effectiveBranchStrokePt": 0.55,
+      "treeWidthPt": 357.97,
+      "pdfBytes": 31101,
+      "fonts": [
+        {
+          "name": "BZZZZZ+LiberationSans",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        },
+        {
+          "name": "CZZZZZ+LiberationSans-Bold",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        }
+      ],
+      "imageXObjectCount": 0,
+      "expectedTextCount": 67,
+      "missingTextCount": 0,
+      "requiredTrackHeaderCount": 2,
+      "missingTrackHeaders": [],
+      "ssim": 0.98224,
+      "ssimPassed": true,
+      "meanAbsDiffRgb": 1.318,
+      "resolutionPx": [
+        2056,
+        1477
+      ],
+      "renderedPng": "qa/reports/render_300dpi_v08_focused_subtree_clean.png",
+      "errors": []
+    },
+    {
+      "slug": "v08_spotlight_identity_callout_cells",
+      "passed": true,
+      "widthMm": 174,
+      "heightMm": 58,
+      "layoutMode": "rectangular",
+      "journalPreset": "custom",
+      "resolvedTipLabelMode": "focal",
+      "effectiveBranchStrokePt": 0.65,
+      "treeWidthPt": 386.09,
+      "pdfBytes": 24854,
+      "fonts": [
+        {
+          "name": "BZZZZZ+LiberationSans",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        },
+        {
+          "name": "CZZZZZ+LiberationSans-Bold",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        }
+      ],
+      "imageXObjectCount": 0,
+      "expectedTextCount": 28,
+      "missingTextCount": 0,
+      "requiredTrackHeaderCount": 2,
+      "missingTrackHeaders": [],
+      "ssim": 0.98544,
+      "ssimPassed": true,
+      "meanAbsDiffRgb": 0.963,
+      "resolutionPx": [
+        2056,
+        686
+      ],
+      "renderedPng": "qa/reports/render_300dpi_v08_spotlight_identity_callout_cells.png",
+      "errors": []
+    },
+    {
+      "slug": "v08_spotlight_identity_full_context",
+      "passed": true,
+      "widthMm": 174,
+      "heightMm": 58,
+      "layoutMode": "rectangular",
+      "journalPreset": "custom",
+      "resolvedTipLabelMode": "focal",
+      "effectiveBranchStrokePt": 0.65,
+      "treeWidthPt": 390.13,
+      "pdfBytes": 24325,
+      "fonts": [
+        {
+          "name": "BZZZZZ+LiberationSans",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        },
+        {
+          "name": "CZZZZZ+LiberationSans-Bold",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        }
+      ],
+      "imageXObjectCount": 0,
+      "expectedTextCount": 28,
+      "missingTextCount": 0,
+      "requiredTrackHeaderCount": 2,
+      "missingTrackHeaders": [],
+      "ssim": 0.98549,
+      "ssimPassed": true,
+      "meanAbsDiffRgb": 0.939,
+      "resolutionPx": [
+        2056,
+        686
+      ],
+      "renderedPng": "qa/reports/render_300dpi_v08_spotlight_identity_full_context.png",
+      "errors": []
+    },
+    {
+      "slug": "v08_study_isolates_bold_italic",
+      "passed": true,
+      "widthMm": 174,
+      "heightMm": 110,
+      "layoutMode": "rectangular",
+      "journalPreset": "double-column",
+      "resolvedTipLabelMode": "all",
+      "effectiveBranchStrokePt": 0.7,
+      "treeWidthPt": 425.77,
+      "pdfBytes": 32964,
+      "fonts": [
+        {
+          "name": "BZZZZZ+LiberationSans",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        },
+        {
+          "name": "CZZZZZ+LiberationSans-Italic",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        },
+        {
+          "name": "DZZZZZ+LiberationSans-BoldItalic",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        },
+        {
+          "name": "EZZZZZ+LiberationSans-Bold",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        }
+      ],
+      "imageXObjectCount": 0,
+      "expectedTextCount": 25,
+      "missingTextCount": 0,
+      "requiredTrackHeaderCount": 0,
+      "missingTrackHeaders": [],
+      "ssim": 0.98747,
+      "ssimPassed": true,
+      "meanAbsDiffRgb": 0.943,
+      "resolutionPx": [
+        2056,
+        1300
+      ],
+      "renderedPng": "qa/reports/render_300dpi_v08_study_isolates_bold_italic.png",
+      "errors": []
     }
   ],
   "vphyRoundTrip": {
@@ -1384,42 +1684,52 @@
       1477
     ]
   },
+  "vphySubtreeRoundTrip": {
+    "passed": true,
+    "threshold": 0.999,
+    "ssim": 1.0,
+    "meanAbsDiffRgb": 0.0,
+    "resolutionPx": [
+      2056,
+      1477
+    ]
+  },
   "vectorProofs": [
     {
       "file": "qa/reports/proofs/beast_mcc_80_174mm_autofit.pdf",
-      "bytes": 47910
+      "bytes": 47951
     },
     {
       "file": "qa/reports/proofs/beast_mcc_80_174mm_autofit.svg",
-      "bytes": 107339
+      "bytes": 107345
     },
     {
       "file": "qa/reports/proofs/recomb_viral_30kb_a4.pdf",
-      "bytes": 40751
+      "bytes": 40741
     },
     {
       "file": "qa/reports/proofs/recomb_viral_30kb_a4.svg",
-      "bytes": 145362
+      "bytes": 145371
     },
     {
       "file": "qa/reports/proofs/outbreak_5000_174mm.pdf",
-      "bytes": 234950
+      "bytes": 234993
     },
     {
       "file": "qa/reports/proofs/outbreak_5000_focal_174mm.pdf",
-      "bytes": 234375
+      "bytes": 232273
     },
     {
       "file": "qa/reports/proofs/ml_outbreak_205_11orf_174mm.pdf",
-      "bytes": 68397
+      "bytes": 68364
     },
     {
       "file": "qa/reports/proofs/ml_outbreak_205_11orf_collapsed_174mm.pdf",
-      "bytes": 28963
+      "bytes": 28958
     },
     {
       "file": "qa/reports/proofs/ml_outbreak_205_11orf_collapsed_174mm.svg",
-      "bytes": 23790
+      "bytes": 23797
     },
     {
       "file": "qa/reports/proofs/ml_outbreak_205_editorial_minimal_174mm.pdf",
@@ -1427,15 +1737,15 @@
     },
     {
       "file": "qa/reports/proofs/ml_outbreak_205_editorial_minimal_174mm.svg",
-      "bytes": 115334
+      "bytes": 115343
     },
     {
       "file": "qa/reports/proofs/ml_outbreak_205_spotlight_focus_174mm.pdf",
-      "bytes": 66372
+      "bytes": 69843
     },
     {
       "file": "qa/reports/proofs/ml_outbreak_205_spotlight_focus_174mm.svg",
-      "bytes": 173680
+      "bytes": 145488
     },
     {
       "file": "qa/reports/proofs/ml_outbreak_205_lineage_mutations_174mm.pdf",
@@ -1443,7 +1753,7 @@
     },
     {
       "file": "qa/reports/proofs/ml_outbreak_205_lineage_mutations_174mm.svg",
-      "bytes": 134035
+      "bytes": 134063
     },
     {
       "file": "qa/reports/proofs/ml_outbreak_205_circular_rings_174mm.pdf",
@@ -1451,7 +1761,7 @@
     },
     {
       "file": "qa/reports/proofs/ml_outbreak_205_circular_rings_174mm.svg",
-      "bytes": 276953
+      "bytes": 276958
     },
     {
       "file": "qa/reports/proofs/ml_outbreak_205_classic_monograph_174mm.pdf",
@@ -1459,7 +1769,7 @@
     },
     {
       "file": "qa/reports/proofs/ml_outbreak_205_classic_monograph_174mm.svg",
-      "bytes": 86537
+      "bytes": 86539
     },
     {
       "file": "qa/reports/proofs/demo2_wildlife_paramyxo_circular_v07_174mm.pdf",
@@ -1467,7 +1777,7 @@
     },
     {
       "file": "qa/reports/proofs/demo2_wildlife_paramyxo_circular_v07_174mm.svg",
-      "bytes": 45160
+      "bytes": 45164
     },
     {
       "file": "qa/reports/proofs/demo3_recomb_multitier_lollipops_174mm.pdf",
@@ -1475,15 +1785,47 @@
     },
     {
       "file": "qa/reports/proofs/demo3_recomb_multitier_lollipops_174mm.svg",
-      "bytes": 45385
+      "bytes": 45420
     },
     {
       "file": "qa/reports/proofs/v07_iqtree_protein_panel_a_174mm.pdf",
-      "bytes": 37396
+      "bytes": 37393
     },
     {
       "file": "qa/reports/proofs/v07_iqtree_protein_panel_a_174mm.svg",
-      "bytes": 21887
+      "bytes": 21906
+    },
+    {
+      "file": "qa/reports/proofs/v08_spotlight_identity_callout_cells.pdf",
+      "bytes": 24854
+    },
+    {
+      "file": "qa/reports/proofs/v08_spotlight_identity_callout_cells.svg",
+      "bytes": 17542
+    },
+    {
+      "file": "qa/reports/proofs/v08_spotlight_identity_full_context.pdf",
+      "bytes": 24325
+    },
+    {
+      "file": "qa/reports/proofs/v08_spotlight_identity_full_context.svg",
+      "bytes": 18434
+    },
+    {
+      "file": "qa/reports/proofs/v08_study_isolates_bold_italic.pdf",
+      "bytes": 32964
+    },
+    {
+      "file": "qa/reports/proofs/v08_study_isolates_bold_italic.svg",
+      "bytes": 17018
+    },
+    {
+      "file": "qa/reports/proofs/v08_focused_subtree_clean.pdf",
+      "bytes": 31101
+    },
+    {
+      "file": "qa/reports/proofs/v08_focused_subtree_clean.svg",
+      "bytes": 54101
     }
   ],
   "missingProofs": []

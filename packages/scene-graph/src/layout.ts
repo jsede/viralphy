@@ -8,6 +8,7 @@ import {
   formatCladeEpidemiologicalSubtext,
   formatCollapsedCladeLabel,
   formatTipDisplayLabel,
+  formatTipDisplaySpans,
   getChildren,
   getPostorderIndices,
   getSubtreeTips,
@@ -33,6 +34,7 @@ import {
   type PhyloTree,
   type RecombinationInterval,
   type ResolvedSupportScale,
+  type SpotlightTrackLayout,
   type SupportDisplayMode,
   type SupportLabelDisplay,
   type SupportType,
@@ -70,6 +72,7 @@ import {
   NA_CELL_STROKE,
   sampleContinuousPalette,
 } from './palettes.js';
+import { computeFitFeasibility } from './preflight.js';
 import { buildCategoryShapeMap, makeTipShapePrimitive } from './shapes.js';
 import {
   MM_TO_PT,
@@ -87,6 +90,7 @@ import {
   type FontWeight,
   type LayoutInput,
   type LegendOverflowItem,
+  type PanelIdMetrics,
   type Point2D,
   type ResolvedTipLabelMode,
   type SceneGraph,
@@ -94,8 +98,14 @@ import {
   type SceneLayerName,
   type SceneMetadataTag,
   type SceneNode,
+  type SceneStrokeClass,
   type SceneText,
+  type SceneTextSemanticRole,
+  type SpotlightCalloutCell,
+  type SpotlightCalloutRecord,
+  type StrokeClassWidthSummary,
   type TextAnchor,
+  type TextRoleSizeSummary,
   type TipRowCoordinate,
   type TrackRowGeometry,
 } from './types.js';
@@ -559,8 +569,8 @@ function makeTextNode(
   rotationDeg?: number,
   fontStyle: FontStyle = 'normal'
 ): SceneText {
-  // Pair italic strictly with regular weight so Canvas 2D, SVG, and PDFKit render identical LiberationSans-Italic metrics
-  const effectiveWeight: FontWeight = fontStyle === 'italic' ? 'normal' : fontWeight;
+  // All 4 Liberation Sans faces (Regular, Bold, Italic, BoldItalic) are vendored identically across fontkit, Canvas 2D, SVG, and PDFKit.
+  const effectiveWeight: FontWeight = fontWeight;
   const m = measureTextPt(text, fontSize, effectiveWeight, fontStyle);
   const xStart =
     textAnchor === 'start' ? x : textAnchor === 'middle' ? x - m.width / 2 : x - m.width;
@@ -604,6 +614,121 @@ function makeTextNode(
     rotationDeg,
     bbox: { minX, minY, maxX, maxY },
     meta,
+  };
+}
+
+function classifyTextSemanticRole(node: SceneText): SceneTextSemanticRole {
+  const role = node.meta?.role;
+  if (role === 'panel-label') return 'panelId';
+  if (role === 'tip-label') return 'tip';
+  if (role === 'legend-item' || role === 'legend-box') return 'key';
+  if (role === 'track-header') return 'trackHeader';
+  if (role === 'node-support') return 'support';
+  if (role === 'clade-bracket' || role === 'mutation-pill' || role === 'lollipop-label') {
+    return 'annotation';
+  }
+  return 'axis';
+}
+
+function computeSceneTelemetry(
+  layers: readonly SceneLayer[],
+  widthPt: number,
+  heightPt: number
+): {
+  textRoleSizes: TextRoleSizeSummary[];
+  strokeClassWidths: StrokeClassWidthSummary[];
+  panelIdMetrics: PanelIdMetrics | null;
+  inkBoundsPt: BBox;
+} {
+  const roleMap = new Map<
+    SceneTextSemanticRole,
+    { minPt: number; maxPt: number; count: number; rotatedCount: number }
+  >();
+  const strokeMap = new Map<SceneStrokeClass, { minPt: number; maxPt: number; count: number }>();
+  let panelIdMetrics: PanelIdMetrics | null = null;
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+
+  const visit = (node: SceneNode): void => {
+    if (node.kind === 'group') {
+      for (const ch of node.children) visit(ch);
+      return;
+    }
+    if (node.meta?.role !== 'background') {
+      if (node.bbox.minX < minX) minX = node.bbox.minX;
+      if (node.bbox.minY < minY) minY = node.bbox.minY;
+      if (node.bbox.maxX > maxX) maxX = node.bbox.maxX;
+      if (node.bbox.maxY > maxY) maxY = node.bbox.maxY;
+    }
+    if (node.kind === 'text') {
+      const role = classifyTextSemanticRole(node);
+      const isRotated = Boolean(node.rotationDeg && Math.abs(node.rotationDeg) > 0.5);
+      const prev = roleMap.get(role);
+      if (!prev) {
+        roleMap.set(role, {
+          minPt: node.fontSize,
+          maxPt: node.fontSize,
+          count: 1,
+          rotatedCount: isRotated ? 1 : 0,
+        });
+      } else {
+        if (node.fontSize < prev.minPt) prev.minPt = node.fontSize;
+        if (node.fontSize > prev.maxPt) prev.maxPt = node.fontSize;
+        prev.count += 1;
+        if (isRotated) prev.rotatedCount += 1;
+      }
+      if (role === 'panelId' && !panelIdMetrics) {
+        const trimmed = node.text.trim();
+        panelIdMetrics = {
+          text: trimmed,
+          fontSizePt: node.fontSize,
+          fontWeight: node.fontWeight,
+          fontStyle: node.fontStyle ?? 'normal',
+          isLowercase: trimmed.length > 0 && trimmed === trimmed.toLowerCase() && /[a-z]/.test(trimmed),
+        };
+      }
+    } else if (node.kind === 'line' || (node.kind === 'path' && node.stroke && node.strokeWidth)) {
+      const sw = node.strokeWidth;
+      if (sw !== undefined && Number.isFinite(sw) && sw > 0) {
+        let sc: SceneStrokeClass = 'other';
+        if (node.meta?.role === 'branch') sc = 'branch';
+        else if (node.meta?.role === 'callout-line' || node.id.startsWith('leader-')) sc = 'leader';
+        else if (node.meta?.role === 'axis-line' || node.meta?.role === 'scale-bar') sc = 'axis';
+        else if (node.meta?.role === 'clade-bracket') sc = 'bracket';
+        const prev = strokeMap.get(sc);
+        if (!prev) {
+          strokeMap.set(sc, { minPt: sw, maxPt: sw, count: 1 });
+        } else {
+          if (sw < prev.minPt) prev.minPt = sw;
+          if (sw > prev.maxPt) prev.maxPt = sw;
+          prev.count += 1;
+        }
+      }
+    }
+  };
+
+  for (const layer of layers) {
+    for (const node of layer.nodes) visit(node);
+  }
+
+  const inkBoundsPt: BBox = Number.isFinite(minX)
+    ? { minX, minY, maxX, maxY }
+    : { minX: 0, minY: 0, maxX: widthPt, maxY: heightPt };
+
+  return {
+    textRoleSizes: Array.from(roleMap.entries()).map(([role, stats]) => ({
+      role,
+      ...stats,
+    })),
+    strokeClassWidths: Array.from(strokeMap.entries()).map(([strokeClass, stats]) => ({
+      strokeClass,
+      ...stats,
+    })),
+    panelIdMetrics,
+    inkBoundsPt,
   };
 }
 
@@ -728,7 +853,8 @@ function layoutLegends(
   leftPt: number,
   maxWidthPt: number,
   fontSizePt: number,
-  expandRows = false
+  expandRows = false,
+  keyFontPtOverride?: number | null
 ): {
   heightPt: number;
   overflow: LegendOverflowItem[];
@@ -738,9 +864,11 @@ function layoutLegends(
     return { heightPt: 0, overflow: [], emitAtTopY: () => ({ nodes: [], texts: [] }) };
   }
 
-  // Strict editorial typographic ladder: legend titles & labels 5.5 pt (scaled slightly on narrow 85 mm)
-  const titleFont = Math.max(5.0, Math.min(5.6, fontSizePt * 0.92));
-  const itemFont = Math.max(4.9, Math.min(5.5, fontSizePt * 0.88));
+  // Strict editorial typographic ladder: legend titles & labels 5.5 pt (or exact journal keyFontPtOverride)
+  const hasKeyOverride =
+    keyFontPtOverride !== undefined && keyFontPtOverride !== null && Number.isFinite(keyFontPtOverride) && keyFontPtOverride > 0;
+  const titleFont = hasKeyOverride ? keyFontPtOverride : Math.max(5.0, Math.min(5.6, fontSizePt * 0.92));
+  const itemFont = hasKeyOverride ? keyFontPtOverride : Math.max(4.9, Math.min(5.5, fontSizePt * 0.88));
   const rowHeight = itemFont * 1.48 + 2.4;
   const swatchSize = Math.max(3.8, itemFont * 0.78);
   const gapItem = 5.5;
@@ -1190,22 +1318,207 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
   const hpdColor = palSpec.hpdColor;
   const tipAlignment: TipAlignment = input.tipAlignment ?? 'aligned';
   const tipFontSize: TipFontSizePreset = input.tipFontSize ?? 'auto';
+  const tipFontPtOverride =
+    input.tipFontPtOverride !== undefined &&
+    input.tipFontPtOverride !== null &&
+    Number.isFinite(input.tipFontPtOverride) &&
+    input.tipFontPtOverride > 0
+      ? input.tipFontPtOverride
+      : null;
+  const keyFontPtOverride =
+    input.keyFontPtOverride !== undefined &&
+    input.keyFontPtOverride !== null &&
+    Number.isFinite(input.keyFontPtOverride) &&
+    input.keyFontPtOverride > 0
+      ? input.keyFontPtOverride
+      : null;
+  const panelFontPtOverride =
+    input.panelFontPtOverride !== undefined &&
+    input.panelFontPtOverride !== null &&
+    Number.isFinite(input.panelFontPtOverride) &&
+    input.panelFontPtOverride > 0
+      ? input.panelFontPtOverride
+      : null;
+  const leaderStrokePtOverride =
+    input.leaderStrokePtOverride !== undefined &&
+    input.leaderStrokePtOverride !== null &&
+    Number.isFinite(input.leaderStrokePtOverride) &&
+    input.leaderStrokePtOverride > 0
+      ? input.leaderStrokePtOverride
+      : null;
+  const horizontalTrackHeaders = Boolean(input.horizontalTrackHeaders);
+  const spotlightTrackLayout: SpotlightTrackLayout = input.spotlightTrackLayout ?? 'callout-cells';
   const tipLabelFormat = input.tipLabelFormat ?? null;
   const tipItalic = Boolean(tipLabelFormat?.italic);
   const tipFontStyle: FontStyle = tipItalic ? 'italic' : 'normal';
+  const lockedCategoryColors = input.lockedCategoryColors ?? {};
   const categoryColorOverrides = input.categoryColorOverrides ?? {};
   const panelLabelRaw = (input.panelLabel ?? '').trim();
   const panelLabel: string | null = panelLabelRaw ? panelLabelRaw.slice(0, 6) : null;
   const compressLongBranches = Boolean(input.compressLongBranches);
   const isProteinAlignment = input.alignment?.alphabet === 'aa';
 
+  // Merge full-source locked colors beneath track config & explicit user overrides so focus/prune never recolours categories
   const getColumnColorOverrides = (
     colName: string,
     extra?: Readonly<Record<string, string>>
   ): Record<string, string> | undefined => {
+    const lockedCol = lockedCategoryColors[colName];
     const userCol = categoryColorOverrides[colName];
-    if (!extra && !userCol) return undefined;
-    return { ...(extra ?? {}), ...(userCol ?? {}) };
+    if (!lockedCol && !extra && !userCol) return undefined;
+    return { ...(lockedCol ?? {}), ...(extra ?? {}), ...(userCol ?? {}) };
+  };
+
+  // Explicit Study Isolates resolution (NEVER auto-inferred from year, country, or transient search)
+  const studyIsolatesCfg = input.studyIsolates ?? null;
+  const studyIsolatesEnabled = Boolean(studyIsolatesCfg && studyIsolatesCfg.mode !== 'off');
+  const studyIsolateTipIds = new Set<string>();
+  if (studyIsolatesCfg && studyIsolatesCfg.mode === 'metadata' && studyIsolatesCfg.column && studyIsolatesCfg.values?.length) {
+    const col = studyIsolatesCfg.column;
+    const valSet = new Set(studyIsolatesCfg.values);
+    for (let i = 0; i < tree.tipIndices.length; i++) {
+      const u = tree.tipIndices[i]!;
+      const tipName = tree.names[u] ?? '';
+      const mv = input.metadata?.rowsByTipName[tipName]?.[col];
+      const av = tree.annotations[u]?.traits[col];
+      const raw = mv !== null && mv !== undefined ? String(mv).trim() : typeof av === 'string' ? av.trim() : '';
+      if (raw && valSet.has(raw)) {
+        studyIsolateTipIds.add(tipName);
+      }
+    }
+  } else if (studyIsolatesCfg && studyIsolatesCfg.mode === 'pinned' && studyIsolatesCfg.tipIds?.length) {
+    const activeNames = new Set<string>();
+    for (let i = 0; i < tree.tipIndices.length; i++) {
+      activeNames.add(tree.names[tree.tipIndices[i]!] ?? '');
+    }
+    for (const id of studyIsolatesCfg.tipIds) {
+      if (activeNames.has(id)) studyIsolateTipIds.add(id);
+    }
+  }
+  const studyIsolateCount = studyIsolateTipIds.size;
+
+  // Active-tree metadata values per column so exported legends NEVER leak values from excluded/unfocused tips
+  const activeValuesByColumn = new Map<string, Set<string>>();
+  if (input.metadata) {
+    for (const col of input.metadata.columns) {
+      if (col.kind !== 'categorical') continue;
+      const present = new Set<string>();
+      for (let i = 0; i < tree.tipIndices.length; i++) {
+        const tipName = tree.names[tree.tipIndices[i]!] ?? '';
+        const raw = input.metadata.rowsByTipName[tipName]?.[col.name];
+        if (raw !== null && raw !== undefined && String(raw).trim() !== '') {
+          present.add(String(raw).trim());
+        }
+      }
+      activeValuesByColumn.set(col.name, present);
+    }
+  }
+  const filterLegendEntriesToActiveTree = <T extends { readonly label: string }>(
+    colName: string,
+    entries: readonly T[]
+  ): T[] => {
+    const present = activeValuesByColumn.get(colName);
+    if (!present || present.size === 0) return [...entries];
+    const filtered = entries.filter((e) => present.has(e.label));
+    return filtered.length > 0 ? filtered : [...entries];
+  };
+
+  let hasMissingRenderedValues = false;
+  let scaleBarLengthValue: number | null = null;
+  const spotlightCallouts: SpotlightCalloutRecord[] = [];
+
+  // Mixed-span horizontal tip label emitter supporting Regular, Bold, Italic, BoldItalic, and keepSuffixUpright
+  const buildTipLabelNodes = (params: {
+    idPrefix: string;
+    tipName: string;
+    fallbackLabel: string;
+    isCollapsedClade: boolean;
+    x: number;
+    yBase: number;
+    maxWidth: number;
+    fontSize: number;
+    weight: FontWeight;
+    fill: string;
+    nodeIndex: number;
+  }): { nodes: SceneText[]; fullText: string; totalWidth: number; bbox: BBox } | null => {
+    const spans = params.isCollapsedClade
+      ? [{ text: params.fallbackLabel, italic: false }]
+      : formatTipDisplaySpans(params.tipName, tipLabelFormat, input.metadata ?? null);
+
+    // Single-span fast path (exact 1:1 parity with single SceneText primitive)
+    if (spans.length <= 1) {
+      const sp = spans[0] ?? { text: params.fallbackLabel, italic: false };
+      const st: FontStyle = sp.italic ? 'italic' : 'normal';
+      const fitted = fitTextToWidth(sp.text, params.maxWidth, params.fontSize, params.weight, st);
+      if (!fitted.text) return null;
+      const tNode = makeTextNode(
+        params.idPrefix,
+        fitted.text,
+        params.x,
+        params.yBase,
+        params.fontSize,
+        params.weight,
+        params.fill,
+        'start',
+        { role: 'tip-label', nodeIndex: params.nodeIndex, tipName: params.tipName, interactive: true },
+        undefined,
+        st
+      );
+      return {
+        nodes: [tNode],
+        fullText: fitted.text,
+        totalWidth: tNode.measuredWidth,
+        bbox: tNode.bbox,
+      };
+    }
+
+    // Multi-span path (e.g., italic species/isolate name + upright accession/ID suffix)
+    const nodes: SceneText[] = [];
+    let curX = params.x;
+    let remainingW = params.maxWidth;
+    let combinedText = '';
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+
+    for (let sIdx = 0; sIdx < spans.length; sIdx++) {
+      if (remainingW <= 2) break;
+      const sp = spans[sIdx]!;
+      const st: FontStyle = sp.italic ? 'italic' : 'normal';
+      const fitted = fitTextToWidth(sp.text, remainingW, params.fontSize, params.weight, st);
+      if (!fitted.text) break;
+      const tNode = makeTextNode(
+        sIdx === 0 ? params.idPrefix : `${params.idPrefix}-s${sIdx}`,
+        fitted.text,
+        curX,
+        params.yBase,
+        params.fontSize,
+        params.weight,
+        params.fill,
+        'start',
+        { role: 'tip-label', nodeIndex: params.nodeIndex, tipName: params.tipName, interactive: true },
+        undefined,
+        st
+      );
+      nodes.push(tNode);
+      combinedText += fitted.text;
+      curX += tNode.measuredWidth;
+      remainingW -= tNode.measuredWidth;
+      if (tNode.bbox.minX < minX) minX = tNode.bbox.minX;
+      if (tNode.bbox.minY < minY) minY = tNode.bbox.minY;
+      if (tNode.bbox.maxX > maxX) maxX = tNode.bbox.maxX;
+      if (tNode.bbox.maxY > maxY) maxY = tNode.bbox.maxY;
+      if (fitted.text !== sp.text) break;
+    }
+
+    if (nodes.length === 0) return null;
+    return {
+      nodes,
+      fullText: combinedText,
+      totalWidth: curX - params.x,
+      bbox: { minX, minY, maxX, maxY },
+    };
   };
 
   const branchGeometry: BranchGeometryStyle =
@@ -1216,7 +1529,7 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
 
   const scaleFactor = Math.max(0.85, Math.min(1.25, widthMm / 174));
   const baseFontPt = input.journalPreset === 'custom' ? 6.0 * scaleFactor : preset.baseFontSizePt;
-  const axisFontPt = 5.5;
+  const axisFontPt = keyFontPtOverride ?? 5.5;
   const branchStrokePt = input.journalPreset === 'custom' ? 0.65 * scaleFactor : preset.branchStrokePt;
 
   // Compact publication page margins reclaiming dead horizontal margin space (especially at 85 mm)
@@ -1564,15 +1877,15 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
 
   // 3. Resolve metadata tracks with curated editorial palettes & binary alert styling
   //    Enabled in BOTH rectangular/time-scaled/cladogram AND circular (concentric rings) modes!
-  // Strict typographic ladder: Track headers 5.5 pt regular #475569
-  const TRACK_HEADER_ROT_DEG = -58;
+  // Strict typographic ladder: Track headers 5.5 pt regular #475569 (or journal keyFontPtOverride)
+  const TRACK_HEADER_ROT_DEG = horizontalTrackHeaders ? 0 : -58;
   const headerRad = (Math.abs(TRACK_HEADER_ROT_DEG) * Math.PI) / 180;
-  const sinHdr = Math.sin(headerRad);
-  const cosHdr = Math.cos(headerRad);
-  const trackHeaderFontPt = 5.5;
+  const sinHdr = horizontalTrackHeaders ? 0 : Math.sin(headerRad);
+  const cosHdr = horizontalTrackHeaders ? 1 : Math.cos(headerRad);
+  const trackHeaderFontPt = keyFontPtOverride ?? 5.5;
   const trackHeaderLineH = measureTextPt('Ag', trackHeaderFontPt, 'normal').lineHeight;
-  // Center-to-center pitch ensuring adjacent -58 deg headers never touch visually
-  const minTrackPitchPt = trackHeaderLineH / sinHdr + 1.0;
+  // Center-to-center pitch ensuring adjacent headers never touch visually
+  const minTrackPitchPt = horizontalTrackHeaders ? 8.5 : trackHeaderLineH / sinHdr + 1.0;
 
   const resolvedTracks: ResolvedTrack[] = [];
   const metaTable = input.metadata ?? null;
@@ -1818,13 +2131,15 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
       if (fitted.metrics.width > maxHeaderAdvancePt) maxHeaderAdvancePt = fitted.metrics.width;
     }
 
-    // Compute exact horizontal overhang for the rightmost leaning -58 deg headers
+    // Compute exact horizontal overhang for rightmost track headers
     let distFromRightEnd = 0;
     for (let i = resolvedTracks.length - 1; i >= 0; i--) {
       const colW = resolvedTracks[i]!.widthPt;
       const hdr = preparedTrackHeaders[i]!;
       const anchorToRightEdge = distFromRightEnd + colW * 0.5;
-      const reachRight = hdr.width * cosHdr + hdr.descent * sinHdr;
+      const reachRight = horizontalTrackHeaders
+        ? hdr.width * 0.5
+        : hdr.width * cosHdr + hdr.descent * sinHdr;
       const overhang = reachRight - anchorToRightEdge + 2.0;
       if (overhang > metaRightOverhangPt) metaRightOverhangPt = overhang;
       distFromRightEnd += colW + trackGap;
@@ -1943,16 +2258,26 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
         noteText: spotlightNote,
       });
     }
+    if (studyIsolateCount > 0) {
+      legendBlocks.push({
+        title: 'Isolates',
+        kind: 'note',
+        noteText: `Bold = study isolate (n=${studyIsolateCount}); regular = reference`,
+      });
+    }
     if (branchColorCol && branchCategoryColors && !resolvedTracks.some((t) => t.config.column === branchColorCol)) {
       legendBlocks.push({
         title: branchColorCol,
         column: branchColorCol,
         kind: 'categorical',
-        items: Object.entries(branchCategoryColors).map(([label, color]) => ({
-          label,
-          color,
-          symbol: tipColorCol === branchColorCol ? 'circle-filled' : 'rect',
-        })),
+        items: filterLegendEntriesToActiveTree(
+          branchColorCol,
+          Object.entries(branchCategoryColors).map(([label, color]) => ({
+            label,
+            color,
+            symbol: (tipColorCol === branchColorCol ? 'circle-filled' : 'rect') as LegendSymbolKind,
+          }))
+        ),
       });
       legendColumnsAdded.add(branchColorCol);
     }
@@ -1962,11 +2287,14 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
           title: tipColorCol,
           column: tipColorCol,
           kind: 'categorical',
-          items: Object.entries(tipCategoryColors).map(([label, color]) => ({
-            label,
-            color,
-            symbol: 'circle-filled',
-          })),
+          items: filterLegendEntriesToActiveTree(
+            tipColorCol,
+            Object.entries(tipCategoryColors).map(([label, color]) => ({
+              label,
+              color,
+              symbol: 'circle-filled' as LegendSymbolKind,
+            }))
+          ),
         });
         legendColumnsAdded.add(tipColorCol);
       } else if (tipColorKind === 'continuous' && tipContinuousMeta) {
@@ -1986,11 +2314,14 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
         title: `${tipShapeCol} (shape)`,
         column: tipShapeCol,
         kind: 'symbol',
-        items: Object.entries(tipShapeMap).map(([label, shape]) => ({
-          label,
-          color: INK_SECONDARY,
-          symbol: `shape-${shape}` as LegendSymbolKind,
-        })),
+        items: filterLegendEntriesToActiveTree(
+          tipShapeCol,
+          Object.entries(tipShapeMap).map(([label, shape]) => ({
+            label,
+            color: INK_SECONDARY,
+            symbol: `shape-${shape}` as LegendSymbolKind,
+          }))
+        ),
       });
     }
     for (const tr of resolvedTracks) {
@@ -2000,7 +2331,10 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
           title: tr.config.column,
           column: tr.config.column,
           kind: 'categorical',
-          items: Object.entries(tr.categoryColors).map(([label, color]) => ({ label, color })),
+          items: filterLegendEntriesToActiveTree(
+            tr.config.column,
+            Object.entries(tr.categoryColors).map(([label, color]) => ({ label, color }))
+          ),
         });
       } else if (tr.config.kind === 'continuous') {
         const mn = tr.columnMeta.min ?? 0;
@@ -2226,7 +2560,8 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
     marginsPt.left,
     contentW,
     baseFontPt,
-    Boolean(input.expandLegendRows)
+    Boolean(input.expandLegendRows),
+    keyFontPtOverride
   );
   const legendReserveH = legendPlan.heightPt > 0 ? legendPlan.heightPt + 6 : 0;
 
@@ -2238,11 +2573,17 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
     bracketColumnName !== null
       ? Math.max(9.5, axisFontPt + 3.5)
       : 0;
-  // Guaranteed rotated-header top reserve in rectangular mode only (Circular ring headers live inside 12 o'clock seam)
+  // Guaranteed header top reserve in rectangular mode (rotated -58 deg, staggered horizontal tiers, or Focal samples header)
+  const needsFocalTitleBand =
+    input.layoutMode !== 'circular' && spotlightActive && resolvedTipLabelMode === 'focal';
   const trackHeaderReserveH =
     input.layoutMode !== 'circular' && resolvedTracks.length > 0
-      ? Math.ceil(maxHeaderAdvancePt * sinHdr + trackHeaderFontPt + 6)
-      : 0;
+      ? horizontalTrackHeaders
+        ? Math.ceil((trackHeaderLineH + 2.5) * Math.min(3, Math.max(1, resolvedTracks.length)) + 4)
+        : Math.ceil(maxHeaderAdvancePt * sinHdr + trackHeaderFontPt + 6)
+      : needsFocalTitleBand
+        ? Math.ceil(trackHeaderLineH + 6)
+        : 0;
   const genomeHeaderReserveH = showGenomeMap
     ? showRecombination
       ? 42
@@ -2253,24 +2594,27 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
   const lollipopStripH = showLollipopStrip ? estimateLollipopStripHeight(showRecombination) : 0;
   const lollipopTopReserveH = showLollipopStrip && lollipopPosition === 'top' ? lollipopStripH + 6 : 0;
   const lollipopBottomReserveH = showLollipopStrip && lollipopPosition === 'bottom' ? lollipopStripH + 6 : 0;
-  const panelReserveH = panelLabel ? 12.5 : 0;
+  const panelFontPtResolved = panelFontPtOverride ?? 10.0;
+  const panelReserveH = panelLabel ? Math.max(10.5, panelFontPtResolved + 2.5) : 0;
 
   const headerBandH =
     panelReserveH +
     (lollipopTopReserveH > 0
       ? lollipopTopReserveH + Math.max(2, trackHeaderReserveH)
       : Math.max(2, trackHeaderReserveH, genomeHeaderReserveH));
-  // Ensure comfortable top page breathing room when angled track headers are enabled
+  // Ensure comfortable top page breathing room when track headers are enabled
   const finalMarginsPt = {
     ...marginsPt,
-    top: input.layoutMode !== 'circular' && resolvedTracks.length > 0 ? Math.max(marginsPt.top, 8) : marginsPt.top,
+    top: input.layoutMode !== 'circular' && (resolvedTracks.length > 0 || needsFocalTitleBand)
+      ? Math.max(marginsPt.top, 8)
+      : marginsPt.top,
   };
 
   // Auto-Fit Page Height ("Show All Tips") dynamically expands figure height for <= 350 tip trees
   let heightPt = baseHeightPt;
   let heightMm = baseHeightMm;
   if (input.autoFitHeight && input.layoutMode !== 'circular' && rowCount <= 350) {
-    const autoFitFontPt = resolveTipFontPt(tipFontSize, baseFontPt, 20);
+    const autoFitFontPt = tipFontPtOverride ?? resolveTipFontPt(tipFontSize, baseFontPt, 20);
     const labelLineH = measureTextPt('Ag', autoFitFontPt, 'normal', tipFontStyle).lineHeight;
     const minRowHeightPt = Math.ceil((labelLineH + 1.8) * 10) / 10;
     const neededPlotH = rowCount * minRowHeightPt;
@@ -2318,9 +2662,9 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
   const visibleMutationPillTexts: string[] = [];
   const visibleLollipopTexts: string[] = [];
 
-  // Optional multi-panel journal figure tag (e.g. "a", "A", "b") in crisp 10 pt bold Arial at top-left
+  // Optional multi-panel journal figure tag (e.g. "a", "A", "b") in crisp bold upright Arial at top-left
   if (panelLabel) {
-    const panelFontPt = 10.0;
+    const panelFontPt = panelFontPtResolved;
     const pm = measureTextPt(panelLabel, panelFontPt, 'bold');
     const panelNode = makeTextNode(
       'figure-panel-label',
@@ -2357,20 +2701,36 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
     visibleLegendTexts.push(...emittedLegend.texts);
   }
 
-  // Helper resolving tip-node marker fill & shape for a single terminal tip
-  const resolveTipMarkerStyle = (u: number, tipName: string): { fill: string; shape: TipNodeShapeKind } => {
+  // Helper resolving tip-node marker fill, shape, and explicit missing-value flags for a single terminal tip
+  const resolveTipMarkerStyle = (
+    u: number,
+    tipName: string
+  ): {
+    fill: string;
+    shape: TipNodeShapeKind;
+    isMissingShape: boolean;
+    isMissingColor: boolean;
+  } => {
     let fill = palSpec.accent;
+    let isMissingColor = false;
     if (tipColorCol && metaTable) {
       const rawVal = metaTable.rowsByTipName[tipName]?.[tipColorCol];
-      if (rawVal === null || rawVal === undefined || rawVal === '') {
+      if (rawVal === null || rawVal === undefined || String(rawVal).trim() === '') {
         fill = NA_CELL_FILL;
+        isMissingColor = true;
       } else if (tipColorKind === 'categorical' && tipCategoryColors) {
-        fill = tipCategoryColors[String(rawVal)] ?? NA_CELL_FILL;
+        const mapped = tipCategoryColors[String(rawVal).trim()];
+        if (mapped) fill = mapped;
+        else {
+          fill = NA_CELL_FILL;
+          isMissingColor = true;
+        }
       } else if (tipColorKind === 'continuous' && tipContinuousMeta && typeof rawVal === 'number' && Number.isFinite(rawVal)) {
         const span = Math.max(1e-12, tipContinuousMeta.max - tipContinuousMeta.min);
         fill = sampleContinuousPalette(tipContinuousMeta.palette, (rawVal - tipContinuousMeta.min) / span);
       } else {
         fill = NA_CELL_FILL;
+        isMissingColor = true;
       }
     } else if (branchColorCol && branchCategoryColors && branchTraitStates) {
       const st = branchTraitStates[u];
@@ -2380,13 +2740,24 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
     }
 
     let shape: TipNodeShapeKind = 'circle';
+    let isMissingShape = false;
     if (tipShapeCol && tipShapeMap && metaTable) {
       const rawVal = metaTable.rowsByTipName[tipName]?.[tipShapeCol];
-      if (rawVal !== null && rawVal !== undefined && rawVal !== '') {
-        shape = tipShapeMap[String(rawVal)] ?? 'circle';
+      if (rawVal !== null && rawVal !== undefined && String(rawVal).trim() !== '') {
+        const mappedShape = tipShapeMap[String(rawVal).trim()];
+        if (mappedShape) {
+          shape = mappedShape;
+        } else {
+          isMissingShape = true;
+        }
+      } else {
+        isMissingShape = true;
       }
     }
-    return { fill, shape };
+    if (isMissingColor || isMissingShape) {
+      hasMissingRenderedValues = true;
+    }
+    return { fill, shape, isMissingShape, isMissingColor };
   };
 
   // =========================================================================
@@ -2398,9 +2769,10 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
     const cy = plotTop + plotH / 2;
     const maxAllowedRadius = Math.max(28, Math.min(contentW, plotH) / 2 - 4);
     let tipFontPt =
-      tipFontSize === 'auto'
+      tipFontPtOverride ??
+      (tipFontSize === 'auto'
         ? Math.max(4.6, baseFontPt * 0.88)
-        : resolveTipFontPt(tipFontSize, baseFontPt, 20);
+        : resolveTipFontPt(tipFontSize, baseFontPt, 20));
     const markerR = hasTipMarkers ? Math.max(1.6, Math.min(2.4, widthMm <= 95 ? 1.8 : 2.1)) : 0;
 
     // Concentric metadata ring budget (outer rings with white radial hairlines & inter-ring gaps)
@@ -3126,7 +3498,14 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
 
         const rowStyle: FontStyle = row.isCollapsedClade ? 'normal' : tipFontStyle;
         const isHi = focal;
-        const rowWeight: FontWeight = rowStyle === 'italic' ? 'normal' : isHi ? 'bold' : 'normal';
+        const isStudy = !row.isCollapsedClade && studyIsolateTipIds.has(row.tipName);
+        const rowWeight: FontWeight = studyIsolatesEnabled
+          ? isStudy
+            ? 'bold'
+            : 'normal'
+          : isHi
+            ? 'bold'
+            : 'normal';
         const fitted = fitTextToWidth(row.label, maxAvailW, tipFontPt, rowWeight, rowStyle);
         if (!fitted.text) continue;
 
@@ -3192,7 +3571,7 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
               x2: gx2,
               y2: gy2,
               stroke: LEADER_COLOR,
-              strokeWidth: 0.3,
+              strokeWidth: leaderStrokePtOverride ?? 0.3,
               dash: [1.4, 1.8],
               opacity: spotlightActive && !isSpotlightRow(row) ? 0.3 : 1,
               bbox: makeBBox(gx1, gy1, gx2, gy2),
@@ -3224,6 +3603,7 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
       const barVal = niceStep(maxR * 0.28, 1);
       const barLen = Math.min(contentW * 0.25, Math.max(16, (barVal / maxR) * treeRadius));
       const actualVal = (barLen / treeRadius) * maxR;
+      scaleBarLengthValue = actualVal;
       const sx1 = contentBox.minX + 4;
       const sx2 = sx1 + barLen;
       const sy = plotBottom + 5;
@@ -3258,6 +3638,14 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
     const treeBox = makeBBox(cx - maxAllowedRadius, cy - maxAllowedRadius, cx + maxAllowedRadius, cy + maxAllowedRadius);
     const layers: SceneLayer[] = SCENE_LAYER_NAMES.map((name) => ({ name, nodes: layerMap[name] }));
     const primitiveCount = layers.reduce((acc, l) => acc + l.nodes.length, 0);
+    const telemetry = computeSceneTelemetry(layers, widthPt, heightPt);
+    const fitFeasibility = computeFitFeasibility({
+      activeTipCount: tree.tipCount,
+      tipFontPt,
+      availableTreeHeightMm: plotH * PT_TO_MM,
+      layoutMode: input.layoutMode,
+      nonTreeVerticalChromeMm: Math.max(10, heightMm - plotH * PT_TO_MM),
+    });
 
     return {
       version: '1.0.0',
@@ -3279,6 +3667,16 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
       circularRingCount: numRings,
       spotlightActive,
       spotlightCount: spotlightTipSet.size,
+      spotlightTrackLayout,
+      spotlightCallouts,
+      fitFeasibility,
+      scaleBarLengthValue,
+      hasMissingRenderedValues,
+      studyIsolateCount,
+      textRoleSizes: telemetry.textRoleSizes,
+      strokeClassWidths: telemetry.strokeClassWidths,
+      panelIdMetrics: telemetry.panelIdMetrics,
+      inkBoundsPt: telemetry.inkBoundsPt,
       journalPreset: input.journalPreset,
       resolvedTipLabelMode,
       effectiveBranchStrokePt: effectiveBranchStroke,
@@ -3395,7 +3793,7 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
   for (let r = 0; r < rowBandH.length; r++) {
     if (rowBandH[r]! < minRowBandH) minRowBandH = rowBandH[r]!;
   }
-  const tipFontPt = resolveTipFontPt(tipFontSize, baseFontPt, minRowBandH);
+  const tipFontPt = tipFontPtOverride ?? resolveTipFontPt(tipFontSize, baseFontPt, minRowBandH);
 
   // Tip-node marker radius (2.2–3.0 pt on standard figures, scaling gently on dense 500+ tip trees)
   const tipMarkerR = hasTipMarkers
@@ -3413,8 +3811,9 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
   let cladeBrackets: CladeBracketSpan[] = [];
   let bracketSummary: BracketSummary | null = null;
   const bracketRule: BracketGroupingRule = input.bracketRule ?? 'monophyletic';
-  const bracketNameFontPt = widthMm <= 95 ? 6.4 : 7.2;
-  const bracketCountFontPt = widthMm <= 95 ? 4.8 : 5.2;
+  const bracketNameFontPt =
+    tipFontPtOverride ?? keyFontPtOverride ?? (widthMm <= 95 ? 6.4 : 7.2);
+  const bracketCountFontPt = keyFontPtOverride ?? (widthMm <= 95 ? 4.8 : 5.2);
   const bracketTickW = 2.2;
   const bracketTextGap = 3.2;
   let bracketGap = 0;
@@ -3654,16 +4053,17 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
   let focalRowIndices: number[] = [];
   let totalFocalCandidates = 0;
   let focalFontPt =
-    tipFontSize !== 'auto'
+    tipFontPtOverride ??
+    (tipFontSize !== 'auto'
       ? Math.max(4.5, Math.min(7.5, tipFontPt))
-      : Math.max(4.7, Math.min(baseFontPt * 0.94, 6.0));
+      : Math.max(4.7, Math.min(baseFontPt * 0.94, 6.0)));
   if (resolvedTipLabelMode === 'focal') {
     const allFocal: number[] = [];
     for (let r = 0; r < displayedRows.length; r++) {
       if (isFocalRow(displayedRows[r]!)) allFocal.push(r);
     }
     totalFocalCandidates = allFocal.length;
-    // Cap focal callouts to fit cleanly vertically within plotH
+    // Cap focal callouts to fit cleanly vertically within plotH (preserving displayed tree order)
     const minSlotH = measureTextPt('Ag', Math.min(focalFontPt, 4.8), 'bold').lineHeight + 1.3;
     const maxSlots = Math.max(1, Math.min(60, Math.floor(plotH / Math.max(4, minSlotH))));
     if (allFocal.length <= maxSlots) {
@@ -3677,10 +4077,36 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
     }
   }
 
-  // Right-edge overhang: when clade brackets sit right of tracks (no SNP track), angled track headers lean cleanly above brackets
-  const pageRightOverhangPt = showSnpTrack
-    ? 0
-    : Math.max(0, metaRightOverhangPt - (bracketW > 0 ? bracketGap + bracketW : 0));
+  // Spotlight Callout-to-Metadata layout discipline (P0 fix):
+  // - 'callout-cells' (default in Spotlight): compact metadata cells attached directly to each focal callout's labelY
+  //   (keyed strictly by immutable tipId), omitting the unaligned full-height strip.
+  // - 'full-context': full-height metadata strips placed immediately adjacent to the tree at true tip sourceY,
+  //   with callout leader elbows routed from the OUTER edge of the tracks to an outer focal label column.
+  const useSpotlightCalloutCells = Boolean(
+    spotlightActive &&
+      resolvedTipLabelMode === 'focal' &&
+      focalRowIndices.length > 0 &&
+      spotlightTrackLayout === 'callout-cells' &&
+      resolvedTracks.length > 0 &&
+      metaTable
+  );
+  const useFullContextTracksBeforeFocal = Boolean(
+    resolvedTipLabelMode === 'focal' &&
+      focalRowIndices.length > 0 &&
+      resolvedTracks.length > 0 &&
+      !useSpotlightCalloutCells
+  );
+  const calloutInlineMarkerW =
+    spotlightActive && resolvedTipLabelMode === 'focal' && hasTipMarkers
+      ? tipMarkerR * 2 + 2.4
+      : 0;
+
+  // Right-edge overhang: when clade brackets sit right of tracks (no SNP track), track headers lean cleanly above brackets.
+  // In full-context focal mode, the outer focal label column sits right of tracks so tracks never overhang page edge.
+  const pageRightOverhangPt =
+    showSnpTrack || useFullContextTracksBeforeFocal
+      ? 0
+      : Math.max(0, metaRightOverhangPt - (bracketW > 0 ? bracketGap + bracketW : 0));
   const usableHorizontalW = Math.max(40, contentW - pageRightOverhangPt - bracketW - bracketGap);
 
   const snpW = showSnpTrack
@@ -3697,8 +4123,12 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
       ? resolvedTracks.reduce((a, t) => a + t.widthPt, 0) + Math.max(0, resolvedTracks.length - 1) * trackGap
       : 0;
   const metaGap = resolvedTracks.length > 0 ? 3.5 : 0;
+  const fullContextMarkerPad = useFullContextTracksBeforeFocal && hasTipMarkers ? tipMarkerClearance : 0;
 
-  const remainingForTreeAndLabels = Math.max(40, usableHorizontalW - snpW - snpGap - metaW - metaGap);
+  const remainingForTreeAndLabels = Math.max(
+    40,
+    usableHorizontalW - snpW - snpGap - metaW - metaGap - fullContextMarkerPad
+  );
   let labelW = 0;
   let labelGap = 0;
 
@@ -3708,8 +4138,14 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
     for (let i = 0; i < displayedRows.length; i += stride) {
       const row = displayedRows[i]!;
       const rowStyle: FontStyle = row.isCollapsedClade ? 'normal' : tipFontStyle;
-      const weight: FontWeight =
-        rowStyle === 'italic' ? 'normal' : row.isCollapsedClade || isFocalRow(row) ? 'bold' : 'normal';
+      const isStudy = !row.isCollapsedClade && studyIsolateTipIds.has(row.tipName);
+      const weight: FontWeight = studyIsolatesEnabled
+        ? isStudy || row.isCollapsedClade
+          ? 'bold'
+          : 'normal'
+        : row.isCollapsedClade || isFocalRow(row)
+          ? 'bold'
+          : 'normal';
       const w = measureTextPt(row.label, tipFontPt, weight, rowStyle).width;
       if (w > maxMeasuredTipW) maxMeasuredTipW = w;
     }
@@ -3725,7 +4161,7 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
     );
     labelGap = 2.8 + (tipAlignment === 'aligned' ? tipMarkerClearance : 0);
   } else if (resolvedTipLabelMode === 'focal' && focalRowIndices.length > 0) {
-    // Allow slightly tighter font (down to 4.5 pt) so long GISAID focal accessions render 100% verbatim without ellipsis
+    // Allow slightly tighter font (down to 4.5 pt, unless explicit journal tipFontPtOverride) so long accessions fit cleanly
     const maxFocalShare = showSnpTrack ? 0.42 : 0.48;
     const maxAllowedFocalW = remainingForTreeAndLabels * maxFocalShare;
     const measureMaxFocalW = (pt: number): number => {
@@ -3733,19 +4169,24 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
       for (const r of focalRowIndices) {
         const row = displayedRows[r]!;
         const st: FontStyle = row.isCollapsedClade ? 'normal' : tipFontStyle;
-        const w = measureTextPt(row.label, pt, st === 'italic' ? 'normal' : 'bold', st).width;
+        const isStudy = !row.isCollapsedClade && studyIsolateTipIds.has(row.tipName);
+        const wgt: FontWeight = studyIsolatesEnabled ? (isStudy ? 'bold' : 'normal') : 'bold';
+        const w = measureTextPt(row.label, pt, wgt, st).width + calloutInlineMarkerW;
         if (w > mx) mx = w;
       }
       return mx;
     };
     let maxFocalW = measureMaxFocalW(focalFontPt);
-    if (maxFocalW + 2.0 > maxAllowedFocalW) {
+    if (!tipFontPtOverride && maxFocalW + 2.0 > maxAllowedFocalW) {
       const ratio = (maxAllowedFocalW - 2.0) / Math.max(1, maxFocalW);
       focalFontPt = Math.max(4.5, Number((focalFontPt * ratio).toFixed(2)));
       maxFocalW = measureMaxFocalW(focalFontPt);
     }
-    labelW = Math.min(Math.max(34, maxFocalW + 2.5), maxAllowedFocalW);
-    labelGap = 13.5 + (hasTipMarkers ? tipMarkerR : 0); // crisp callout elbow corridor
+    const focalHeaderMinW = spotlightActive
+      ? measureTextPt('Focal samples', trackHeaderFontPt, 'bold').width + 3.0
+      : 0;
+    labelW = Math.min(Math.max(34, focalHeaderMinW, maxFocalW + 2.5), maxAllowedFocalW);
+    labelGap = 13.5 + (useFullContextTracksBeforeFocal ? 0 : hasTipMarkers ? tipMarkerR : 0); // crisp callout elbow corridor
   }
   // In 'clade-brackets' and 'off' (or 'focal' with 0 focal tips), labelW = 0 & labelGap = 0 -> 100% reclaimed!
 
@@ -3753,17 +4194,39 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
 
   const treeMinX = contentBox.minX;
   const treeMaxX = treeMinX + treeW;
-  const labelMinX = treeMaxX + labelGap;
-  const labelMaxX = labelMinX + labelW;
-  const metaMinX = labelMaxX + (resolvedTracks.length > 0 ? metaGap : 0);
-  const metaMaxX = metaMinX + metaW;
-  const snpMinX = (resolvedTracks.length > 0 ? metaMaxX : labelMaxX) + (showSnpTrack ? snpGap : 0);
-  const snpMaxX = snpMinX + snpW;
-  const bracketAnchorLeftX = showSnpTrack
-    ? snpMaxX
-    : resolvedTracks.length > 0
-      ? metaMaxX
-      : labelMaxX;
+  let labelMinX: number;
+  let labelMaxX: number;
+  let metaMinX: number;
+  let metaMaxX: number;
+  let snpMinX: number;
+  let snpMaxX: number;
+  let bracketAnchorLeftX: number;
+
+  if (useFullContextTracksBeforeFocal) {
+    // Tree -> Full-height Metadata Tracks (true sourceY) -> [Optional SNP] -> Callout Elbow Corridor -> Outer Focal Labels -> [Optional Brackets]
+    metaMinX = treeMaxX + fullContextMarkerPad + metaGap;
+    metaMaxX = metaMinX + metaW;
+    snpMinX = metaMaxX + (showSnpTrack ? snpGap : 0);
+    snpMaxX = snpMinX + snpW;
+    const outerTracksRightX = showSnpTrack ? snpMaxX : metaMaxX;
+    labelMinX = outerTracksRightX + labelGap;
+    labelMaxX = labelMinX + labelW;
+    bracketAnchorLeftX = labelMaxX;
+  } else {
+    // Standard OR Spotlight callout-cells:
+    // Tree -> [Callout Elbow Corridor + Focal Labels] -> [Callout Cells / Metadata Tracks] -> [SNP] -> [Brackets]
+    labelMinX = treeMaxX + labelGap;
+    labelMaxX = labelMinX + labelW;
+    metaMinX = labelMaxX + (resolvedTracks.length > 0 ? metaGap : 0);
+    metaMaxX = metaMinX + metaW;
+    snpMinX = (resolvedTracks.length > 0 ? metaMaxX : labelMaxX) + (showSnpTrack ? snpGap : 0);
+    snpMaxX = snpMinX + snpW;
+    bracketAnchorLeftX = showSnpTrack
+      ? snpMaxX
+      : resolvedTracks.length > 0
+        ? metaMaxX
+        : labelMaxX;
+  }
   const bracketMinX = bracketAnchorLeftX + bracketGap;
   const bracketMaxX = bracketMinX + bracketW;
 
@@ -3996,6 +4459,7 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
     const barPx = Math.max(18, Math.min(treeW * 0.35, (stepVal / xSpan) * usableTreeW));
     const exactVal = (barPx / usableTreeW) * xSpan;
     const displayVal = Math.abs(exactVal - stepVal) / Math.max(1e-12, stepVal) < 0.05 ? stepVal : exactVal;
+    scaleBarLengthValue = displayVal;
 
     const sx1 = treeMinX + innerPadX;
     const sx2 = sx1 + barPx;
@@ -4414,7 +4878,7 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
     });
   }
 
-  // Tip-Node Colour & Shape vector markers (2.2–2.8 pt + crisp 0.45 pt white halo stroke)
+  // Tip-Node Colour & Shape vector markers (2.2–2.8 pt + crisp halo; missing shapes render distinct hollow NA ring)
   if (hasTipMarkers) {
     for (const pass of spotlightActive ? [false, true] : [true]) {
       for (let r = 0; r < displayedRows.length; r++) {
@@ -4431,26 +4895,50 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
             ? tipMarkerR * 1.08
             : tipMarkerR * 0.75
           : tipMarkerR;
-        layerMap.branches.push(
-          makeTipShapePrimitive({
+        if (style.isMissingShape) {
+          // Distinct hollow NA indicator so missing shape metadata NEVER silently mimics 'circle'
+          layerMap.branches.push({
+            kind: 'circle',
             id: `tip-marker-${u}`,
-            shape: style.shape,
             cx: tx,
             cy: ty,
-            r: rad,
-            fill: spotlightActive && !inFocus ? DIM_BRANCH_COLOR : style.fill,
-            stroke: '#FFFFFF',
-            strokeWidth: 0.45,
+            r: Math.max(1.2, rad * 0.85),
+            fill: NA_CELL_FILL,
+            stroke: spotlightActive && !inFocus ? DIM_BRANCH_COLOR : NA_CELL_STROKE,
+            strokeWidth: 0.7,
             opacity: spotlightActive && !inFocus ? 0.6 : 1,
+            bbox: makeBBox(tx - rad, ty - rad, tx + rad, ty + rad),
             meta: {
               role: 'tip-marker',
               nodeIndex: u,
               tipName: row.tipName,
-              column: tipColorCol ?? tipShapeCol ?? undefined,
+              column: tipShapeCol ?? tipColorCol ?? undefined,
+              value: null,
               interactive: true,
             },
-          })
-        );
+          });
+        } else {
+          layerMap.branches.push(
+            makeTipShapePrimitive({
+              id: `tip-marker-${u}`,
+              shape: style.shape,
+              cx: tx,
+              cy: ty,
+              r: rad,
+              fill: spotlightActive && !inFocus ? DIM_BRANCH_COLOR : style.fill,
+              stroke: style.isMissingColor ? NA_CELL_STROKE : '#FFFFFF',
+              strokeWidth: style.isMissingColor ? 0.55 : 0.45,
+              opacity: spotlightActive && !inFocus ? 0.6 : 1,
+              meta: {
+                role: 'tip-marker',
+                nodeIndex: u,
+                tipName: row.tipName,
+                column: tipColorCol ?? tipShapeCol ?? undefined,
+                interactive: true,
+              },
+            })
+          );
+        }
       }
     }
   }
@@ -4480,14 +4968,14 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
     }
   }
 
-  // 9. Layer: node-supports (Node Dots | Branch Weight | Numerals Only | Off; strict 4.5 pt #64748B numerals)
+  // 9. Layer: node-supports (Node Dots | Branch Weight | Numerals Only | Off; 4.5 pt or journal keyFontPtOverride)
   if (
     (supportDisplayMode === 'node-dots' || supportDisplayMode === 'numerals-only') &&
     effectiveSupportType !== 'node-id' &&
     rowCount <= 1500
   ) {
     const placedSupportBoxes: BBox[] = [];
-    const supFontPt = 4.5;
+    const supFontPt = keyFontPtOverride ?? 4.5;
     const dotR = Math.max(1.0, Math.min(1.9, minRowBandH * 0.25));
     const emitDots = supportDisplayMode === 'node-dots';
     const showSupportText =
@@ -4549,6 +5037,82 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
     }
   }
 
+  // Shared track header emitter supporting both -58 deg angled headers and zero-overlap 0 deg horizontal tiers (EID)
+  const emitTrackHeadersAt = (startX: number): void => {
+    let curX = startX;
+    const placedHorizontalHeaders: BBox[] = [];
+    for (let tIdx = 0; tIdx < resolvedTracks.length; tIdx++) {
+      const tr = resolvedTracks[tIdx]!;
+      const colName = tr.config.column;
+      const colW = tr.widthPt;
+      const hdrSpec = preparedTrackHeaders[tIdx]!;
+      if (hdrSpec.text) {
+        if (horizontalTrackHeaders) {
+          const rawCenterX = curX + colW * 0.5;
+          const clampedX = Math.max(
+            contentBox.minX + hdrSpec.width * 0.5,
+            Math.min(contentBox.maxX - hdrSpec.width * 0.5, rawCenterX)
+          );
+          let placedNode: SceneText | null = null;
+          for (let tier = 0; tier < 3; tier++) {
+            const tierY = plotTop - 3.5 - tier * (trackHeaderLineH + 2.2);
+            const cand = makeTextNode(
+              `track-hdr-${tIdx}`,
+              hdrSpec.text,
+              clampedX,
+              tierY,
+              trackHeaderFontPt,
+              'normal',
+              INK_SECONDARY,
+              'middle',
+              { role: 'track-header', column: colName },
+              undefined
+            );
+            if (!placedHorizontalHeaders.some((b) => boxesOverlap(b, cand.bbox, 1.0))) {
+              placedNode = cand;
+              break;
+            }
+          }
+          const finalNode =
+            placedNode ??
+            makeTextNode(
+              `track-hdr-${tIdx}`,
+              hdrSpec.text,
+              clampedX,
+              plotTop - 3.5,
+              trackHeaderFontPt,
+              'normal',
+              INK_SECONDARY,
+              'middle',
+              { role: 'track-header', column: colName },
+              undefined
+            );
+          placedHorizontalHeaders.push(finalNode.bbox);
+          layerMap['metadata-tracks'].push(finalNode);
+          visibleTrackHeaderTexts.push(hdrSpec.text);
+        } else {
+          const hdrX = curX + colW * 0.5;
+          const hdrY = plotTop - 3.5;
+          const hdrNode = makeTextNode(
+            `track-hdr-${tIdx}`,
+            hdrSpec.text,
+            hdrX,
+            hdrY,
+            trackHeaderFontPt,
+            'normal',
+            INK_SECONDARY,
+            'start',
+            { role: 'track-header', column: colName },
+            TRACK_HEADER_ROT_DEG
+          );
+          layerMap['metadata-tracks'].push(hdrNode);
+          visibleTrackHeaderTexts.push(hdrSpec.text);
+        }
+      }
+      curX += colW + trackGap;
+    }
+  };
+
   // 10. Layer: tip-labels (Mode-aware: 'all' [Aligned | At Tips] | 'focal' | 'clade-brackets' | 'off')
   const tipLabelVisible = new Uint8Array(displayedRows.length);
 
@@ -4576,13 +5140,15 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
       const yCenter = rowCenter[r]!;
       const inFocus = isSpotlightRow(row);
       const isPriority = isFocalRow(row);
+      const isStudy = !row.isCollapsedClade && studyIsolateTipIds.has(row.tipName);
       const rowStyle: FontStyle = row.isCollapsedClade ? 'normal' : tipFontStyle;
-      const weight: FontWeight =
-        rowStyle === 'italic'
-          ? 'normal'
-          : (isPriority && !spotlightActive) || (spotlightActive && inFocus) || row.isCollapsedClade
-            ? 'bold'
-            : 'normal';
+      const weight: FontWeight = studyIsolatesEnabled
+        ? isStudy || row.isCollapsedClade
+          ? 'bold'
+          : 'normal'
+        : (isPriority && !spotlightActive) || (spotlightActive && inFocus) || row.isCollapsedClade
+          ? 'bold'
+          : 'normal';
 
       const tipEndX = row.isCollapsedClade
         ? Math.max(nodeX[row.nodeIndex]! + 8, Math.min(treeMaxX, mapX(row.collapsedMaxXRaw)))
@@ -4597,24 +5163,48 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
           ? Math.max(8, labelMaxX - textStartX - 0.8)
           : labelW - 0.8;
 
-      const fitted = fitTextToWidth(row.label, maxAvailW, tipFontPt, weight, rowStyle);
-      if (!fitted.text) return;
+      const textFill =
+        spotlightActive && !inFocus
+          ? DIM_TEXT_COLOR
+          : isPriority && !spotlightActive
+            ? SELECT_COLOR
+            : row.isCollapsedClade
+              ? row.hasCustomLabel
+                ? INK_TITLE
+                : INK_SECONDARY
+              : INK_PRIMARY;
 
       // Support stacked muted epidemiological subtext on custom-labeled collapsed clades when row height permits
-      const subFontPt = Math.max(4.5, Math.min(5.2, tipFontPt - 0.7));
+      const subFontPt = keyFontPtOverride ?? Math.max(4.5, Math.min(5.2, tipFontPt - 0.7));
       const subMetric = row.hasCustomLabel && row.subtext ? measureTextPt('Ag', subFontPt, 'normal') : null;
+      const mainMetric = measureTextPt('Ag', tipFontPt, weight, rowStyle);
       const canStackSub = Boolean(
         subMetric &&
           row.isCollapsedClade &&
           row.subtext &&
-          visH[r]! >= fitted.metrics.lineHeight + subMetric.lineHeight + 2.4
+          visH[r]! >= mainMetric.lineHeight + subMetric.lineHeight + 2.4
       );
       const yBase = canStackSub && subMetric
         ? yCenter - subMetric.lineHeight * 0.42 + baselineOffset
         : yCenter + baselineOffset;
 
-      const yMin = yBase - fitted.metrics.ascent;
-      let yMax = yBase + fitted.metrics.descent;
+      const builtLabel = buildTipLabelNodes({
+        idPrefix: `tip-label-${row.nodeIndex}`,
+        tipName: row.tipName,
+        fallbackLabel: row.label,
+        isCollapsedClade: row.isCollapsedClade,
+        x: textStartX,
+        yBase,
+        maxWidth: maxAvailW,
+        fontSize: tipFontPt,
+        weight,
+        fill: textFill,
+        nodeIndex: row.nodeIndex,
+      });
+      if (!builtLabel) return;
+
+      const yMin = builtLabel.bbox.minY;
+      let yMax = builtLabel.bbox.maxY;
       const fittedSub =
         canStackSub && row.subtext
           ? fitTextToWidth(row.subtext, maxAvailW, subFontPt, 'normal')
@@ -4627,7 +5217,7 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
 
       if (yMin < contentBox.minY || yMax > contentBox.maxY) return;
 
-      const maxBoxW = Math.max(fitted.metrics.width, fittedSub?.metrics.width ?? 0);
+      const maxBoxW = Math.max(builtLabel.totalWidth, fittedSub?.metrics.width ?? 0);
       const candBox = makeBBox(textStartX, yMin, textStartX + maxBoxW, yMax);
       if (candBox.maxX > contentBox.maxX + 0.05) return;
 
@@ -4642,32 +5232,10 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
       }
 
       tipLabelVisible[r] = 1;
-      const textFill =
-        spotlightActive && !inFocus
-          ? DIM_TEXT_COLOR
-          : isPriority && !spotlightActive
-            ? SELECT_COLOR
-            : row.isCollapsedClade
-              ? row.hasCustomLabel
-                ? INK_TITLE
-                : INK_SECONDARY
-              : INK_PRIMARY;
-
-      const tNode = makeTextNode(
-        `tip-label-${row.nodeIndex}`,
-        fitted.text,
-        textStartX,
-        yBase,
-        tipFontPt,
-        weight,
-        textFill,
-        'start',
-        { role: 'tip-label', nodeIndex: row.nodeIndex, tipName: row.tipName, interactive: true },
-        undefined,
-        rowStyle
-      );
-      layerMap['tip-labels'].push(tNode);
-      visibleTipLabelTexts.push(fitted.text);
+      for (const tn of builtLabel.nodes) {
+        layerMap['tip-labels'].push(tn);
+      }
+      visibleTipLabelTexts.push(builtLabel.fullText);
 
       if (fittedSub && fittedSub.text) {
         const subNode = makeTextNode(
@@ -4684,11 +5252,11 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
         layerMap['tip-labels'].push(subNode);
         visibleTipLabelTexts.push(fittedSub.text);
       } else if (row.isCollapsedClade && row.hasCustomLabel && row.subtext) {
-        const remW = maxAvailW - tNode.measuredWidth - 2.6;
+        const remW = maxAvailW - builtLabel.totalWidth - 2.6;
         if (remW >= 20) {
           const inlineSub = fitTextToWidth(`(${row.subtext})`, remW, subFontPt, 'normal');
           if (inlineSub.text) {
-            const subX = textStartX + tNode.measuredWidth + 2.4;
+            const subX = textStartX + builtLabel.totalWidth + 2.4;
             const subNode = makeTextNode(
               `tip-label-sub-${row.nodeIndex}`,
               inlineSub.text,
@@ -4724,7 +5292,7 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
             x2: labelMinX - 1.5,
             y2: yCenter,
             stroke: LEADER_COLOR,
-            strokeWidth: 0.3,
+            strokeWidth: leaderStrokePtOverride ?? 0.3,
             dash: [1.5, 1.8],
             opacity: spotlightActive && !inFocus ? 0.3 : 1,
             bbox: makeBBox(leaderStart, yCenter, labelMinX - 1.5, yCenter),
@@ -4750,8 +5318,8 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
       tryPlaceRow(r);
     }
   } else if (resolvedTipLabelMode === 'focal' && focalRowIndices.length > 0 && labelW > 8) {
-    // Focal Callouts & Spotlight auto-label mode: deterministic 1D PAV non-overlap repulsion + crisp hairline elbows
-    const focalMetric = measureTextPt('Ag', focalFontPt, tipItalic ? 'normal' : 'bold', tipFontStyle);
+    // Focal Callouts & Spotlight auto-label mode: deterministic 1D PAV non-overlap repulsion preserving displayed tree order
+    const focalMetric = measureTextPt('Ag', focalFontPt, 'bold', tipFontStyle);
     const baselineOffset = (focalMetric.ascent - focalMetric.descent) * 0.36;
     const minSpacing = focalMetric.lineHeight + 1.3;
     const halfH = focalMetric.lineHeight * 0.55;
@@ -4763,59 +5331,368 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
       Math.max(plotTop + halfH, plotBottom - halfH)
     );
 
-    const knee1X = treeMaxX + 2.0 + (hasTipMarkers ? tipMarkerR * 0.6 : 0);
+    // Emit clean 'Focal samples' column title in Spotlight mode (added to visibleAxisTexts, never visibleTipLabelTexts)
+    if (spotlightActive) {
+      const focalHdrFit = fitTextToWidth('Focal samples', Math.max(20, labelW), trackHeaderFontPt, 'bold');
+      if (focalHdrFit.text) {
+        const focalHdrNode = makeTextNode(
+          'spotlight-focal-header',
+          focalHdrFit.text,
+          labelMinX,
+          plotTop - 3.5,
+          trackHeaderFontPt,
+          'bold',
+          INK_SECONDARY,
+          'start',
+          { role: 'axis-label' }
+        );
+        layerMap['grid-and-axes'].push(focalHdrNode);
+        visibleAxisTexts.push(focalHdrFit.text);
+      }
+    }
+
+    // In Spotlight callout-cells mode, emit track headers above the callout-attached metadata cell columns
+    if (useSpotlightCalloutCells) {
+      emitTrackHeadersAt(metaMinX);
+    }
+
+    const outerTracksRightX = showSnpTrack ? snpMaxX : metaMaxX;
+    const knee1X = useFullContextTracksBeforeFocal
+      ? outerTracksRightX + 3.0
+      : treeMaxX + 2.0 + (hasTipMarkers ? tipMarkerR * 0.6 : 0);
     const knee2X = labelMinX - 3.5;
     const labelEndX = labelMinX - 1.2;
+    const calloutStrokeW = leaderStrokePtOverride ?? 0.35;
+    const calloutCellH = Math.max(3.6, Math.min(minSpacing - 0.9, Math.max(focalMetric.lineHeight * 0.95, 4.4)));
+    const activeTrackIds = resolvedTracks.map((t) => t.config.column);
 
     for (let k = 0; k < focalRowIndices.length; k++) {
       const r = focalRowIndices[k]!;
       const row = displayedRows[r]!;
       const tipY = anchors[k]!;
-      const labelY = resolvedYs[k]!;
-      const yBase = labelY + baselineOffset;
-      const rowStyle: FontStyle = row.isCollapsedClade ? 'normal' : tipFontStyle;
-      const rowWeight: FontWeight = rowStyle === 'italic' ? 'normal' : 'bold';
-      const fitted = fitTextToWidth(row.label, labelW - 0.5, focalFontPt, rowWeight, rowStyle);
-      if (!fitted.text) continue;
+      const labelCenterY = resolvedYs[k]!;
+      const yBase = labelCenterY + baselineOffset;
+      const isStudy = !row.isCollapsedClade && studyIsolateTipIds.has(row.tipName);
+      const rowWeight: FontWeight = studyIsolatesEnabled ? (isStudy ? 'bold' : 'normal') : 'bold';
+
+      const textX = labelMinX + calloutInlineMarkerW;
+      const availTextW = Math.max(10, labelW - calloutInlineMarkerW - 0.5);
+      const builtLabel = buildTipLabelNodes({
+        idPrefix: `tip-label-${row.nodeIndex}`,
+        tipName: row.tipName,
+        fallbackLabel: row.label,
+        isCollapsedClade: row.isCollapsedClade,
+        x: textX,
+        yBase,
+        maxWidth: availTextW,
+        fontSize: focalFontPt,
+        weight: rowWeight,
+        fill: INK_TITLE,
+        nodeIndex: row.nodeIndex,
+      });
+      if (!builtLabel) continue;
 
       tipLabelVisible[r] = 1;
       const tipEndX = row.isCollapsedClade
         ? Math.max(nodeX[row.nodeIndex]! + 8, Math.min(treeMaxX, mapX(row.collapsedMaxXRaw)))
         : nodeX[row.nodeIndex]!;
-      const startX = Math.min(knee1X, tipEndX + (hasTipMarkers ? tipMarkerClearance + 0.6 : 1.8));
+      const startX = useFullContextTracksBeforeFocal
+        ? outerTracksRightX + 1.5
+        : Math.min(knee1X, tipEndX + (hasTipMarkers ? tipMarkerClearance + 0.6 : 1.8));
 
-      // Crisp 3-segment hairline elbow/angled callout connector (0.35 pt, #64748B)
+      // Crisp 3-segment hairline elbow/angled callout connector
       const elbowD =
-        Math.abs(labelY - tipY) < 0.35
+        Math.abs(labelCenterY - tipY) < 0.35
           ? `M ${startX.toFixed(3)} ${tipY.toFixed(3)} L ${labelEndX.toFixed(3)} ${tipY.toFixed(3)}`
-          : `M ${startX.toFixed(3)} ${tipY.toFixed(3)} L ${knee1X.toFixed(3)} ${tipY.toFixed(3)} L ${knee2X.toFixed(3)} ${labelY.toFixed(3)} L ${labelEndX.toFixed(3)} ${labelY.toFixed(3)}`;
+          : `M ${startX.toFixed(3)} ${tipY.toFixed(3)} L ${knee1X.toFixed(3)} ${tipY.toFixed(3)} L ${knee2X.toFixed(3)} ${labelCenterY.toFixed(3)} L ${labelEndX.toFixed(3)} ${labelCenterY.toFixed(3)}`;
       layerMap['grid-and-axes'].push({
         kind: 'path',
         id: `focal-callout-${row.nodeIndex}`,
         d: elbowD,
         stroke: INK_MUTED,
-        strokeWidth: 0.35,
+        strokeWidth: calloutStrokeW,
         lineCap: 'round',
         lineJoin: 'round',
-        bbox: makeBBox(startX, Math.min(tipY, labelY), labelEndX, Math.max(tipY, labelY)),
-        meta: { role: 'callout-line', nodeIndex: row.nodeIndex },
+        bbox: makeBBox(startX, Math.min(tipY, labelCenterY), labelEndX, Math.max(tipY, labelCenterY)),
+        meta: { role: 'callout-line', nodeIndex: row.nodeIndex, tipName: row.tipName },
       });
 
-      const tNode = makeTextNode(
-        `tip-label-${row.nodeIndex}`,
-        fitted.text,
-        labelMinX,
-        yBase,
-        focalFontPt,
-        rowWeight,
-        INK_TITLE,
-        'start',
-        { role: 'tip-label', nodeIndex: row.nodeIndex, tipName: row.tipName, interactive: true },
-        undefined,
-        rowStyle
-      );
-      layerMap['tip-labels'].push(tNode);
-      visibleTipLabelTexts.push(fitted.text);
+      // Optional inline matched tip marker swatch right beside the focal callout label (strictly keyed by tipId)
+      let tipMarkerShapeRec: string | null = null;
+      let tipMarkerFillRec: string | null = null;
+      let tipMarkerMissingRec = false;
+      if (calloutInlineMarkerW > 0 && !row.isCollapsedClade) {
+        const mStyle = resolveTipMarkerStyle(row.nodeIndex, row.tipName);
+        tipMarkerShapeRec = mStyle.isMissingShape ? null : mStyle.shape;
+        tipMarkerFillRec = mStyle.fill;
+        tipMarkerMissingRec = mStyle.isMissingShape || mStyle.isMissingColor;
+        const mCx = labelMinX + tipMarkerR;
+        const mRad = Math.min(tipMarkerR, calloutCellH * 0.44);
+        if (mStyle.isMissingShape) {
+          layerMap['tip-labels'].push({
+            kind: 'circle',
+            id: `callout-marker-${row.nodeIndex}`,
+            cx: mCx,
+            cy: labelCenterY,
+            r: Math.max(1.2, mRad * 0.85),
+            fill: NA_CELL_FILL,
+            stroke: NA_CELL_STROKE,
+            strokeWidth: 0.7,
+            bbox: makeBBox(mCx - mRad, labelCenterY - mRad, mCx + mRad, labelCenterY + mRad),
+            meta: {
+              role: 'tip-marker',
+              nodeIndex: row.nodeIndex,
+              tipName: row.tipName,
+              column: tipShapeCol ?? tipColorCol ?? undefined,
+              value: null,
+              interactive: true,
+            },
+          });
+        } else {
+          layerMap['tip-labels'].push(
+            makeTipShapePrimitive({
+              id: `callout-marker-${row.nodeIndex}`,
+              shape: mStyle.shape,
+              cx: mCx,
+              cy: labelCenterY,
+              r: mRad,
+              fill: mStyle.fill,
+              stroke: mStyle.isMissingColor ? NA_CELL_STROKE : '#FFFFFF',
+              strokeWidth: mStyle.isMissingColor ? 0.55 : 0.45,
+              meta: {
+                role: 'tip-marker',
+                nodeIndex: row.nodeIndex,
+                tipName: row.tipName,
+                column: tipColorCol ?? tipShapeCol ?? undefined,
+                interactive: true,
+              },
+            })
+          );
+        }
+      }
+
+      for (const tn of builtLabel.nodes) {
+        layerMap['tip-labels'].push(tn);
+      }
+      visibleTipLabelTexts.push(builtLabel.fullText);
+
+      // Callout-Attached Metadata Cells (Default in Spotlight mode): strictly keyed by immutable row.tipName (tipId),
+      // drawn on the exact callout labelCenterY baseline (Δy === 0.00 pt <= 0.5 pt).
+      const calloutCells: SpotlightCalloutCell[] = [];
+      if (useSpotlightCalloutCells && metaTable) {
+        let curCellX = metaMinX;
+        const cellY = labelCenterY - calloutCellH * 0.5;
+
+        for (let tIdx = 0; tIdx < resolvedTracks.length; tIdx++) {
+          const tr = resolvedTracks[tIdx]!;
+          const colName = tr.config.column;
+          const colW = tr.widthPt;
+          const cMin = tr.columnMeta.min ?? 0;
+          const cMax = tr.columnMeta.max ?? 1;
+          const cSpan = Math.max(1e-12, cMax - cMin);
+
+          if (row.isCollapsedClade) {
+            if (tr.config.kind === 'categorical' && tr.categoryColors) {
+              // Proportional horizontal stack across descendants (NEVER silently pick 1 representative!)
+              const counts = new Map<string, number>();
+              let naCount = 0;
+              const totalTips = Math.max(1, row.descendantTipNames.length);
+              for (let d = 0; d < row.descendantTipNames.length; d++) {
+                const rv = metaTable.rowsByTipName[row.descendantTipNames[d]!]?.[colName];
+                if (rv !== null && rv !== undefined && String(rv).trim() !== '') {
+                  const key = String(rv).trim();
+                  counts.set(key, (counts.get(key) ?? 0) + 1);
+                } else {
+                  naCount++;
+                }
+              }
+              const entries = Array.from(counts.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+              if (naCount > 0) {
+                entries.push(['__NA__', naCount]);
+                hasMissingRenderedValues = true;
+              }
+              let segX = curCellX;
+              const cellEndX = curCellX + colW;
+              for (let eIdx = 0; eIdx < entries.length; eIdx++) {
+                const [catKey, cnt] = entries[eIdx]!;
+                const isLast = eIdx === entries.length - 1;
+                const segW = isLast
+                  ? Math.max(0.2, cellEndX - segX)
+                  : Math.max(0.2, Math.min(cellEndX - segX, (cnt / totalTips) * colW));
+                const segFill = catKey === '__NA__' ? NA_CELL_FILL : tr.categoryColors[catKey] ?? NA_CELL_FILL;
+                layerMap['metadata-tracks'].push({
+                  kind: 'rect',
+                  id: `callout-cell-${tIdx}-${row.nodeIndex}-seg-${eIdx}`,
+                  x: segX,
+                  y: cellY,
+                  width: segW,
+                  height: calloutCellH,
+                  fill: segFill,
+                  bbox: makeBBox(segX, cellY, segX + segW, cellY + calloutCellH),
+                  meta: {
+                    role: 'track-cell',
+                    nodeIndex: row.nodeIndex,
+                    tipName: row.tipName,
+                    column: colName,
+                    value: catKey === '__NA__' ? null : `${catKey} (${cnt}/${totalTips})`,
+                    interactive: true,
+                  },
+                });
+                segX += segW;
+              }
+              layerMap['metadata-tracks'].push({
+                kind: 'rect',
+                id: `callout-cell-${tIdx}-${row.nodeIndex}-outline`,
+                x: curCellX,
+                y: cellY,
+                width: colW,
+                height: calloutCellH,
+                stroke: '#94A3B8',
+                strokeWidth: 0.35,
+                bbox: makeBBox(curCellX, cellY, curCellX + colW, cellY + calloutCellH),
+                meta: { role: 'track-cell', nodeIndex: row.nodeIndex, tipName: row.tipName, column: colName, interactive: false },
+              });
+              const isMixed = entries.length > 1;
+              const summaryLabel = entries
+                .map(([k, cnt]) => `${k === '__NA__' ? 'NA' : k}:${cnt}/${totalTips}`)
+                .join(', ');
+              calloutCells.push({
+                column: colName,
+                x: curCellX,
+                y: cellY,
+                width: colW,
+                height: calloutCellH,
+                centerY: labelCenterY,
+                fill: entries.length === 1 && entries[0]![0] !== '__NA__' ? tr.categoryColors[entries[0]![0]] ?? NA_CELL_FILL : NA_CELL_FILL,
+                value: summaryLabel || null,
+                isMissing: entries.length === 0 || (entries.length === 1 && entries[0]![0] === '__NA__'),
+                isMixedCollapsed: isMixed,
+              });
+            } else {
+              const vals: number[] = [];
+              for (let d = 0; d < row.descendantTipNames.length; d++) {
+                const rv = metaTable.rowsByTipName[row.descendantTipNames[d]!]?.[colName];
+                if (typeof rv === 'number' && Number.isFinite(rv)) vals.push(rv);
+              }
+              vals.sort((a, b) => a - b);
+              const median =
+                vals.length === 0
+                  ? null
+                  : vals.length % 2 === 1
+                    ? vals[vals.length >> 1]!
+                    : 0.5 * (vals[(vals.length >> 1) - 1]! + vals[vals.length >> 1]!);
+              const isMissing = median === null;
+              if (isMissing) hasMissingRenderedValues = true;
+              const fill =
+                median !== null ? sampleContinuousPalette(tr.palette, (median - cMin) / cSpan) : NA_CELL_FILL;
+              layerMap['metadata-tracks'].push({
+                kind: 'rect',
+                id: `callout-cell-${tIdx}-${row.nodeIndex}`,
+                x: curCellX,
+                y: cellY,
+                width: colW,
+                height: calloutCellH,
+                rx: 0.6,
+                fill,
+                stroke: '#94A3B8',
+                strokeWidth: 0.35,
+                bbox: makeBBox(curCellX, cellY, curCellX + colW, cellY + calloutCellH),
+                meta: {
+                  role: 'track-cell',
+                  nodeIndex: row.nodeIndex,
+                  tipName: row.tipName,
+                  column: colName,
+                  value: median !== null ? Number(median.toFixed(2)) : null,
+                  interactive: true,
+                },
+              });
+              calloutCells.push({
+                column: colName,
+                x: curCellX,
+                y: cellY,
+                width: colW,
+                height: calloutCellH,
+                centerY: labelCenterY,
+                fill,
+                value: median !== null ? Number(median.toFixed(2)) : null,
+                isMissing,
+              });
+            }
+          } else {
+            // Single focal tip: strictly keyed by immutable row.tipName (tipId)
+            const rec = metaTable.rowsByTipName[row.tipName];
+            const rawVal = rec ? rec[colName] : null;
+            let fill = NA_CELL_FILL;
+            let isMissing = true;
+            if (rawVal !== null && rawVal !== undefined && String(rawVal).trim() !== '') {
+              if (tr.config.kind === 'categorical' && tr.categoryColors) {
+                const mapped = tr.categoryColors[String(rawVal).trim()];
+                if (mapped) {
+                  fill = mapped;
+                  isMissing = false;
+                }
+              } else if (tr.config.kind === 'continuous' && typeof rawVal === 'number' && Number.isFinite(rawVal)) {
+                fill = sampleContinuousPalette(tr.palette, (rawVal - cMin) / cSpan);
+                isMissing = false;
+              }
+            }
+            if (isMissing) hasMissingRenderedValues = true;
+
+            layerMap['metadata-tracks'].push({
+              kind: 'rect',
+              id: `callout-cell-${tIdx}-${row.nodeIndex}`,
+              x: curCellX,
+              y: cellY,
+              width: colW,
+              height: calloutCellH,
+              rx: 0.6,
+              fill,
+              stroke: isMissing || tr.config.kind === 'continuous' || tr.isBinary ? NA_CELL_STROKE : undefined,
+              strokeWidth: isMissing || tr.config.kind === 'continuous' || tr.isBinary ? 0.35 : undefined,
+              bbox: makeBBox(curCellX, cellY, curCellX + colW, cellY + calloutCellH),
+              meta: {
+                role: 'track-cell',
+                nodeIndex: row.nodeIndex,
+                tipName: row.tipName,
+                column: colName,
+                value: isMissing ? null : rawVal ?? null,
+                interactive: true,
+              },
+            });
+            calloutCells.push({
+              column: colName,
+              x: curCellX,
+              y: cellY,
+              width: colW,
+              height: calloutCellH,
+              centerY: labelCenterY,
+              fill,
+              value: isMissing ? null : rawVal ?? null,
+              isMissing,
+            });
+          }
+
+          curCellX += colW + trackGap;
+        }
+      }
+
+      spotlightCallouts.push({
+        tipId: row.tipName,
+        nodeIndex: row.nodeIndex,
+        displayLabel: builtLabel.fullText,
+        sourceY: tipY,
+        labelY: yBase,
+        labelCenterY,
+        trackIds: activeTrackIds,
+        anchorX: startX,
+        labelX: labelMinX,
+        isStudyIsolate: isStudy,
+        isCollapsedClade: row.isCollapsedClade,
+        tipMarkerShape: tipMarkerShapeRec,
+        tipMarkerFill: tipMarkerFillRec,
+        tipMarkerMissing: tipMarkerMissingRec,
+        cells: calloutCells,
+      });
     }
   }
 
@@ -5003,8 +5880,10 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
     });
   }
 
-  // 11. Layer: metadata-tracks (100% uncullable 5.5 pt -58 deg headers + unified [visTop, visBot] collapsed clade rendering!)
-  if (resolvedTracks.length > 0 && metaTable && metadataRegion) {
+  // 11. Layer: metadata-tracks (omitted in Spotlight callout-cells mode where cells live directly on focal callouts)
+  if (resolvedTracks.length > 0 && metaTable && metadataRegion && !useSpotlightCalloutCells) {
+    emitTrackHeadersAt(metaMinX);
+
     const rawBinSize =
       collapsedCladeCount === 0 && rowHeight < 0.45 ? Math.ceil(2.1 / Math.max(1e-6, rowHeight)) : 1;
     const binSize = rawBinSize > 1 ? (rawBinSize % 2 === 0 ? rawBinSize + 1 : rawBinSize) : 1;
@@ -5015,27 +5894,6 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
       const tr = resolvedTracks[tIdx]!;
       const colName = tr.config.column;
       const colW = tr.widthPt;
-      const hdrSpec = preparedTrackHeaders[tIdx]!;
-
-      // ALWAYS emit enabled track header (zero culling!) in strict 5.5 pt regular #475569
-      if (hdrSpec.text) {
-        const hdrX = curX + colW * 0.5;
-        const hdrY = plotTop - 3.5;
-        const hdrNode = makeTextNode(
-          `track-hdr-${tIdx}`,
-          hdrSpec.text,
-          hdrX,
-          hdrY,
-          trackHeaderFontPt,
-          'normal',
-          INK_SECONDARY,
-          'start',
-          { role: 'track-header', column: colName },
-          TRACK_HEADER_ROT_DEG
-        );
-        layerMap['metadata-tracks'].push(hdrNode);
-        visibleTrackHeaderTexts.push(hdrSpec.text);
-      }
 
       const cMin = tr.columnMeta.min ?? 0;
       const cMax = tr.columnMeta.max ?? 1;
@@ -5193,13 +6051,20 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
           const rawVal = rec ? rec[colName] : null;
 
           let fill = NA_CELL_FILL;
-          if (rawVal !== null && rawVal !== undefined && rawVal !== '') {
+          let isCellMissing = true;
+          if (rawVal !== null && rawVal !== undefined && String(rawVal).trim() !== '') {
             if (tr.config.kind === 'categorical' && tr.categoryColors) {
-              fill = tr.categoryColors[String(rawVal)] ?? NA_CELL_FILL;
+              const mapped = tr.categoryColors[String(rawVal).trim()];
+              if (mapped) {
+                fill = mapped;
+                isCellMissing = false;
+              }
             } else if (tr.config.kind === 'continuous' && typeof rawVal === 'number' && Number.isFinite(rawVal)) {
               fill = sampleContinuousPalette(tr.palette, (rawVal - cMin) / cSpan);
+              isCellMissing = false;
             }
           }
+          if (isCellMissing) hasMissingRenderedValues = true;
 
           layerMap['metadata-tracks'].push({
             kind: 'rect',
@@ -6206,6 +7071,16 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
 
   const layers: SceneLayer[] = SCENE_LAYER_NAMES.map((name) => ({ name, nodes: layerMap[name] }));
   const primitiveCount = layers.reduce((acc, l) => acc + l.nodes.length, 0);
+  const telemetry = computeSceneTelemetry(layers, widthPt, heightPt);
+  const effectiveTipSizeForReturn =
+    resolvedTipLabelMode === 'focal' && focalRowIndices.length > 0 ? focalFontPt : tipFontPt;
+  const fitFeasibility = computeFitFeasibility({
+    activeTipCount: tree.tipCount,
+    tipFontPt: effectiveTipSizeForReturn,
+    availableTreeHeightMm: plotH * PT_TO_MM,
+    layoutMode: input.layoutMode,
+    nonTreeVerticalChromeMm: Math.max(10, heightMm - plotH * PT_TO_MM),
+  });
 
   return {
     version: '1.0.0',
@@ -6218,7 +7093,7 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
     palette: paletteId,
     tipAlignment,
     tipFontSize,
-    effectiveTipFontPt: tipFontPt,
+    effectiveTipFontPt: effectiveTipSizeForReturn,
     branchGeometry,
     branchColorMode,
     supportDisplayMode,
@@ -6227,6 +7102,16 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
     circularRingCount: 0,
     spotlightActive,
     spotlightCount: spotlightTipSet.size,
+    spotlightTrackLayout,
+    spotlightCallouts,
+    fitFeasibility,
+    scaleBarLengthValue,
+    hasMissingRenderedValues,
+    studyIsolateCount,
+    textRoleSizes: telemetry.textRoleSizes,
+    strokeClassWidths: telemetry.strokeClassWidths,
+    panelIdMetrics: telemetry.panelIdMetrics,
+    inkBoundsPt: telemetry.inkBoundsPt,
     journalPreset: input.journalPreset,
     resolvedTipLabelMode,
     effectiveBranchStrokePt: effectiveBranchStroke,
@@ -6295,6 +7180,10 @@ export function extractDebugSceneSnapshot(scene: SceneGraph): DebugSceneSnapshot
           id: node.id,
           text: node.text,
           nodeIndex: node.meta?.nodeIndex,
+          tipId: node.meta?.tipName,
+          fontSize: node.fontSize,
+          fontWeight: node.fontWeight,
+          fontStyle: node.fontStyle ?? 'normal',
           bbox: node.bbox,
           rotationDeg: node.rotationDeg,
           obb: computeTextObb(node),
@@ -6304,6 +7193,9 @@ export function extractDebugSceneSnapshot(scene: SceneGraph): DebugSceneSnapshot
           id: node.id,
           text: node.text,
           column: node.meta.column,
+          fontSize: node.fontSize,
+          fontWeight: node.fontWeight,
+          fontStyle: node.fontStyle ?? 'normal',
           bbox: node.bbox,
           rotationDeg: node.rotationDeg,
           obb: computeTextObb(node),
@@ -6397,6 +7289,16 @@ export function extractDebugSceneSnapshot(scene: SceneGraph): DebugSceneSnapshot
     ringSectorCount,
     spotlightActive: scene.spotlightActive,
     spotlightCount: scene.spotlightCount,
+    spotlightTrackLayout: scene.spotlightTrackLayout,
+    spotlightCallouts: scene.spotlightCallouts,
+    fitFeasibility: scene.fitFeasibility,
+    scaleBarLengthValue: scene.scaleBarLengthValue,
+    hasMissingRenderedValues: scene.hasMissingRenderedValues,
+    studyIsolateCount: scene.studyIsolateCount,
+    textRoleSizes: scene.textRoleSizes,
+    strokeClassWidths: scene.strokeClassWidths,
+    panelIdMetrics: scene.panelIdMetrics,
+    inkBoundsPt: scene.inkBoundsPt,
     totalFocalCandidates: scene.stats.totalFocalCandidates,
     resolvedTipLabelMode: scene.resolvedTipLabelMode,
     effectiveBranchStrokePt: scene.effectiveBranchStrokePt,

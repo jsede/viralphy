@@ -452,7 +452,7 @@ function renderSceneDirectVector(
         ctx.globalAlpha = t.opacity ?? 1;
         lastFillAlpha = ctx.globalAlpha;
         const styleStr = t.fontStyle === 'italic' ? 'italic ' : '';
-        const weightStr = t.fontStyle === 'italic' ? '400' : t.fontWeight === 'bold' ? '700' : '400';
+        const weightStr = t.fontWeight === 'bold' ? '700' : '400';
         ctx.fillStyle = t.fill;
         lastFillStyle = t.fill;
         ctx.textBaseline = 'alphabetic';

@@ -479,6 +479,45 @@ export function buildCategoryColorMap(
   return map;
 }
 
+/**
+ * Compute deterministic, locked category colors across every categorical column of the
+ * full source metadata table keyed by (columnName, categoryValue) so Focus Subtree,
+ * pruning, collapse, and .vphy reload never recolour categories when frequencies shift.
+ */
+export function buildSourceCategoryColorMap(
+  columns: readonly { readonly name: string; readonly kind: string; readonly uniqueValues?: readonly string[] }[],
+  paletteId: EditorialPaletteId = 'nature-editorial',
+  trackOrder?: readonly string[],
+  overrides?: Readonly<Record<string, Readonly<Record<string, string>>>>
+): Record<string, Record<string, string>> {
+  const locked: Record<string, Record<string, string>> = {};
+  const orderedCols = [...columns].filter((c) => c.kind === 'categorical');
+  if (trackOrder && trackOrder.length > 0) {
+    const orderIdx = new Map<string, number>(trackOrder.map((name, i) => [name, i]));
+    orderedCols.sort((a, b) => {
+      const ia = orderIdx.get(a.name) ?? 9999;
+      const ib = orderIdx.get(b.name) ?? 9999;
+      if (ia !== ib) return ia - ib;
+      return a.name.localeCompare(b.name);
+    });
+  }
+  let catPaletteIdx = 0;
+  for (let i = 0; i < orderedCols.length; i++) {
+    const col = orderedCols[i]!;
+    const vals = [...(col.uniqueValues ?? [])].sort();
+    const isBin = isBinaryFlagColumn(col.name, vals);
+    locked[col.name] = buildCategoryColorMap(
+      vals,
+      overrides?.[col.name],
+      isBin ? 0 : catPaletteIdx,
+      col.name,
+      paletteId
+    );
+    if (!isBin) catPaletteIdx++;
+  }
+  return locked;
+}
+
 /** Default publication nucleotide colors (Nature Editorial) */
 export const NT_COLORS: Readonly<Record<string, string>> = EDITORIAL_PALETTES['nature-editorial'].ntColors;
 

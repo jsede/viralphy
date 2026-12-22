@@ -252,7 +252,7 @@
   <g id="genome-map" inkscape:groupmode="layer" inkscape:label="genome-map"/>
   <g id="legends" inkscape:groupmode="layer" inkscape:label="legends">
     <line x1="8.878" y1="316.037" x2="484.35" y2="316.037" stroke="#E2E8F0" stroke-width="0.45"/>
-    <text x="8.878" y="326.522" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.52" font-weight="700" fill="#0F172A" text-anchor="start">genus:</text>
+    <text x="8.878" y="326.522" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.52" font-weight="bold" fill="#0F172A" text-anchor="start">genus:</text>
     <rect x="30.472" y="323.085" width="4.118" height="4.118" rx="0.8" ry="0.8" fill="#3B6E8C"/>
     <text x="37.09" y="326.462" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">Henipavirus</text>
     <rect x="70.47" y="323.085" width="4.118" height="4.118" rx="0.8" ry="0.8" fill="#C85A32"/>
@@ -265,7 +265,7 @@
     <text x="207.349" y="326.462" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">Pararubulavirus</text>
     <rect x="249.827" y="323.085" width="4.118" height="4.118" rx="0.8" ry="0.8" fill="#2F8A99"/>
     <text x="256.446" y="326.462" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">Unclassified</text>
-    <text x="294.411" y="326.522" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.52" font-weight="700" fill="#0F172A" text-anchor="start">host_order:</text>
+    <text x="294.411" y="326.522" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.52" font-weight="bold" fill="#0F172A" text-anchor="start">host_order:</text>
     <rect x="328.581" y="323.085" width="4.118" height="4.118" rx="0.8" ry="0.8" fill="#5A6E9E"/>
     <text x="335.199" y="326.462" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">Carnivore</text>
     <rect x="363.588" y="323.085" width="4.118" height="4.118" rx="0.8" ry="0.8" fill="#A85E44"/>
@@ -288,7 +288,7 @@
     <text x="152.897" y="336.677" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">Shrew</text>
     <rect x="173.363" y="333.3" width="4.118" height="4.118" rx="0.8" ry="0.8" fill="#5C8299"/>
     <text x="179.982" y="336.677" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">Swine</text>
-    <text x="203.863" y="336.737" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.52" font-weight="700" fill="#0F172A" text-anchor="start">aa_identity_pct:</text>
+    <text x="203.863" y="336.737" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.52" font-weight="bold" fill="#0F172A" text-anchor="start">aa_identity_pct:</text>
     <text x="249.388" y="336.677" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">51.2</text>
     <rect x="262.664" y="333.403" width="8.5" height="3.912" fill="#EFF6FF"/>
     <rect x="271.064" y="333.403" width="8.5" height="3.912" fill="#BFDBFE"/>
@@ -297,7 +297,7 @@
     <rect x="296.264" y="333.403" width="8.5" height="3.912" fill="#1E40AF"/>
     <rect x="262.664" y="333.403" width="42" height="3.912" fill="none" stroke="#CBD5E1" stroke-width="0.35"/>
     <text x="307.664" y="336.677" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">99.4</text>
-    <text x="327.441" y="336.737" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.52" font-weight="700" fill="#0F172A" text-anchor="start">Support:</text>
+    <text x="327.441" y="336.737" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.52" font-weight="bold" fill="#0F172A" text-anchor="start">Support:</text>
     <circle cx="356.129" cy="335.359" r="1.894" fill="#1E293B" stroke="#1E293B" stroke-width="0.6"/>
     <text x="360.823" y="336.677" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">≥95</text>
     <circle cx="377.018" cy="335.359" r="1.894" fill="#FFFFFF" stroke="#1E293B" stroke-width="0.6"/>

@@ -8,6 +8,7 @@ import * as fontkit from 'fontkit';
 import type { Font } from 'fontkit';
 import {
   LIBERATION_SANS_BOLD_B64,
+  LIBERATION_SANS_BOLD_ITALIC_B64,
   LIBERATION_SANS_ITALIC_B64,
   LIBERATION_SANS_REGULAR_B64,
 } from './fontData.js';
@@ -30,15 +31,21 @@ function decodeBase64(b64: string): Uint8Array {
 let cachedRegularBytes: Uint8Array | null = null;
 let cachedBoldBytes: Uint8Array | null = null;
 let cachedItalicBytes: Uint8Array | null = null;
+let cachedBoldItalicBytes: Uint8Array | null = null;
 let cachedRegularFont: Font | null = null;
 let cachedBoldFont: Font | null = null;
 let cachedItalicFont: Font | null = null;
+let cachedBoldItalicFont: Font | null = null;
 let browserFontsPromise: Promise<void> | null = null;
 
 export function getLiberationSansBytes(
   weight: FontWeight = 'normal',
   style: FontStyle = 'normal'
 ): Uint8Array {
+  if (style === 'italic' && weight === 'bold') {
+    if (!cachedBoldItalicBytes) cachedBoldItalicBytes = decodeBase64(LIBERATION_SANS_BOLD_ITALIC_B64);
+    return cachedBoldItalicBytes;
+  }
   if (style === 'italic') {
     if (!cachedItalicBytes) cachedItalicBytes = decodeBase64(LIBERATION_SANS_ITALIC_B64);
     return cachedItalicBytes;
@@ -55,6 +62,12 @@ export function getFontkitFont(
   weight: FontWeight = 'normal',
   style: FontStyle = 'normal'
 ): Font {
+  if (style === 'italic' && weight === 'bold') {
+    if (!cachedBoldItalicFont) {
+      cachedBoldItalicFont = fontkit.create(getLiberationSansBytes('bold', 'italic')) as Font;
+    }
+    return cachedBoldItalicFont;
+  }
   if (style === 'italic') {
     if (!cachedItalicFont) {
       cachedItalicFont = fontkit.create(getLiberationSansBytes('normal', 'italic')) as Font;
@@ -100,7 +113,8 @@ export function measureTextPt(
     return { width: 0, ascent, descent, lineHeight };
   }
 
-  const keyPrefix = style === 'italic' ? 'I' : weight === 'bold' ? 'B' : 'R';
+  const keyPrefix =
+    style === 'italic' ? (weight === 'bold' ? 'BI' : 'I') : weight === 'bold' ? 'B' : 'R';
   const key = `${keyPrefix}|${text}`;
   let advanceUnits = measureCache.get(key);
   if (advanceUnits === undefined) {
@@ -172,7 +186,7 @@ interface BrowserDocumentFonts {
 }
 
 /**
- * Register the exact bundled Liberation Sans TTF binaries (Regular, Bold, Italic) into
+ * Register the exact bundled Liberation Sans TTF binaries (Regular, Bold, Italic, BoldItalic) into
  * document.fonts in the browser using ArrayBuffer directly (zero network fetch; connect-src 'none').
  */
 export function registerBrowserFonts(): Promise<void> {
@@ -190,9 +204,11 @@ export function registerBrowserFonts(): Promise<void> {
       const regBytes = getLiberationSansBytes('normal', 'normal');
       const boldBytes = getLiberationSansBytes('bold', 'normal');
       const italBytes = getLiberationSansBytes('normal', 'italic');
+      const boldItalBytes = getLiberationSansBytes('bold', 'italic');
       const regBuf = regBytes.slice().buffer;
       const boldBuf = boldBytes.slice().buffer;
       const italBuf = italBytes.slice().buffer;
+      const boldItalBuf = boldItalBytes.slice().buffer;
 
       const regFace = new FontFaceCtor('Liberation Sans', regBuf, {
         weight: '400',
@@ -206,15 +222,21 @@ export function registerBrowserFonts(): Promise<void> {
         weight: '400',
         style: 'italic',
       });
+      const boldItalFace = new FontFaceCtor('Liberation Sans', boldItalBuf, {
+        weight: '700',
+        style: 'italic',
+      });
 
-      const [loadedReg, loadedBold, loadedItal] = await Promise.all([
+      const [loadedReg, loadedBold, loadedItal, loadedBoldItal] = await Promise.all([
         regFace.load(),
         boldFace.load(),
         italFace.load(),
+        boldItalFace.load(),
       ]);
       docFonts.add(loadedReg);
       docFonts.add(loadedBold);
       docFonts.add(loadedItal);
+      docFonts.add(loadedBoldItal);
       await docFonts.ready;
     })();
   }

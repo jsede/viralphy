@@ -905,20 +905,35 @@ export function pruneTips(
 
 /**
  * Non-destructive publication tip label formatter.
- * Transforms display text (token extraction for GISAID/GenBank pipes/slashes, underscore cleanup,
- * optional metadata suffix) while leaving underlying `tree.names` intact for metadata, FASTA,
- * TempEst, search, and Newick/NEXUS export.
+ * Transforms display text (optional metadata displayColumn, token extraction for GISAID/GenBank
+ * pipes/slashes, underscore cleanup, optional metadata suffix) while leaving underlying `tree.names`
+ * intact as immutable tipIds for metadata, FASTA, TempEst, search, Spotlight, and .vphy identity.
  */
-export function formatTipDisplayLabel(
+export function formatTipDisplaySpans(
   rawTipName: string,
   format?: TipLabelFormatConfig | null,
   metadata?: MetadataTable | null
-): string {
-  if (!format) return rawTipName;
-  let label = rawTipName;
+): readonly { readonly text: string; readonly italic: boolean }[] {
+  const italicAll = Boolean(format?.italic);
+  const keepSuffixUpright = Boolean(format?.italic && format?.keepSuffixUpright);
+
+  if (!format) {
+    return [{ text: rawTipName, italic: false }];
+  }
+
+  let baseLabel = rawTipName;
+  if (format.displayColumn && metadata) {
+    const dv = metadata.rowsByTipName[rawTipName]?.[format.displayColumn];
+    if (dv !== null && dv !== undefined && String(dv).trim() !== '') {
+      baseLabel = String(dv).trim();
+    }
+  }
+
+  let primaryPart = baseLabel;
+  let splitSuffixPart = '';
 
   if (format.delimiter && format.keepTokens && format.keepTokens.length > 0) {
-    const parts = rawTipName.split(format.delimiter);
+    const parts = baseLabel.split(format.delimiter);
     if (parts.length > 1) {
       const picked: string[] = [];
       for (let i = 0; i < format.keepTokens.length; i++) {
@@ -930,26 +945,69 @@ export function formatTipDisplayLabel(
       }
       if (picked.length > 0) {
         const joiner = format.delimiter === '_' ? '_' : ' / ';
-        label = picked.join(joiner);
+        if (keepSuffixUpright && picked.length > 1) {
+          primaryPart = picked[0]!;
+          splitSuffixPart = joiner + picked.slice(1).join(joiner);
+        } else {
+          primaryPart = picked.join(joiner);
+        }
       }
     }
   }
 
   if (format.replaceUnderscores) {
-    const cleaned = label.replace(/_+/g, ' ').replace(/\s+/g, ' ').trim();
-    if (cleaned) label = cleaned;
+    const cleanedPrimary = primaryPart.replace(/_+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (cleanedPrimary) primaryPart = cleanedPrimary;
+    if (splitSuffixPart) {
+      splitSuffixPart = splitSuffixPart.replace(/_+/g, ' ').replace(/\s+/g, ' ');
+    }
   }
 
+  let appendSuffixPart = '';
   if (format.appendColumn && metadata) {
     const mv = metadata.rowsByTipName[rawTipName]?.[format.appendColumn];
     if (mv !== null && mv !== undefined) {
       const valStr = String(mv).trim();
-      if (valStr && !label.endsWith(`(${valStr})`)) {
-        label = `${label} (${valStr})`;
+      const combinedSoFar = primaryPart + splitSuffixPart;
+      if (valStr && !combinedSoFar.endsWith(`(${valStr})`)) {
+        appendSuffixPart = ` (${valStr})`;
       }
     }
   }
 
-  return label || rawTipName;
+  // If keepSuffixUpright is active without delimiter/appendColumn, detect trailing parenthetical
+  // or accession/ID token (e.g. "Species name (ACC12345)" or "Species name EPI_ISL_123")
+  if (keepSuffixUpright && !splitSuffixPart && !appendSuffixPart) {
+    const parenMatch = primaryPart.match(/^(.+?)(\s+\([^)]+\))$/);
+    if (parenMatch && parenMatch[1] && parenMatch[2]) {
+      primaryPart = parenMatch[1];
+      appendSuffixPart = parenMatch[2];
+    }
+  }
+
+  if (!primaryPart && !splitSuffixPart && !appendSuffixPart) {
+    return [{ text: rawTipName, italic: italicAll }];
+  }
+
+  const uprightSuffix = splitSuffixPart + appendSuffixPart;
+  if (keepSuffixUpright && uprightSuffix) {
+    const spans: Array<{ readonly text: string; readonly italic: boolean }> = [];
+    if (primaryPart) spans.push({ text: primaryPart, italic: true });
+    spans.push({ text: uprightSuffix, italic: false });
+    return spans;
+  }
+
+  return [{ text: primaryPart + uprightSuffix, italic: italicAll }];
 }
+
+export function formatTipDisplayLabel(
+  rawTipName: string,
+  format?: TipLabelFormatConfig | null,
+  metadata?: MetadataTable | null
+): string {
+  const spans = formatTipDisplaySpans(rawTipName, format, metadata);
+  const combined = spans.map((s) => s.text).join('');
+  return combined || rawTipName;
+}
+
 

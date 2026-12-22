@@ -114,6 +114,14 @@ def main() -> None:
         "demo3_recomb_multitier_lollipops_174mm.svg",
         "v07_iqtree_protein_panel_a_174mm.pdf",
         "v07_iqtree_protein_panel_a_174mm.svg",
+        "v08_spotlight_identity_callout_cells.pdf",
+        "v08_spotlight_identity_callout_cells.svg",
+        "v08_spotlight_identity_full_context.pdf",
+        "v08_spotlight_identity_full_context.svg",
+        "v08_study_isolates_bold_italic.pdf",
+        "v08_study_isolates_bold_italic.svg",
+        "v08_focused_subtree_clean.pdf",
+        "v08_focused_subtree_clean.svg",
     ]
 
     for pdf_path in pdfs:
@@ -133,7 +141,18 @@ def main() -> None:
         parity = compute_ssim(pdf_png, canvas_png)
         ssim_ok = parity["ssim"] >= SSIM_THRESHOLD
 
-        fixture_passed = bool(audit["passed"]) and ssim_ok
+        extra_errors: List[str] = []
+        # Hidden-data export privacy audit: excluded sentinel taxon & category MUST NOT appear in PDF text
+        if slug == "v08_focused_subtree_clean":
+            pdf_text = subprocess.check_output(["pdftotext", str(pdf_path), "-"], text=True)
+            if "SENTINEL_EXCLUDED_999" in pdf_text or "SENTINEL_CAT_999" in pdf_text:
+                extra_errors.append("Privacy leak: SENTINEL_EXCLUDED_999 or SENTINEL_CAT_999 found in focused PDF text!")
+        if slug == "v08_study_isolates_bold_italic":
+            font_names_concat = " ".join(f["name"] for f in audit["fonts"])
+            if "BoldItalic" not in font_names_concat:
+                extra_errors.append(f"Expected embedded LiberationSans-BoldItalic font, got: {font_names_concat}")
+
+        fixture_passed = bool(audit["passed"]) and ssim_ok and len(extra_errors) == 0
         if not fixture_passed:
             all_passed = False
 
@@ -165,6 +184,7 @@ def main() -> None:
                 "resolutionPx": parity["pdfResolution"],
                 "renderedPng": str(report_png.relative_to(REPO_ROOT)),
                 "errors": audit["errors"]
+                + extra_errors
                 + ([] if ssim_ok else [f"SSIM {parity['ssim']:.4f} < {SSIM_THRESHOLD}"]),
             }
         )
@@ -211,6 +231,30 @@ def main() -> None:
             "error": "Missing vphy_roundtrip_before.png or vphy_roundtrip_after.png",
         }
 
+    # Verify v0.8 fresh-context focused-subtree .vphy v2 round-trip canvas parity (target SSIM >= 0.999)
+    v08_sub_before = E2E_DIR / "vphy_v08_subtree_before.png"
+    v08_sub_after = E2E_DIR / "vphy_v08_subtree_after.png"
+    vphy_subtree_roundtrip: Dict[str, Any]
+    if v08_sub_before.exists() and v08_sub_after.exists():
+        sub_parity = compute_ssim(v08_sub_before, v08_sub_after)
+        sub_ok = sub_parity["ssim"] >= 0.999
+        if not sub_ok:
+            all_passed = False
+        vphy_subtree_roundtrip = {
+            "passed": sub_ok,
+            "threshold": 0.999,
+            "ssim": sub_parity["ssim"],
+            "meanAbsDiffRgb": sub_parity["meanAbsDiffRgb"],
+            "resolutionPx": sub_parity["pdfResolution"],
+        }
+    else:
+        all_passed = False
+        vphy_subtree_roundtrip = {
+            "passed": False,
+            "threshold": 0.999,
+            "error": "Missing vphy_v08_subtree_before.png or vphy_v08_subtree_after.png",
+        }
+
     # Also copy key UI screenshots for visual verification
     for ui_png in sorted(E2E_DIR.glob("ui_*.png")):
         shutil.copy2(ui_png, REPORTS_DIR / ui_png.name)
@@ -221,6 +265,7 @@ def main() -> None:
         "e2e": e2e_metrics,
         "pdfAudits": results,
         "vphyRoundTrip": vphy_roundtrip,
+        "vphySubtreeRoundTrip": vphy_subtree_roundtrip,
         "vectorProofs": staged_proofs,
         "missingProofs": missing_proofs,
     }
@@ -247,6 +292,13 @@ def main() -> None:
         )
     else:
         print(f"  [FAIL] Fresh-context .vphy round-trip canvas parity failed: {vphy_roundtrip}")
+
+    if vphy_subtree_roundtrip.get("passed"):
+        print(
+            f"  [PASS] Fresh-context v0.8 focused-subtree .vphy v2 parity: SSIM={vphy_subtree_roundtrip['ssim']:.5f} (>= 0.999)"
+        )
+    else:
+        print(f"  [FAIL] Fresh-context v0.8 focused-subtree .vphy v2 parity failed: {vphy_subtree_roundtrip}")
 
     if missing_proofs:
         print(f"  [FAIL] Missing required vector proofs: {missing_proofs}")

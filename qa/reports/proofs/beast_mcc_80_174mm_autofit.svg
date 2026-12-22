@@ -584,6 +584,9 @@
   </g>
   <g id="metadata-tracks" inkscape:groupmode="layer" inkscape:label="metadata-tracks">
     <text x="0" y="0" transform="translate(424.962,44.365) rotate(-58)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">host</text>
+    <text x="0" y="0" transform="translate(437.862,44.365) rotate(-58)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">location</text>
+    <text x="0" y="0" transform="translate(451.762,44.365) rotate(-58)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">ct_value</text>
+    <text x="0" y="0" transform="translate(465.162,44.365) rotate(-58)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">clock_outlier</text>
     <rect x="419.712" y="48.09" width="10.5" height="8.15" fill="#7B5B8A"/>
     <rect x="419.712" y="56.69" width="10.5" height="8.15" fill="#D49A3A"/>
     <rect x="419.712" y="65.29" width="10.5" height="8.15" fill="#D49A3A"/>
@@ -664,7 +667,6 @@
     <rect x="419.712" y="710.29" width="10.5" height="8.15" fill="#3B6E8C"/>
     <rect x="419.712" y="718.89" width="10.5" height="8.15" fill="#3B6E8C"/>
     <rect x="419.712" y="727.49" width="10.5" height="8.15" fill="#3B6E8C"/>
-    <text x="0" y="0" transform="translate(437.862,44.365) rotate(-58)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">location</text>
     <rect x="432.612" y="48.09" width="10.5" height="8.15" fill="#598A7A"/>
     <rect x="432.612" y="56.69" width="10.5" height="8.15" fill="#8C5C7C"/>
     <rect x="432.612" y="65.29" width="10.5" height="8.15" fill="#598A7A"/>
@@ -745,7 +747,6 @@
     <rect x="432.612" y="710.29" width="10.5" height="8.15" fill="#5A6E9E"/>
     <rect x="432.612" y="718.89" width="10.5" height="8.15" fill="#5A6E9E"/>
     <rect x="432.612" y="727.49" width="10.5" height="8.15" fill="#C29248"/>
-    <text x="0" y="0" transform="translate(451.762,44.365) rotate(-58)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">ct_value</text>
     <rect x="445.512" y="48.09" width="12.5" height="8.15" fill="#B8DFA4"/>
     <rect x="445.512" y="56.69" width="12.5" height="8.15" fill="#4395AF"/>
     <rect x="445.512" y="65.29" width="12.5" height="8.15" fill="#465492"/>
@@ -827,7 +828,6 @@
     <rect x="445.512" y="718.89" width="12.5" height="8.15" fill="#8ACFA6"/>
     <rect x="445.512" y="727.49" width="12.5" height="8.15" fill="#3B8AAF"/>
     <rect x="445.512" y="47.865" width="12.5" height="688" fill="none" stroke="#E2E8F0" stroke-width="0.35"/>
-    <text x="0" y="0" transform="translate(465.162,44.365) rotate(-58)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#475569" text-anchor="start">clock_outlier</text>
     <rect x="460.412" y="48.09" width="9.5" height="8.15" fill="#F1F5F9"/>
     <rect x="460.412" y="56.69" width="9.5" height="8.15" fill="#F1F5F9"/>
     <rect x="460.412" y="65.29" width="9.5" height="8.15" fill="#F1F5F9"/>
@@ -914,7 +914,7 @@
   <g id="genome-map" inkscape:groupmode="layer" inkscape:label="genome-map"/>
   <g id="legends" inkscape:groupmode="layer" inkscape:label="legends">
     <line x1="8.878" y1="755.865" x2="484.35" y2="755.865" stroke="#E2E8F0" stroke-width="0.45"/>
-    <text x="8.878" y="766.35" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.52" font-weight="700" fill="#0F172A" text-anchor="start">host:</text>
+    <text x="8.878" y="766.35" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.52" font-weight="bold" fill="#0F172A" text-anchor="start">host:</text>
     <rect x="25.868" y="762.913" width="4.118" height="4.118" rx="0.8" ry="0.8" fill="#3B6E8C"/>
     <text x="32.487" y="766.29" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">Avian</text>
     <rect x="51.099" y="762.913" width="4.118" height="4.118" rx="0.8" ry="0.8" fill="#C85A32"/>
@@ -925,7 +925,7 @@
     <text x="109.246" y="766.29" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">Human</text>
     <rect x="131.767" y="762.913" width="4.118" height="4.118" rx="0.8" ry="0.8" fill="#7B5B8A"/>
     <text x="138.385" y="766.29" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">Swine</text>
-    <text x="162.266" y="766.35" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.52" font-weight="700" fill="#0F172A" text-anchor="start">location:</text>
+    <text x="162.266" y="766.35" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.52" font-weight="bold" fill="#0F172A" text-anchor="start">location:</text>
     <rect x="188.765" y="762.913" width="4.118" height="4.118" rx="0.8" ry="0.8" fill="#5A6E9E"/>
     <text x="195.384" y="766.29" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">Auckland</text>
     <rect x="222.604" y="762.913" width="4.118" height="4.118" rx="0.8" ry="0.8" fill="#A85E44"/>
@@ -936,7 +936,7 @@
     <text x="299.247" y="766.29" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">Perth</text>
     <rect x="317.367" y="762.913" width="4.118" height="4.118" rx="0.8" ry="0.8" fill="#8C5C7C"/>
     <text x="323.985" y="766.29" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">Sydney</text>
-    <text x="351.096" y="766.35" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.52" font-weight="700" fill="#0F172A" text-anchor="start">ct_value:</text>
+    <text x="351.096" y="766.35" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.52" font-weight="bold" fill="#0F172A" text-anchor="start">ct_value:</text>
     <text x="378.528" y="766.29" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">16.7</text>
     <rect x="391.805" y="763.016" width="8.5" height="3.912" fill="#F7F4D4"/>
     <rect x="400.205" y="763.016" width="8.5" height="3.912" fill="#BCE0A4"/>
@@ -945,17 +945,17 @@
     <rect x="425.405" y="763.016" width="8.5" height="3.912" fill="#484D8E"/>
     <rect x="391.805" y="763.016" width="42" height="3.912" fill="none" stroke="#CBD5E1" stroke-width="0.35"/>
     <text x="436.805" y="766.29" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">33.8</text>
-    <text x="8.878" y="776.564" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.52" font-weight="700" fill="#0F172A" text-anchor="start">clock_outlier:</text>
+    <text x="8.878" y="776.564" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.52" font-weight="bold" fill="#0F172A" text-anchor="start">clock_outlier:</text>
     <rect x="48.269" y="773.127" width="4.118" height="4.118" rx="0.8" ry="0.8" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="0.4"/>
     <text x="54.887" y="776.504" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">no</text>
     <rect x="66.26" y="773.127" width="4.118" height="4.118" rx="0.8" ry="0.8" fill="#DC2626"/>
     <text x="72.879" y="776.504" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">yes</text>
-    <text x="90.595" y="776.564" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.52" font-weight="700" fill="#0F172A" text-anchor="start">Posterior:</text>
+    <text x="90.595" y="776.564" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.52" font-weight="bold" fill="#0F172A" text-anchor="start">Posterior:</text>
     <circle cx="122.361" cy="775.186" r="1.894" fill="#1E293B" stroke="#1E293B" stroke-width="0.6"/>
     <text x="127.056" y="776.504" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">≥0.95</text>
     <circle cx="147.654" cy="775.186" r="1.894" fill="#FFFFFF" stroke="#1E293B" stroke-width="0.6"/>
     <text x="152.348" y="776.504" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">0.70–0.95</text>
-    <text x="185.067" y="776.564" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.52" font-weight="700" fill="#0F172A" text-anchor="start">Node:</text>
+    <text x="185.067" y="776.564" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.52" font-weight="bold" fill="#0F172A" text-anchor="start">Node:</text>
     <rect x="204.205" y="774.115" width="7.619" height="2.142" rx="1.071" ry="1.071" fill="#6A9EC0" opacity="0.62"/>
     <text x="214.324" y="776.504" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.28" font-weight="400" fill="#475569" text-anchor="start">95% HPD</text>
   </g>

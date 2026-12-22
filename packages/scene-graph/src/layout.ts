@@ -72,6 +72,14 @@ import {
   NA_CELL_STROKE,
   sampleContinuousPalette,
 } from './palettes.js';
+import {
+  buildOverviewInsetCompositeScene,
+  buildSeparatePanelScenes,
+  buildSupplementaryAtlasScene,
+  pickDefaultInsetClade,
+  type LegendOnlyOutput,
+  type SeparatePanelScenesResult,
+} from './multipanel.js';
 import { computeFitFeasibility } from './preflight.js';
 import { buildCategoryShapeMap, makeTipShapePrimitive } from './shapes.js';
 import {
@@ -88,6 +96,7 @@ import {
   type DebugTextBox,
   type FontStyle,
   type FontWeight,
+  type InsetSuggestionReport,
   type LayoutInput,
   type LegendOverflowItem,
   type PanelIdMetrics,
@@ -630,7 +639,7 @@ function classifyTextSemanticRole(node: SceneText): SceneTextSemanticRole {
   return 'axis';
 }
 
-function computeSceneTelemetry(
+export function computeSceneTelemetry(
   layers: readonly SceneLayer[],
   widthPt: number,
   heightPt: number
@@ -638,6 +647,7 @@ function computeSceneTelemetry(
   textRoleSizes: TextRoleSizeSummary[];
   strokeClassWidths: StrokeClassWidthSummary[];
   panelIdMetrics: PanelIdMetrics | null;
+  allPanelIdMetrics: PanelIdMetrics[];
   inkBoundsPt: BBox;
 } {
   const roleMap = new Map<
@@ -646,15 +656,28 @@ function computeSceneTelemetry(
   >();
   const strokeMap = new Map<SceneStrokeClass, { minPt: number; maxPt: number; count: number }>();
   let panelIdMetrics: PanelIdMetrics | null = null;
+  const allPanelIdMetrics: PanelIdMetrics[] = [];
 
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
 
-  const visit = (node: SceneNode): void => {
+  const recordStroke = (sc: SceneStrokeClass, sw: number) => {
+    if (!Number.isFinite(sw) || sw <= 0) return;
+    const prev = strokeMap.get(sc);
+    if (!prev) {
+      strokeMap.set(sc, { minPt: sw, maxPt: sw, count: 1 });
+    } else {
+      if (sw < prev.minPt) prev.minPt = sw;
+      if (sw > prev.maxPt) prev.maxPt = sw;
+      prev.count += 1;
+    }
+  };
+
+  const visit = (node: SceneNode, layerName: SceneLayerName): void => {
     if (node.kind === 'group') {
-      for (const ch of node.children) visit(ch);
+      for (const ch of node.children) visit(ch, layerName);
       return;
     }
     if (node.meta?.role !== 'background') {
@@ -680,15 +703,18 @@ function computeSceneTelemetry(
         prev.count += 1;
         if (isRotated) prev.rotatedCount += 1;
       }
-      if (role === 'panelId' && !panelIdMetrics) {
+      if (role === 'panelId') {
         const trimmed = node.text.trim();
-        panelIdMetrics = {
+        const metric: PanelIdMetrics = {
           text: trimmed,
           fontSizePt: node.fontSize,
           fontWeight: node.fontWeight,
           fontStyle: node.fontStyle ?? 'normal',
           isLowercase: trimmed.length > 0 && trimmed === trimmed.toLowerCase() && /[a-z]/.test(trimmed),
+          isUppercase: trimmed.length > 0 && trimmed === trimmed.toUpperCase() && /[A-Z]/.test(trimmed),
         };
+        if (!panelIdMetrics) panelIdMetrics = metric;
+        allPanelIdMetrics.push(metric);
       }
     } else if (node.kind === 'line' || (node.kind === 'path' && node.stroke && node.strokeWidth)) {
       const sw = node.strokeWidth;
@@ -698,20 +724,20 @@ function computeSceneTelemetry(
         else if (node.meta?.role === 'callout-line' || node.id.startsWith('leader-')) sc = 'leader';
         else if (node.meta?.role === 'axis-line' || node.meta?.role === 'scale-bar') sc = 'axis';
         else if (node.meta?.role === 'clade-bracket') sc = 'bracket';
-        const prev = strokeMap.get(sc);
-        if (!prev) {
-          strokeMap.set(sc, { minPt: sw, maxPt: sw, count: 1 });
-        } else {
-          if (sw < prev.minPt) prev.minPt = sw;
-          if (sw > prev.maxPt) prev.maxPt = sw;
-          prev.count += 1;
+        else if (layerName === 'legends' || node.meta?.role === 'legend-box' || node.meta?.role === 'legend-item') {
+          sc = 'key-border';
         }
+        recordStroke(sc, sw);
+      }
+    } else if (node.kind === 'rect' && node.stroke && node.strokeWidth) {
+      if (layerName === 'legends' || node.meta?.role === 'legend-box' || node.meta?.role === 'legend-item') {
+        recordStroke('key-border', node.strokeWidth);
       }
     }
   };
 
   for (const layer of layers) {
-    for (const node of layer.nodes) visit(node);
+    for (const node of layer.nodes) visit(node, layer.name);
   }
 
   const inkBoundsPt: BBox = Number.isFinite(minX)
@@ -728,6 +754,7 @@ function computeSceneTelemetry(
       ...stats,
     })),
     panelIdMetrics,
+    allPanelIdMetrics,
     inkBoundsPt,
   };
 }
@@ -1304,7 +1331,34 @@ function layoutLegends(
   };
 }
 
+export function buildSeparatePanels(input: LayoutInput): SeparatePanelScenesResult {
+  return buildSeparatePanelScenes(input, (i) => buildSinglePanelSceneGraph(i));
+}
+
+export function buildSupplementaryAtlas(input: LayoutInput): SceneGraph {
+  return buildSupplementaryAtlasScene(input, (i) => buildSinglePanelSceneGraph(i));
+}
+
 export function buildSceneGraph(input: LayoutInput): SceneGraph {
+  if (input.multiPanel?.mode === 'overview-inset' && input.tree.tipCount >= 2) {
+    return buildOverviewInsetCompositeScene(
+      input,
+      (i) => buildSinglePanelSceneGraph(i),
+      (i) => {
+        const cap: { out?: LegendOnlyOutput } = {};
+        buildSinglePanelSceneGraph(i, cap);
+        return cap.out!;
+      },
+      computeSceneTelemetry
+    );
+  }
+  return buildSinglePanelSceneGraph(input);
+}
+
+function buildSinglePanelSceneGraph(
+  input: LayoutInput,
+  legendOnlyCapture?: { out?: LegendOnlyOutput }
+): SceneGraph {
   const { tree } = input;
   const preset = JOURNAL_PRESETS[input.journalPreset] ?? JOURNAL_PRESETS['double-column'];
   const widthMm = input.widthMm ?? preset.widthMm;
@@ -1533,12 +1587,14 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
   const branchStrokePt = input.journalPreset === 'custom' ? 0.65 * scaleFactor : preset.branchStrokePt;
 
   // Compact publication page margins reclaiming dead horizontal margin space (especially at 85 mm)
-  const marginsPt = {
-    top: Math.max(6, Math.min(11, widthPt * 0.02)),
-    right: Math.max(6, Math.min(11, widthPt * 0.018)),
-    bottom: Math.max(6, Math.min(11, widthPt * 0.02)),
-    left: Math.max(6, Math.min(11, widthPt * 0.018)),
-  };
+  const marginsPt = input.customMarginsPt
+    ? { ...input.customMarginsPt }
+    : {
+        top: Math.max(6, Math.min(11, widthPt * 0.02)),
+        right: Math.max(6, Math.min(11, widthPt * 0.018)),
+        bottom: Math.max(6, Math.min(11, widthPt * 0.02)),
+        left: Math.max(6, Math.min(11, widthPt * 0.018)),
+      };
 
   const contentW = Math.max(40, widthPt - marginsPt.left - marginsPt.right);
 
@@ -2605,15 +2661,18 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
   // Ensure comfortable top page breathing room when track headers are enabled
   const finalMarginsPt = {
     ...marginsPt,
-    top: input.layoutMode !== 'circular' && (resolvedTracks.length > 0 || needsFocalTitleBand)
-      ? Math.max(marginsPt.top, 8)
-      : marginsPt.top,
+    top:
+      !input.customMarginsPt && input.layoutMode !== 'circular' && (resolvedTracks.length > 0 || needsFocalTitleBand)
+        ? Math.max(marginsPt.top, 8)
+        : marginsPt.top,
   };
 
   // Auto-Fit Page Height ("Show All Tips") dynamically expands figure height for <= 350 tip trees
+  // (or up to 1,200 tips when explicitly requested for a Supplementary Atlas companion)
   let heightPt = baseHeightPt;
   let heightMm = baseHeightMm;
-  if (input.autoFitHeight && input.layoutMode !== 'circular' && rowCount <= 350) {
+  const maxAutoFitRows = input.allowLargeAutoFit ? 1200 : 350;
+  if (input.autoFitHeight && input.layoutMode !== 'circular' && rowCount <= maxAutoFitRows) {
     const autoFitFontPt = tipFontPtOverride ?? resolveTipFontPt(tipFontSize, baseFontPt, 20);
     const labelLineH = measureTextPt('Ag', autoFitFontPt, 'normal', tipFontStyle).lineHeight;
     const minRowHeightPt = Math.ceil((labelLineH + 1.8) * 10) / 10;
@@ -2699,6 +2758,97 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
     const emittedLegend = legendPlan.emitAtTopY(legendTop);
     layerMap.legends.push(...emittedLegend.nodes);
     visibleLegendTexts.push(...emittedLegend.texts);
+  }
+
+  if (legendOnlyCapture) {
+    legendOnlyCapture.out = {
+      legendNodes: layerMap.legends,
+      legendHeightPt: legendPlan.heightPt,
+      visibleLegendTexts,
+      legendOverflow: legendPlan.overflow,
+      hasMissingRenderedValues,
+    };
+    return {
+      version: '1.0.0',
+      widthPt,
+      heightPt,
+      widthMm,
+      heightMm,
+      marginsPt: finalMarginsPt,
+      layoutMode: input.layoutMode,
+      palette: paletteId,
+      tipAlignment,
+      tipFontSize,
+      effectiveTipFontPt: baseFontPt,
+      branchGeometry,
+      branchColorMode,
+      supportDisplayMode,
+      branchMutationMode,
+      genomeTrackMode: effectiveGenomeTrackMode,
+      circularRingCount: 0,
+      spotlightActive,
+      spotlightCount: spotlightTipSet.size,
+      spotlightTrackLayout,
+      spotlightCallouts,
+      fitFeasibility: computeFitFeasibility({
+        activeTipCount: tree.tipCount,
+        tipFontPt: baseFontPt,
+        availableTreeHeightMm: plotH * PT_TO_MM,
+        layoutMode: input.layoutMode,
+      }),
+      insetSuggestion: null,
+      multiPanel: null,
+      scaleBarLengthValue: null,
+      hasMissingRenderedValues,
+      studyIsolateCount,
+      textRoleSizes: [],
+      strokeClassWidths: [],
+      panelIdMetrics: null,
+      allPanelIdMetrics: [],
+      inkBoundsPt: contentBox,
+      effectiveBranchUnit,
+      effectiveSupportType,
+      effectiveSupportScale,
+      journalPreset: input.journalPreset,
+      resolvedTipLabelMode,
+      effectiveBranchStrokePt: branchStrokePt,
+      truncatedBranchCount: 0,
+      panelLabel,
+      bracketSummary: null,
+      cladeWashSummary: null,
+      legendOverflow: legendPlan.overflow,
+      layers: SCENE_LAYER_NAMES.map((name) => ({ name, nodes: layerMap[name] })),
+      tipRows,
+      trackRows,
+      regions: {
+        page: makeBBox(0, 0, widthPt, heightPt),
+        content: contentBox,
+        tree: contentBox,
+        tipLabels: contentBox,
+        brackets: null,
+        metadataTracks: null,
+        snpHighlighter: null,
+        genomeMap: null,
+        legend: legendBox,
+      },
+      visibleTipLabelTexts,
+      visibleCladeBracketTexts,
+      visibleAxisTexts,
+      visibleTrackHeaderTexts,
+      visibleLegendTexts,
+      visibleMutationPillTexts,
+      visibleLollipopTexts,
+      stats: {
+        totalNodes: n,
+        renderedTips: 0,
+        visibleTipLabels: 0,
+        totalFocalCandidates: 0,
+        collapsedClades: 0,
+        primitiveCount: layerMap.legends.length,
+        mutationPillCount: 0,
+        lollipopMutationCount: 0,
+      },
+    };
   }
 
   // Helper resolving tip-node marker fill, shape, and explicit missing-value flags for a single terminal tip
@@ -3670,12 +3820,15 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
       spotlightTrackLayout,
       spotlightCallouts,
       fitFeasibility,
+      insetSuggestion: null,
+      multiPanel: null,
       scaleBarLengthValue,
       hasMissingRenderedValues,
       studyIsolateCount,
       textRoleSizes: telemetry.textRoleSizes,
       strokeClassWidths: telemetry.strokeClassWidths,
       panelIdMetrics: telemetry.panelIdMetrics,
+      allPanelIdMetrics: telemetry.allPanelIdMetrics,
       inkBoundsPt: telemetry.inkBoundsPt,
       journalPreset: input.journalPreset,
       resolvedTipLabelMode,
@@ -7082,6 +7235,70 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
     nonTreeVerticalChromeMm: Math.max(10, heightMm - plotH * PT_TO_MM),
   });
 
+  // Automatic Inset Suggestion Heuristic (design helper, never a publisher requirement):
+  // Compare measured fontkit focal label height vs available focal vertical span.
+  let insetSuggestion: InsetSuggestionReport | null = null;
+  if (!input.customMarginsPt && !input.autoFitHeight && tipRows.length >= 6) {
+    const threshold = input.insetSuggestionThreshold ?? 2.0;
+    let candidateTipNames: readonly string[] = [];
+    let candidateLabel: string | null = null;
+    if (spotlightActive && spotlightTipSet.size >= 4) {
+      const names: string[] = [];
+      for (const nid of spotlightTipSet) {
+        const nm = tree.names[nid];
+        if (nm) names.push(nm);
+      }
+      candidateTipNames = names.sort();
+      candidateLabel =
+        input.spotlight?.mode === 'metadata' && input.spotlight.values?.length
+          ? input.spotlight.values.join(', ')
+          : 'Focal cluster';
+    } else if (tree.tipCount >= 40) {
+      const picked = pickDefaultInsetClade(tree, input);
+      if (picked.tipIds.length >= 4 && picked.tipIds.length < tree.tipCount) {
+        candidateTipNames = picked.tipIds;
+        candidateLabel = picked.label;
+      }
+    }
+
+    if (candidateTipNames.length >= 4) {
+      const candSet = new Set(candidateTipNames);
+      let minFocalY = Infinity;
+      let maxFocalY = -Infinity;
+      let matchedCount = 0;
+      let sampleRowH = 4;
+      for (let i = 0; i < tipRows.length; i++) {
+        const r = tipRows[i]!;
+        if (candSet.has(r.tipName)) {
+          matchedCount++;
+          if (r.y < minFocalY) minFocalY = r.y;
+          if (r.y > maxFocalY) maxFocalY = r.y;
+          sampleRowH = r.rowHeight;
+        }
+      }
+      if (matchedCount >= 4 && Number.isFinite(minFocalY) && Number.isFinite(maxFocalY)) {
+        const lineH = measureTextPt('Ag', effectiveTipSizeForReturn, 'normal', tipFontStyle).lineHeight;
+        const measuredLabelHeightPt = matchedCount * (lineH + 1.4);
+        const availableSpanPt = Math.max(1, maxFocalY - minFocalY + sampleRowH);
+        const crowdingRatio = measuredLabelHeightPt / availableSpanPt;
+        const suggested = crowdingRatio >= threshold;
+        insetSuggestion = {
+          suggested,
+          crowdingRatio: Number(crowdingRatio.toFixed(2)),
+          threshold,
+          focalTipCount: matchedCount,
+          measuredLabelHeightPt: Number(measuredLabelHeightPt.toFixed(2)),
+          availableSpanPt: Number(availableSpanPt.toFixed(2)),
+          recommendedCladeTipIds: candidateTipNames,
+          focalLabel: candidateLabel,
+          message: suggested
+            ? 'Dense focal cluster — try Overview + Inset (Panel A + B)'
+            : null,
+        };
+      }
+    }
+  }
+
   return {
     version: '1.0.0',
     widthPt,
@@ -7105,12 +7322,15 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
     spotlightTrackLayout,
     spotlightCallouts,
     fitFeasibility,
+    insetSuggestion,
+    multiPanel: null,
     scaleBarLengthValue,
     hasMissingRenderedValues,
     studyIsolateCount,
     textRoleSizes: telemetry.textRoleSizes,
     strokeClassWidths: telemetry.strokeClassWidths,
     panelIdMetrics: telemetry.panelIdMetrics,
+    allPanelIdMetrics: telemetry.allPanelIdMetrics,
     inkBoundsPt: telemetry.inkBoundsPt,
     journalPreset: input.journalPreset,
     resolvedTipLabelMode,
@@ -7292,12 +7512,15 @@ export function extractDebugSceneSnapshot(scene: SceneGraph): DebugSceneSnapshot
     spotlightTrackLayout: scene.spotlightTrackLayout,
     spotlightCallouts: scene.spotlightCallouts,
     fitFeasibility: scene.fitFeasibility,
+    insetSuggestion: scene.insetSuggestion ?? null,
+    multiPanel: scene.multiPanel ?? null,
     scaleBarLengthValue: scene.scaleBarLengthValue,
     hasMissingRenderedValues: scene.hasMissingRenderedValues,
     studyIsolateCount: scene.studyIsolateCount,
     textRoleSizes: scene.textRoleSizes,
     strokeClassWidths: scene.strokeClassWidths,
     panelIdMetrics: scene.panelIdMetrics,
+    allPanelIdMetrics: scene.allPanelIdMetrics,
     inkBoundsPt: scene.inkBoundsPt,
     totalFocalCandidates: scene.stats.totalFocalCandidates,
     resolvedTipLabelMode: scene.resolvedTipLabelMode,

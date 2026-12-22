@@ -85,11 +85,15 @@ export function compareJournalProfileSpecs(
     }
   };
   check('widthPresetsMm', saved.rules.widthPresetsMm, latest.rules.widthPresetsMm);
+  check('layoutSources', saved.rules.layoutSources, latest.rules.layoutSources);
   check('widthRangeMm', saved.rules.widthRangeMm, latest.rules.widthRangeMm);
   check('maxHeightMm', saved.rules.maxHeightMm, latest.rules.maxHeightMm);
   check('ordinaryTextPt', saved.rules.ordinaryTextPt, latest.rules.ordinaryTextPt);
   check('panelIdRule', saved.rules.panelIdRule, latest.rules.panelIdRule);
   check('strokePt', saved.rules.strokePt, latest.rules.strokePt);
+  check('rasterPolicy', saved.rules.rasterPolicy, latest.rules.rasterPolicy);
+  check('basenamePolicy', saved.rules.basenamePolicy, latest.rules.basenamePolicy);
+  check('packagingDefault', saved.rules.packagingDefault, latest.rules.packagingDefault);
   check('maxFileSizeMb', saved.rules.maxFileSizeMb, latest.rules.maxFileSizeMb);
   check('captionMaxWords', saved.rules.captionMaxWords, latest.rules.captionMaxWords);
   check('deliveryPolicy', saved.rules.deliveryPolicy, latest.rules.deliveryPolicy);

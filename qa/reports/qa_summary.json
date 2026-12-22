@@ -6,11 +6,20 @@
     "externalRequestCount": 0,
     "consoleErrorCount": 0,
     "pageErrorCount": 0,
+    "v09OfflinePassed": true,
+    "v09TiffFiles": [
+      "v09_plos_300dpi_rgb.tif",
+      "v09_plos_300dpi_grey.tif",
+      "v09_plos_600dpi_rgb.tif"
+    ],
+    "v09ZipFiles": [
+      "v09_eid_separate_panels.zip"
+    ],
     "benchmark5000Tips": {
-      "workerParseMs": 107.7,
-      "layoutMs": 67.2,
+      "workerParseMs": 124.4,
+      "layoutMs": 54.1,
       "panZoomMedianFrameMs": 16.6,
-      "panZoomP95FrameMs": 17.1
+      "panZoomP95FrameMs": 17
     },
     "exports": [
       {
@@ -633,6 +642,60 @@
         "visibleAxisLabels": 1,
         "visibleTrackHeaders": 6,
         "visibleLegendTexts": 23
+      },
+      {
+        "slug": "v09_overview_inset_nature_183mm",
+        "geometry": {
+          "tipLabelOverlaps": 0,
+          "trackHeaderOverlaps": 0,
+          "clippedTrackHeaders": 0,
+          "clippedHpds": 0,
+          "clippedLabels": 0,
+          "maxTrackYErrorPt": 0,
+          "legendOverlaps": 0,
+          "mutationPillOverlaps": 0,
+          "clippedMutationPills": 0,
+          "lollipopOverlaps": 0,
+          "clippedLollipops": 0
+        },
+        "widthMm": 183,
+        "heightMm": 170,
+        "layoutMode": "rectangular",
+        "resolvedTipLabelMode": "all",
+        "effectiveBranchStrokePt": 0.55,
+        "treeWidthPt": 437.97,
+        "visibleTipLabels": 37,
+        "visibleCladeBrackets": 0,
+        "visibleAxisLabels": 4,
+        "visibleTrackHeaders": 2,
+        "visibleLegendTexts": 15
+      },
+      {
+        "slug": "v09_plos_300dpi_rgb",
+        "geometry": {
+          "tipLabelOverlaps": 0,
+          "trackHeaderOverlaps": 0,
+          "clippedTrackHeaders": 0,
+          "clippedHpds": 0,
+          "clippedLabels": 0,
+          "maxTrackYErrorPt": 0,
+          "legendOverlaps": 0,
+          "mutationPillOverlaps": 0,
+          "clippedMutationPills": 0,
+          "lollipopOverlaps": 0,
+          "clippedLollipops": 0
+        },
+        "widthMm": 132,
+        "heightMm": 110,
+        "layoutMode": "rectangular",
+        "resolvedTipLabelMode": "all",
+        "effectiveBranchStrokePt": 0.5,
+        "treeWidthPt": 288.37,
+        "visibleTipLabels": 12,
+        "visibleCladeBrackets": 0,
+        "visibleAxisLabels": 1,
+        "visibleTrackHeaders": 2,
+        "visibleLegendTexts": 16
       }
     ]
   },
@@ -1672,8 +1735,245 @@
       ],
       "renderedPng": "qa/reports/render_300dpi_v08_study_isolates_bold_italic.png",
       "errors": []
+    },
+    {
+      "slug": "v09_overview_inset_nature_183mm",
+      "passed": true,
+      "widthMm": 183,
+      "heightMm": 170,
+      "layoutMode": "rectangular",
+      "journalPreset": "custom",
+      "resolvedTipLabelMode": "all",
+      "effectiveBranchStrokePt": 0.55,
+      "treeWidthPt": 437.97,
+      "pdfBytes": 48844,
+      "fonts": [
+        {
+          "name": "CZZZZZ+LiberationSans-Bold",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        },
+        {
+          "name": "BZZZZZ+LiberationSans",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        }
+      ],
+      "imageXObjectCount": 0,
+      "expectedTextCount": 58,
+      "missingTextCount": 0,
+      "requiredTrackHeaderCount": 2,
+      "missingTrackHeaders": [],
+      "ssim": 0.98468,
+      "ssimPassed": true,
+      "meanAbsDiffRgb": 1.472,
+      "resolutionPx": [
+        2162,
+        2008
+      ],
+      "renderedPng": "qa/reports/render_300dpi_v09_overview_inset_nature_183mm.png",
+      "errors": []
+    },
+    {
+      "slug": "v09_plos_300dpi_rgb",
+      "passed": true,
+      "widthMm": 132,
+      "heightMm": 110,
+      "layoutMode": "rectangular",
+      "journalPreset": "custom",
+      "resolvedTipLabelMode": "all",
+      "effectiveBranchStrokePt": 0.5,
+      "treeWidthPt": 288.37,
+      "pdfBytes": 21095,
+      "fonts": [
+        {
+          "name": "BZZZZZ+LiberationSans",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        },
+        {
+          "name": "CZZZZZ+LiberationSans-Bold",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        }
+      ],
+      "imageXObjectCount": 0,
+      "expectedTextCount": 31,
+      "missingTextCount": 0,
+      "requiredTrackHeaderCount": 2,
+      "missingTrackHeaders": [],
+      "ssim": 0.99006,
+      "ssimPassed": true,
+      "meanAbsDiffRgb": 0.774,
+      "resolutionPx": [
+        1560,
+        1300
+      ],
+      "renderedPng": "qa/reports/render_300dpi_v09_plos_300dpi_rgb.png",
+      "errors": []
     }
   ],
+  "tiffAudits": [
+    {
+      "file": "v09_plos_300dpi_rgb.tif",
+      "passed": true,
+      "format": "TIFF",
+      "compression": "tiff_lzw",
+      "mode": "RGB",
+      "resolutionPx": [
+        1559,
+        1299
+      ],
+      "expectedResolutionPx": [
+        1559,
+        1299
+      ],
+      "dpi": [
+        300.0,
+        300.0
+      ],
+      "bytes": 96712,
+      "ssimVsPdf": {
+        "ssim": 0.99004,
+        "meanAbsDiffRgb": 0.775,
+        "pdfResolution": [
+          1559,
+          1299
+        ],
+        "canvasResolution": [
+          1559,
+          1299
+        ]
+      },
+      "errors": []
+    },
+    {
+      "file": "v09_plos_300dpi_grey.tif",
+      "passed": true,
+      "format": "TIFF",
+      "compression": "tiff_lzw",
+      "mode": "L",
+      "resolutionPx": [
+        1559,
+        1299
+      ],
+      "expectedResolutionPx": [
+        1559,
+        1299
+      ],
+      "dpi": [
+        300.0,
+        300.0
+      ],
+      "bytes": 47170,
+      "ssimVsPdf": null,
+      "errors": []
+    },
+    {
+      "file": "v09_plos_600dpi_rgb.tif",
+      "passed": true,
+      "format": "TIFF",
+      "compression": "tiff_lzw",
+      "mode": "RGB",
+      "resolutionPx": [
+        3118,
+        2598
+      ],
+      "expectedResolutionPx": [
+        3118,
+        2598
+      ],
+      "dpi": [
+        600.0,
+        600.0
+      ],
+      "bytes": 219914,
+      "ssimVsPdf": null,
+      "errors": []
+    }
+  ],
+  "zipAudits": [
+    {
+      "file": "v09_eid_separate_panels.zip",
+      "passed": true,
+      "bytes": 62765,
+      "entries": [
+        "Fig1a.pdf",
+        "Fig1b.pdf",
+        "caption.txt",
+        "manifest.json"
+      ],
+      "panelAudits": {
+        "Fig1a.pdf": {
+          "passed": true,
+          "imageXObjectCount": 0,
+          "fonts": [
+            "CZZZZZ+LiberationSans-Bold",
+            "BZZZZZ+LiberationSans"
+          ],
+          "errors": []
+        },
+        "Fig1b.pdf": {
+          "passed": true,
+          "imageXObjectCount": 0,
+          "fonts": [
+            "CZZZZZ+LiberationSans-Bold",
+            "BZZZZZ+LiberationSans"
+          ],
+          "errors": []
+        }
+      },
+      "errors": []
+    }
+  ],
+  "supplementaryAtlasAudit": {
+    "pdf": "/home/antigravity/jsede/viralphy/qa/reports/tmp/e2e/extra/v09_supplementary_atlas.pdf",
+    "passed": true,
+    "fonts": [
+      {
+        "name": "BZZZZZ+LiberationSans",
+        "type": "CID TrueType",
+        "encoding": "Identity-H",
+        "emb": "yes",
+        "sub": "yes",
+        "uni": "yes"
+      },
+      {
+        "name": "CZZZZZ+LiberationSans-Bold",
+        "type": "CID TrueType",
+        "encoding": "Identity-H",
+        "emb": "yes",
+        "sub": "yes",
+        "uni": "yes"
+      }
+    ],
+    "imageXObjectCount": 0,
+    "pageCount": 1,
+    "pageSizesPt": [
+      [
+        510.236,
+        396.85
+      ]
+    ],
+    "expectedTextCount": 0,
+    "missingTextCount": 0,
+    "missingTextsSample": [],
+    "requiredTrackHeaderCount": 0,
+    "missingTrackHeaders": [],
+    "errors": []
+  },
   "vphyRoundTrip": {
     "passed": true,
     "threshold": 0.99,
@@ -1692,6 +1992,16 @@
     "resolutionPx": [
       2056,
       1477
+    ]
+  },
+  "vphyMultiPanelRoundTrip": {
+    "passed": true,
+    "threshold": 0.999,
+    "ssim": 1.0,
+    "meanAbsDiffRgb": 0.0,
+    "resolutionPx": [
+      2162,
+      2008
     ]
   },
   "vectorProofs": [
@@ -1826,6 +2136,34 @@
     {
       "file": "qa/reports/proofs/v08_focused_subtree_clean.svg",
       "bytes": 54101
+    },
+    {
+      "file": "qa/reports/proofs/v09_overview_inset_nature_183mm.pdf",
+      "bytes": 48844
+    },
+    {
+      "file": "qa/reports/proofs/v09_overview_inset_nature_183mm.svg",
+      "bytes": 131244
+    },
+    {
+      "file": "qa/reports/proofs/v09_plos_300dpi_rgb.pdf",
+      "bytes": 21095
+    },
+    {
+      "file": "qa/reports/proofs/v09_plos_300dpi_rgb.svg",
+      "bytes": 17384
+    },
+    {
+      "file": "qa/reports/proofs/v09_plos_300dpi_rgb.tif",
+      "bytes": 96712
+    },
+    {
+      "file": "qa/reports/proofs/v09_plos_300dpi_grey.tif",
+      "bytes": 47170
+    },
+    {
+      "file": "qa/reports/proofs/v09_eid_separate_panels.zip",
+      "bytes": 62765
     }
   ],
   "missingProofs": []

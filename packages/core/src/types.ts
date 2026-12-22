@@ -261,9 +261,9 @@ export interface ParsimonyResult {
   readonly rootVariableStates: Uint8Array;
 }
 
-export const VIRALPHY_VERSION = '0.8.0';
-export const VIRALPHY_BUILD_ID = 'v0.8.0-2026.12.22';
-export const JOURNAL_REGISTRY_REVISION = '2026-12-22.1';
+export const VIRALPHY_VERSION = '0.9.0';
+export const VIRALPHY_BUILD_ID = 'v0.9.0-2026.12.22';
+export const JOURNAL_REGISTRY_REVISION = '2026-12-22.2';
 
 export type TreeLayoutMode = 'rectangular' | 'cladogram' | 'time-scaled' | 'circular';
 export type JournalPresetId = 'single-column' | 'double-column' | 'a4-landscape' | 'custom';
@@ -290,6 +290,14 @@ export type LollipopPosition = 'top' | 'bottom';
 export type SpotlightMode = 'off' | 'metadata' | 'selection';
 export type SpotlightTrackLayout = 'callout-cells' | 'full-context';
 export type StudyIsolatesMode = 'off' | 'metadata' | 'pinned';
+export type CompositionMode = 'single' | 'overview-inset';
+export type MultiPanelOrientation = 'side-by-side' | 'stacked';
+export type PanelLetterStyle = 'auto' | 'lowercase' | 'uppercase';
+export type ExportPackagingMode = 'composite' | 'separate-zip';
+export type ProofingMode = 'normal' | 'greyscale' | 'deuteranopia' | 'protanopia' | 'tritanopia';
+export type ScienceLayoutSourceId = 'sc1' | 'sc2';
+export type TiffColorMode = 'rgb' | 'greyscale';
+export type TiffCompressionMode = 'lzw' | 'none';
 export type EditorialPresetId =
   | 'editorial-minimal'
   | 'spotlight-focus'
@@ -298,6 +306,33 @@ export type EditorialPresetId =
   | 'classic-monograph'
   | 'study-isolates'
   | 'custom';
+
+export interface MultiPanelConfig {
+  readonly mode: CompositionMode;
+  readonly orientation: MultiPanelOrientation;
+  /** Fraction of composite width (side-by-side) or height (stacked) allocated to Panel A (0.25..0.55) */
+  readonly splitRatio: number;
+  readonly panelLetterStyle: PanelLetterStyle;
+  /** Stable sorted descendant tip IDs defining the focal clade zoomed in Panel B */
+  readonly insetCladeTipIds: readonly string[];
+  /** Optional explicit focal tip IDs highlighted across Panel A (for scattered paraphyletic/polyphyletic selections) */
+  readonly overviewHighlightTipIds?: readonly string[];
+  /** Optional short callout badge label in Panel A */
+  readonly focalLabel?: string | null;
+  /** Independent Panel B track / mutation / label overrides */
+  readonly insetShowTracks?: boolean;
+  readonly insetShowMutations?: boolean;
+  readonly insetTipAlignment?: TipAlignment | null;
+  readonly insetTipFontPt?: number | null;
+}
+
+export interface ExportPackagingConfig {
+  readonly mode: ExportPackagingMode;
+  readonly figureNumber?: number;
+  readonly manuscriptId?: string | null;
+  readonly revisionSuffix?: string | null;
+  readonly customBasename?: string | null;
+}
 
 export interface SpotlightFilter {
   readonly mode: SpotlightMode;
@@ -353,7 +388,7 @@ export interface FocalCategoryFilter {
 }
 
 // =========================================================================
-// Decoupled Versioned Journal Profiles & Preflight Contracts (v0.8)
+// Decoupled Versioned Journal Profiles & Preflight Contracts (v0.8 / v0.9)
 // =========================================================================
 
 export type JournalProfileId =
@@ -366,7 +401,10 @@ export type JournalProfileId =
   | 'bmc'
   | 'asm'
   | 'plos-pathogens'
-  | 'virus-evolution';
+  | 'virus-evolution'
+  | 'embo'
+  | 'jem'
+  | 'science';
 
 export type JournalRuleLevel = 'requirement' | 'recommendation' | 'review' | 'design-default';
 
@@ -403,20 +441,65 @@ export interface JournalNumericBound {
   readonly maxExclusive?: boolean;
 }
 
+export interface JournalLayoutSourceOption {
+  readonly id: string;
+  readonly label: string;
+  readonly sourceId: string;
+  readonly widthPresetsMm: readonly number[];
+  readonly defaultWidthMm: number;
+  readonly note?: string;
+}
+
+export interface JournalRasterPixelBounds {
+  readonly minWidthPx?: number;
+  readonly maxWidthPx?: number;
+  readonly maxHeightPx?: number;
+}
+
 export interface JournalProfileRules {
   readonly widthPresetsMm?: readonly number[];
   readonly widthPresetLevel?: JournalRuleLevel;
   readonly widthPresetSourceId?: string;
-  readonly widthRangeMm?: JournalNumericBound & { readonly level: JournalRuleLevel; readonly sourceId: string; readonly note?: string };
-  readonly maxHeightMm?: { readonly max: number; readonly level: JournalRuleLevel; readonly sourceId: string; readonly includesCaption?: boolean; readonly note?: string };
-  readonly printEnvelopeMm?: { readonly maxWidthMm: number; readonly maxHeightMm: number; readonly level: JournalRuleLevel; readonly sourceId: string; readonly note: string };
+  readonly layoutSources?: readonly JournalLayoutSourceOption[];
+  readonly widthRangeMm?: JournalNumericBound & {
+    readonly conservativeMetricMax?: number;
+    readonly level: JournalRuleLevel;
+    readonly sourceId: string;
+    readonly note?: string;
+  };
+  readonly maxHeightMm?: {
+    readonly max: number;
+    readonly conservativeMetricMax?: number;
+    readonly level: JournalRuleLevel;
+    readonly sourceId: string;
+    readonly includesCaption?: boolean;
+    readonly captionEstimator?: 'embo';
+    readonly note?: string;
+  };
+  readonly printEnvelopeMm?: {
+    readonly maxWidthMm: number;
+    readonly maxHeightMm: number;
+    readonly level: JournalRuleLevel;
+    readonly sourceId: string;
+    readonly note: string;
+  };
   readonly safetyBorderPt?: { readonly min: number; readonly level: JournalRuleLevel; readonly sourceId: string };
-  readonly ordinaryTextPt?: JournalNumericBound & { readonly level: JournalRuleLevel; readonly sourceId: string; readonly targetPt?: readonly [number, number]; readonly preferredValuesPt?: readonly number[]; readonly note?: string };
+  readonly ordinaryTextPt?: JournalNumericBound & {
+    readonly level: JournalRuleLevel;
+    readonly sourceId: string;
+    readonly targetPt?: readonly [number, number];
+    readonly targetLevel?: JournalRuleLevel;
+    readonly targetSourceId?: string;
+    readonly subscriptMinPt?: number;
+    readonly preferredValuesPt?: readonly number[];
+    readonly note?: string;
+  };
   readonly panelIdRule?: {
     readonly exactPt?: number;
     readonly bold?: boolean;
     readonly upright?: boolean;
     readonly lowercase?: boolean;
+    readonly uppercase?: boolean;
     readonly level: JournalRuleLevel;
     readonly sourceId: string;
     readonly note?: string;
@@ -425,17 +508,54 @@ export interface JournalProfileRules {
     readonly level: JournalRuleLevel;
     readonly sourceId: string;
     readonly appliesToLeaders?: boolean;
+    readonly appliesToKeyBorders?: boolean;
+    readonly lightOnDarkMinPt?: number;
     readonly note?: string;
   };
   readonly horizontalTextExpected?: { readonly level: JournalRuleLevel; readonly sourceId: string; readonly note: string };
   readonly scaleBarRequired?: { readonly level: JournalRuleLevel; readonly sourceId: string; readonly note: string };
   readonly studyIsolateBoldConvention?: { readonly level: JournalRuleLevel; readonly sourceId: string; readonly note: string };
+  readonly basenamePolicy?: {
+    readonly alphanumericOnly: boolean;
+    readonly noSpaces: boolean;
+    readonly example?: string;
+    readonly level: JournalRuleLevel;
+    readonly sourceId: string;
+    readonly note: string;
+  };
+  readonly rasterPolicy?: {
+    readonly minDpi: number;
+    readonly maxDpi?: number;
+    readonly defaultDpi: number;
+    readonly bounds300?: JournalRasterPixelBounds;
+    readonly bounds600?: JournalRasterPixelBounds;
+    readonly level: JournalRuleLevel;
+    readonly sourceId: string;
+    readonly note?: string;
+  };
+  readonly colorblindRedGreenCheck?: {
+    readonly level: JournalRuleLevel;
+    readonly sourceId: string;
+    readonly note: string;
+  };
+  readonly packagingDefault?: ExportPackagingMode;
   readonly maxFileSizeMb?: {
     readonly max: number;
     readonly exclusive?: boolean;
+    readonly exactBoundaryReview?: boolean;
     readonly level: JournalRuleLevel;
     readonly sourceId: string;
-    readonly byStage?: Readonly<Record<string, { readonly max: number; readonly exclusive?: boolean; readonly level: JournalRuleLevel }>>;
+    readonly byStage?: Readonly<
+      Record<
+        string,
+        {
+          readonly max: number;
+          readonly exclusive?: boolean;
+          readonly exactBoundaryReview?: boolean;
+          readonly level: JournalRuleLevel;
+        }
+      >
+    >;
   };
   readonly captionMaxWords?: { readonly max: number; readonly level: JournalRuleLevel; readonly sourceId: string };
   readonly titleMaxWords?: { readonly max: number; readonly level: JournalRuleLevel; readonly sourceId: string };
@@ -443,15 +563,32 @@ export interface JournalProfileRules {
   readonly deliveryPolicy: {
     readonly preferredRoute: string;
     readonly status: 'passed' | 'working-master';
+    readonly supportsDirectTiff?: boolean;
+    readonly defaultTiffDpi?: number;
+    readonly epsUnsupportedNote?: string;
+    readonly flattenedTiffLimitationNote?: string;
     readonly note: string;
     readonly sourceId: string;
-    readonly byStage?: Readonly<Record<string, { readonly preferredRoute: string; readonly status: 'passed' | 'working-master'; readonly note: string }>>;
+    readonly byStage?: Readonly<
+      Record<
+        string,
+        {
+          readonly preferredRoute: string;
+          readonly status: 'passed' | 'working-master';
+          readonly supportsDirectTiff?: boolean;
+          readonly defaultTiffDpi?: number;
+          readonly flattenedTiffLimitationNote?: string;
+          readonly note: string;
+        }
+      >
+    >;
   };
   readonly reviewPrompts?: readonly {
     readonly id: string;
     readonly title: string;
     readonly message: string;
     readonly sourceId: string;
+    readonly stageIds?: readonly string[];
   }[];
 }
 
@@ -461,11 +598,14 @@ export interface JournalProfileDefaults {
   readonly tipFontPt?: number;
   readonly keyFontPt?: number;
   readonly panelFontPt?: number;
+  readonly panelLetterStyle?: PanelLetterStyle;
   readonly branchStrokePt?: number;
   readonly leaderStrokePt?: number;
   readonly showTipLeaderLines?: boolean;
   readonly branchGeometry?: BranchGeometryStyle;
   readonly horizontalTrackHeaders?: boolean;
+  readonly tiffDpi?: number;
+  readonly packagingMode?: ExportPackagingMode;
 }
 
 export interface JournalProfileStage {
@@ -559,6 +699,10 @@ export interface VphyStableAnnotations {
   readonly customCladeLabels: readonly VphyCladeLabelRef[];
   readonly pinnedFocalTipIds: readonly string[];
   readonly studyIsolateTipIds: readonly string[];
+  /** v0.9 stable sorted descendant tip IDs for Overview + Inset Panel B */
+  readonly insetCladeTipIds?: readonly string[];
+  /** v0.9 stable focal tip IDs highlighted in Panel A overview */
+  readonly overviewHighlightTipIds?: readonly string[];
 }
 
 export interface VphyViewState {
@@ -568,7 +712,14 @@ export interface VphyViewState {
   readonly journalPreset: JournalPresetId;
   readonly journalProfileId?: JournalProfileId;
   readonly journalStage?: string | null;
+  readonly journalLayoutSource?: ScienceLayoutSourceId | null;
   readonly journalRuleOverrides?: readonly JournalRuleOverride[];
+  readonly emboCaptionLinesOverride?: number | null;
+  readonly emboCaptionHeightMmOverride?: number | null;
+  readonly multiPanel?: MultiPanelConfig | null;
+  readonly exportPackaging?: ExportPackagingConfig | null;
+  readonly tiffDpi?: number;
+  readonly tiffColorMode?: TiffColorMode;
   readonly widthMm: number;
   readonly heightMm: number;
   readonly autoFitHeight?: boolean;

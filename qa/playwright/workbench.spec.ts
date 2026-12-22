@@ -2314,6 +2314,517 @@ test.describe('viralphy Milestone 4 & v0.6 Figure Studio Autonomous E2E, Zero-Eg
     expect(cleanSvgContent).not.toContain('SENTINEL_CAT_999');
 
     // -----------------------------------------------------------------------
+    // 9. v0.9 Multi-Panel Overview+Inset, Strip LZW TIFF 6.0, Separate-Panel .zip,
+    //    CVD Proofing, 12-Title Journal UI, Supplementary Atlas & True Offline Proof
+    // -----------------------------------------------------------------------
+    const EXTRA_OUT_DIR = resolve(OUT_DIR, 'extra');
+    const OFFLINE_OUT_DIR = resolve(OUT_DIR, 'offline');
+    mkdirSync(EXTRA_OUT_DIR, { recursive: true });
+    mkdirSync(OFFLINE_OUT_DIR, { recursive: true });
+
+    // 9a. Automatic Inset Suggestion -> Composite Overview + Inset (183 × 170 mm Nature layout on 205-tip stress)
+    await page.setInputFiles('[data-testid="file-input"]', [
+      resolve(FIX_V08_C, 'tree.nwk'),
+      resolve(FIX_V08_C, 'metadata.tsv'),
+    ]);
+    await waitForTipCount(page, 205);
+
+    await page.selectOption('[data-testid="select-journal-profile"]', 'nature-main');
+    await expect(page.locator('[data-testid="journal-preview-popover"]')).toBeVisible();
+    await page.click('[data-testid="btn-journal-apply-sizes"]');
+    await waitForIdle(page);
+
+    // Enable Spotlight on the dense 37-tip focal clade -> Automatic Inset Suggestion pill MUST appear!
+    await page.evaluate(() => {
+      const qa = (
+        window as unknown as {
+          __VIRALPHY_QA__: { updateViewState: (patch: Record<string, unknown>) => void };
+        }
+      ).__VIRALPHY_QA__;
+      qa.updateViewState({
+        journalPreset: 'custom',
+        widthMm: 183,
+        heightMm: 140,
+        spotlight: { mode: 'metadata', column: 'clade', values: ['Focal'] },
+        tracks: [
+          { column: 'clade', visible: true, kind: 'categorical' },
+          { column: 'state', visible: true, kind: 'categorical' },
+        ],
+      });
+    });
+    await waitForIdle(page);
+
+    await expect(page.locator('[data-testid="inset-suggestion-pill"]')).toBeVisible();
+    await page.click('[data-testid="btn-accept-inset-suggestion"]');
+    await waitForIdle(page);
+
+    // Configure exact 183 × 170 mm Nature Overview + Inset proof with lowercase bold upright 'a, b'
+    await page.evaluate(() => {
+      const qa = (
+        window as unknown as {
+          __VIRALPHY_QA__: {
+            updateViewState: (patch: Record<string, unknown>) => void;
+            updateMultiPanel: (patch: Record<string, unknown>) => void;
+          };
+        }
+      ).__VIRALPHY_QA__;
+      qa.updateViewState({
+        journalPreset: 'custom',
+        widthMm: 183,
+        heightMm: 170,
+        spotlight: { mode: 'off', column: null, values: [] },
+        tracks: [
+          { column: 'clade', visible: true, kind: 'categorical' },
+          { column: 'state', visible: true, kind: 'categorical' },
+        ],
+      });
+      qa.updateMultiPanel({
+        orientation: 'side-by-side',
+        splitRatio: 0.38,
+        panelLetterStyle: 'lowercase',
+        focalLabel: 'λ-Focal',
+        insetShowTracks: true,
+        insetShowMutations: false,
+      });
+    });
+    await waitForIdle(page);
+
+    const mpState = await page.evaluate(() => {
+      const qa = (
+        window as unknown as {
+          __VIRALPHY_QA__: {
+            getStateSummary: () => {
+              multiPanelActive: boolean;
+              multiPanelOrientation: string | null;
+              multiPanelPanelBTips: number;
+              multiPanelIndependentScales: boolean;
+            };
+            getGeneratedCaption: () => string;
+          };
+        }
+      ).__VIRALPHY_QA__;
+      return { summary: qa.getStateSummary(), caption: qa.getGeneratedCaption() };
+    });
+    expect(mpState.summary.multiPanelActive).toBe(true);
+    expect(mpState.summary.multiPanelOrientation).toBe('side-by-side');
+    expect(mpState.summary.multiPanelPanelBTips).toBe(37);
+    expect(mpState.summary.multiPanelIndependentScales).toBe(true);
+    expect(mpState.caption).toContain('Panel a');
+    expect(mpState.caption).toContain('Panel b');
+    expect(mpState.caption).toContain('independent scale bar');
+
+    await page.screenshot({ path: resolve(OUT_DIR, 'ui_v09_overview_inset_nature.png') });
+    exportRecords.push(
+      await captureAndExportPdf(page, 'v09_overview_inset_nature_183mm', {
+        exportSvg: true,
+        requiredTrackHeaders: ['clade', 'state'],
+      })
+    );
+
+    // Cold-reload .vphy v2 multi-panel round-trip (SSIM >= 0.999 verified in compare_ssim.py)
+    const v09MpBeforeUrl = await page.evaluate(() =>
+      (
+        window as unknown as {
+          __VIRALPHY_QA__: { renderExactPageDataUrl: (dpi?: number) => string | null };
+        }
+      ).__VIRALPHY_QA__.renderExactPageDataUrl(300)
+    );
+    expect(v09MpBeforeUrl).toBeTruthy();
+    writeFileSync(
+      resolve(OUT_DIR, 'vphy_v09_multipanel_before.png'),
+      Buffer.from(v09MpBeforeUrl!.replace(/^data:image\/png;base64,/, ''), 'base64')
+    );
+
+    const [v09VphyDownload] = await Promise.all([
+      page.waitForEvent('download', { timeout: 20_000 }),
+      page.click('[data-testid="btn-save-vphy"]'),
+    ]);
+    const v09VphyPath = resolve(OUT_DIR, 'v09_overview_inset.vphy');
+    await v09VphyDownload.saveAs(v09VphyPath);
+
+    const freshV09Ctx = await browser.newContext({
+      viewport: { width: 1440, height: 960 },
+      deviceScaleFactor: 2,
+      acceptDownloads: true,
+    });
+    const freshV09Page = await freshV09Ctx.newPage();
+    freshV09Page.on('request', (req) => {
+      const url = req.url();
+      const allowed =
+        url.startsWith('http://127.0.0.1:4173') ||
+        url.startsWith('http://localhost:4173') ||
+        url.startsWith('data:') ||
+        url.startsWith('blob:');
+      if (!allowed) externalRequests.push(`[freshV09Ctx] ${req.method()} ${url}`);
+    });
+    freshV09Page.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(`[freshV09Ctx] ${msg.text()}`);
+    });
+    freshV09Page.on('pageerror', (err) => {
+      pageErrors.push(`[freshV09Ctx] ${err.message}`);
+    });
+    await freshV09Page.goto('/', { waitUntil: 'networkidle' });
+    await freshV09Page.waitForSelector('.workbench-root[data-fonts-ready="true"]', { timeout: 20_000 });
+    await waitForIdle(freshV09Page);
+    await freshV09Page.setInputFiles('[data-testid="file-input"]', v09VphyPath);
+    await waitForTipCount(freshV09Page, 205);
+    await waitForIdle(freshV09Page);
+
+    const restoredMpState = await freshV09Page.evaluate(() => {
+      const qa = (
+        window as unknown as {
+          __VIRALPHY_QA__: {
+            getStateSummary: () => {
+              multiPanelActive: boolean;
+              multiPanelPanelBTips: number;
+              multiPanelIndependentScales: boolean;
+            };
+            getGeneratedCaption: () => string;
+          };
+        }
+      ).__VIRALPHY_QA__;
+      return { summary: qa.getStateSummary(), caption: qa.getGeneratedCaption() };
+    });
+    expect(restoredMpState.summary.multiPanelActive).toBe(true);
+    expect(restoredMpState.summary.multiPanelPanelBTips).toBe(37);
+    expect(restoredMpState.summary.multiPanelIndependentScales).toBe(true);
+    expect(restoredMpState.caption).toBe(mpState.caption);
+
+    const v09MpAfterUrl = await freshV09Page.evaluate(() =>
+      (
+        window as unknown as {
+          __VIRALPHY_QA__: { renderExactPageDataUrl: (dpi?: number) => string | null };
+        }
+      ).__VIRALPHY_QA__.renderExactPageDataUrl(300)
+    );
+    expect(v09MpAfterUrl).toBeTruthy();
+    writeFileSync(
+      resolve(OUT_DIR, 'vphy_v09_multipanel_after.png'),
+      Buffer.from(v09MpAfterUrl!.replace(/^data:image\/png;base64,/, ''), 'base64')
+    );
+    await freshV09Ctx.close();
+
+    // 9b. J10: EID Separate-Panels .zip Export (auto-suggested packaging for EID)
+    await page.selectOption('[data-testid="select-journal-profile"]', 'eid');
+    await expect(page.locator('[data-testid="journal-preview-popover"]')).toBeVisible();
+    await page.click('[data-testid="btn-journal-keep-settings"]');
+    await waitForIdle(page);
+
+    const eidPkgMode = await page.evaluate(() =>
+      (window as unknown as { __VIRALPHY_QA__: { getStateSummary: () => { packagingMode: string } } })
+        .__VIRALPHY_QA__.getStateSummary().packagingMode
+    );
+    expect(eidPkgMode).toBe('separate-zip');
+
+    const [eidZipDownload] = await Promise.all([
+      page.waitForEvent('download', { timeout: 30_000 }),
+      page.click('[data-testid="btn-export-pdf"]'),
+    ]);
+    expect(eidZipDownload.suggestedFilename()).toMatch(/\.zip$/);
+    const eidZipPath = resolve(OUT_DIR, 'v09_eid_separate_panels.zip');
+    await eidZipDownload.saveAs(eidZipPath);
+    expect(existsSync(eidZipPath)).toBe(true);
+
+    // 9c. Real Browser Strip-Based Lossless LZW TIFF (300 DPI RGB, 300 DPI Greyscale, 600 DPI RGB)
+    //     + J19 Vector-vs-TIFF Visual Parity on PLOS Pathogens
+    await page.evaluate(() => {
+      (window as unknown as { __VIRALPHY_QA__: { disableOverviewInset: () => void } })
+        .__VIRALPHY_QA__.disableOverviewInset();
+    });
+    await page.setInputFiles('[data-testid="file-input"]', [
+      resolve(FIX_V08_A, 'tree.nwk'),
+      resolve(FIX_V08_A, 'metadata.tsv'),
+    ]);
+    await waitForTipCount(page, 12);
+
+    await page.selectOption('[data-testid="select-journal-profile"]', 'plos-pathogens');
+    await expect(page.locator('[data-testid="journal-preview-popover"]')).toBeVisible();
+    await page.click('[data-testid="btn-journal-apply-sizes"]');
+    await waitForIdle(page);
+
+    await page.evaluate(() => {
+      const qa = (
+        window as unknown as {
+          __VIRALPHY_QA__: {
+            updateViewState: (patch: Record<string, unknown>) => void;
+            setExportPackaging: (patch: Record<string, unknown>) => void;
+          };
+        }
+      ).__VIRALPHY_QA__;
+      qa.updateViewState({
+        journalPreset: 'custom',
+        widthMm: 132,
+        heightMm: 110,
+        tipFontPtOverride: 8,
+        keyFontPtOverride: 8,
+        tipNodeColorBy: 'state',
+        tipNodeShapeBy: 'shape',
+        tracks: [
+          { column: 'state', visible: true, kind: 'categorical' },
+          { column: 'shape', visible: true, kind: 'categorical' },
+        ],
+      });
+      qa.setExportPackaging({ mode: 'composite', figureNumber: 1 });
+    });
+    await waitForIdle(page);
+
+    // Export matching vector PDF + SVG + 300 DPI Canvas PNG for direct J19 PDF-vs-TIFF SSIM >= 0.95 parity
+    exportRecords.push(
+      await captureAndExportPdf(page, 'v09_plos_300dpi_rgb', {
+        exportSvg: true,
+        requiredTrackHeaders: ['state', 'shape'],
+      })
+    );
+
+    // Open Export popover and trigger real browser strip-based LZW TIFF downloads!
+    await page.click('[data-testid="btn-export-more"]');
+    await expect(page.locator('[data-testid="tiff-export-section"]')).toBeVisible();
+    await page.click('[data-testid="tiff-dpi-300"]');
+    await page.click('[data-testid="tiff-mode-rgb"]');
+    const [tiff300RgbDl] = await Promise.all([
+      page.waitForEvent('download', { timeout: 45_000 }),
+      page.click('[data-testid="btn-export-tiff"]'),
+    ]);
+    // Verify clean alphanumeric basename with no spaces for PLOS (e.g., Fig1.tif)
+    expect(tiff300RgbDl.suggestedFilename()).toMatch(/^[A-Za-z0-9_.-]+\.tif$/);
+    expect(tiff300RgbDl.suggestedFilename()).not.toContain(' ');
+    await tiff300RgbDl.saveAs(resolve(OUT_DIR, 'v09_plos_300dpi_rgb.tif'));
+    await waitForIdle(page);
+
+    const plosPreflight = await page.evaluate(() =>
+      (
+        window as unknown as {
+          __VIRALPHY_QA__: {
+            getPreflightReport: () => { checks: Array<{ id: string; status: string }> } | null;
+          };
+        }
+      ).__VIRALPHY_QA__.getPreflightReport()
+    );
+    expect(plosPreflight?.checks.find((c) => c.id === 'delivery-policy')?.status).toBe('passed');
+    expect(plosPreflight?.checks.find((c) => c.id === 'raster-pixel-bounds')?.status).toBe('passed');
+    expect(plosPreflight?.checks.find((c) => c.id === 'max-file-size-mb')?.status).toBe('passed');
+
+    // 300 DPI 8-bit Greyscale LZW TIFF
+    await page.click('[data-testid="tiff-mode-greyscale"]');
+    const [tiff300GreyDl] = await Promise.all([
+      page.waitForEvent('download', { timeout: 45_000 }),
+      page.click('[data-testid="btn-export-tiff"]'),
+    ]);
+    await tiff300GreyDl.saveAs(resolve(OUT_DIR, 'v09_plos_300dpi_grey.tif'));
+    await waitForIdle(page);
+
+    // 600 DPI 8-bit RGB LZW TIFF (strip-based low-memory render)
+    await page.click('[data-testid="tiff-dpi-600"]');
+    await page.click('[data-testid="tiff-mode-rgb"]');
+    const [tiff600RgbDl] = await Promise.all([
+      page.waitForEvent('download', { timeout: 60_000 }),
+      page.click('[data-testid="btn-export-tiff"]'),
+    ]);
+    await tiff600RgbDl.saveAs(resolve(OUT_DIR, 'v09_plos_600dpi_rgb.tif'));
+    await waitForIdle(page);
+
+    // Close export popover
+    await page.click('[data-testid="btn-export-more"]');
+
+    // 9d. Colour-Vision / Greyscale Proofing + Science SC1/SC2 + EMBO Caption Budget + Supplementary Atlas
+    await page.selectOption('[data-testid="select-proofing-mode"]', 'deuteranopia');
+    await expect(page.locator('[data-testid="proofing-active-banner"]')).toBeVisible();
+    const canvasFilterDeut = await page
+      .locator('[data-testid="tree-canvas"]')
+      .evaluate((el) => (el as HTMLElement).style.filter);
+    expect(canvasFilterDeut).toContain('viralphy-proofing-deuteranopia');
+
+    await page.selectOption('[data-testid="select-proofing-mode"]', 'greyscale');
+    await expect(page.locator('[data-testid="proofing-active-banner"]')).toContainText('Greyscale');
+    await page.click('[data-testid="btn-proofing-exit"]');
+    await expect(page.locator('[data-testid="proofing-active-banner"]')).toHaveCount(0);
+
+    // Science dual layout source: unresolved until user explicitly selects SC1 or SC2
+    await page.selectOption('[data-testid="select-journal-profile"]', 'science');
+    await expect(page.locator('[data-testid="journal-preview-popover"]')).toBeVisible();
+    await page.click('[data-testid="btn-journal-keep-settings"]');
+    await waitForIdle(page);
+    await expect(page.locator('[data-testid="select-journal-layout-source"]')).toBeVisible();
+    const sciBefore = await page.evaluate(() =>
+      (
+        window as unknown as {
+          __VIRALPHY_QA__: {
+            getPreflightReport: () => { checks: Array<{ id: string; status: string }> } | null;
+          };
+        }
+      ).__VIRALPHY_QA__
+        .getPreflightReport()
+        ?.checks.find((c) => c.id === 'width-preset')?.status
+    );
+    expect(sciBefore).toBe('needs-review');
+
+    await page.selectOption('[data-testid="select-journal-layout-source"]', 'sc2');
+    await waitForIdle(page);
+    const sciAfter = await page.evaluate(() =>
+      (
+        window as unknown as {
+          __VIRALPHY_QA__: {
+            getPreflightReport: () => { checks: Array<{ id: string; status: string }> } | null;
+          };
+        }
+      ).__VIRALPHY_QA__
+        .getPreflightReport()
+        ?.checks.find((c) => c.id === 'width-preset')?.status
+    );
+    expect(sciAfter).toBe('passed');
+
+    // EMBO Journal + caption line budget + One-Click Supplementary Atlas (without mutating main figure size!)
+    await page.selectOption('[data-testid="select-journal-profile"]', 'embo');
+    await expect(page.locator('[data-testid="journal-preview-popover"]')).toBeVisible();
+    await page.click('[data-testid="btn-journal-apply-sizes"]');
+    await waitForIdle(page);
+
+    const dimsBeforeAtlas = await getDebugScene(page);
+    await page.click('[data-testid="btn-export-more"]');
+    await expect(page.locator('[data-testid="input-embo-caption-lines"]')).toBeVisible();
+    await page.fill('[data-testid="input-embo-caption-lines"]', '5');
+    await waitForIdle(page);
+
+    const [atlasDownload] = await Promise.all([
+      page.waitForEvent('download', { timeout: 30_000 }),
+      page.click('[data-testid="btn-export-supplementary-atlas"]'),
+    ]);
+    await atlasDownload.saveAs(resolve(EXTRA_OUT_DIR, 'v09_supplementary_atlas.pdf'));
+    await waitForIdle(page);
+    const dimsAfterAtlas = await getDebugScene(page);
+    expect(dimsAfterAtlas.widthMm).toBe(dimsBeforeAtlas.widthMm);
+    expect(dimsAfterAtlas.heightMm).toBe(dimsBeforeAtlas.heightMm);
+
+    // 9e. True Offline Execution Proof (context.setOffline(true) after initial load)
+    const offlineCtx = await browser.newContext({
+      viewport: { width: 1440, height: 960 },
+      deviceScaleFactor: 2,
+      acceptDownloads: true,
+    });
+    const offlinePage = await offlineCtx.newPage();
+    const offlineFailedRequests: string[] = [];
+    const offlineExternalRequests: string[] = [];
+    const offlineConsoleErrors: string[] = [];
+    const offlinePageErrors: string[] = [];
+
+    offlinePage.on('requestfailed', (req) => {
+      offlineFailedRequests.push(`${req.method()} ${req.url()} (${req.failure()?.errorText ?? 'failed'})`);
+    });
+    offlinePage.on('request', (req) => {
+      const url = req.url();
+      const allowed =
+        url.startsWith('http://127.0.0.1:4173') ||
+        url.startsWith('http://localhost:4173') ||
+        url.startsWith('data:') ||
+        url.startsWith('blob:');
+      if (!allowed) offlineExternalRequests.push(`${req.method()} ${url}`);
+    });
+    offlinePage.on('console', (msg) => {
+      if (msg.type() === 'error') offlineConsoleErrors.push(msg.text());
+    });
+    offlinePage.on('pageerror', (err) => {
+      offlinePageErrors.push(err.message);
+    });
+
+    await offlinePage.goto('/', { waitUntil: 'networkidle' });
+    await offlinePage.waitForSelector('.workbench-root[data-fonts-ready="true"]', { timeout: 20_000 });
+    await waitForIdle(offlinePage);
+
+    // Cut network completely! Every subsequent operation MUST execute 100% locally.
+    await offlineCtx.setOffline(true);
+
+    // Offline multi-file import
+    await offlinePage.setInputFiles('[data-testid="file-input"]', [
+      resolve(FIX_V08_A, 'tree.nwk'),
+      resolve(FIX_V08_A, 'metadata.tsv'),
+    ]);
+    await waitForTipCount(offlinePage, 12);
+
+    // Offline Overview + Inset
+    await offlinePage.evaluate(() => {
+      const qa = (
+        window as unknown as {
+          __VIRALPHY_QA__: {
+            enableOverviewInset: (opts?: Record<string, unknown>) => void;
+            updateViewState: (patch: Record<string, unknown>) => void;
+          };
+        }
+      ).__VIRALPHY_QA__;
+      qa.updateViewState({
+        journalPreset: 'custom',
+        widthMm: 174,
+        heightMm: 100,
+        tracks: [{ column: 'state', visible: true, kind: 'categorical' }],
+      });
+      qa.enableOverviewInset({
+        cladeTipIds: ['T06', 'T07', 'T08', 'T09'],
+        focalLabel: 'Focal',
+        orientation: 'side-by-side',
+      });
+    });
+    await waitForIdle(offlinePage);
+
+    // Offline .vphy save & reload
+    const [offVphyDl] = await Promise.all([
+      offlinePage.waitForEvent('download', { timeout: 20_000 }),
+      offlinePage.click('[data-testid="btn-save-vphy"]'),
+    ]);
+    const offVphyPath = resolve(OFFLINE_OUT_DIR, 'offline_roundtrip.vphy');
+    await offVphyDl.saveAs(offVphyPath);
+    await offlinePage.setInputFiles('[data-testid="file-input"]', offVphyPath);
+    await waitForTipCount(offlinePage, 12);
+    await waitForIdle(offlinePage);
+
+    const offRestoredMp = await offlinePage.evaluate(() =>
+      (window as unknown as { __VIRALPHY_QA__: { getStateSummary: () => { multiPanelActive: boolean } } })
+        .__VIRALPHY_QA__.getStateSummary().multiPanelActive
+    );
+    expect(offRestoredMp).toBe(true);
+
+    // Offline Composite PDF export
+    const [offPdfDl] = await Promise.all([
+      offlinePage.waitForEvent('download', { timeout: 30_000 }),
+      offlinePage.click('[data-testid="btn-export-pdf"]'),
+    ]);
+    const offPdfPath = resolve(OFFLINE_OUT_DIR, 'offline_composite.pdf');
+    await offPdfDl.saveAs(offPdfPath);
+    expect(readFileSync(offPdfPath).subarray(0, 4).toString('ascii')).toBe('%PDF');
+
+    // Offline 300 DPI LZW TIFF export
+    await offlinePage.click('[data-testid="btn-export-more"]');
+    const [offTiffDl] = await Promise.all([
+      offlinePage.waitForEvent('download', { timeout: 45_000 }),
+      offlinePage.click('[data-testid="btn-export-tiff"]'),
+    ]);
+    const offTiffPath = resolve(OFFLINE_OUT_DIR, 'offline_300dpi.tif');
+    await offTiffDl.saveAs(offTiffPath);
+    const offTiffHdr = readFileSync(offTiffPath).subarray(0, 4);
+    expect(offTiffHdr[0]).toBe(0x49); // 'I'
+    expect(offTiffHdr[1]).toBe(0x49); // 'I'
+    expect(offTiffHdr[2]).toBe(42);
+    expect(offTiffHdr[3]).toBe(0);
+
+    // Offline Separate-Panels .zip export
+    await offlinePage.click('[data-testid="pkg-separate-zip"]');
+    const [offZipDl] = await Promise.all([
+      offlinePage.waitForEvent('download', { timeout: 30_000 }),
+      offlinePage.click('[data-testid="btn-export-pdf"]'),
+    ]);
+    const offZipPath = resolve(OFFLINE_OUT_DIR, 'offline_separate_panels.zip');
+    await offZipDl.saveAs(offZipPath);
+    const offZipHdr = readFileSync(offZipPath).subarray(0, 4);
+    expect(offZipHdr[0]).toBe(0x50); // 'P'
+    expect(offZipHdr[1]).toBe(0x4b); // 'K'
+    expect(offZipHdr[2]).toBe(0x03);
+    expect(offZipHdr[3]).toBe(0x04);
+
+    expect(offlineFailedRequests, `Offline failed requests: ${offlineFailedRequests.join(', ')}`).toEqual([]);
+    expect(offlineExternalRequests, `Offline external requests: ${offlineExternalRequests.join(', ')}`).toEqual([]);
+    expect(offlineConsoleErrors, `Offline console errors: ${offlineConsoleErrors.join('; ')}`).toEqual([]);
+    expect(offlinePageErrors, `Offline page errors: ${offlinePageErrors.join('; ')}`).toEqual([]);
+    await offlineCtx.close();
+
+    // -----------------------------------------------------------------------
     // Final strict Zero-Egress & Zero-Error Assertions
     // -----------------------------------------------------------------------
     expect(externalRequests, `Unexpected external network requests: ${externalRequests.join(', ')}`).toEqual([]);
@@ -2325,6 +2836,17 @@ test.describe('viralphy Milestone 4 & v0.6 Figure Studio Autonomous E2E, Zero-Eg
       externalRequestCount: externalRequests.length,
       consoleErrorCount: consoleErrors.length,
       pageErrorCount: pageErrors.length,
+      v09OfflinePassed:
+        offlineFailedRequests.length === 0 &&
+        offlineExternalRequests.length === 0 &&
+        offlineConsoleErrors.length === 0 &&
+        offlinePageErrors.length === 0,
+      v09TiffFiles: [
+        'v09_plos_300dpi_rgb.tif',
+        'v09_plos_300dpi_grey.tif',
+        'v09_plos_600dpi_rgb.tif',
+      ],
+      v09ZipFiles: ['v09_eid_separate_panels.zip'],
       benchmark5000Tips: {
         workerParseMs: Number(parseStats5000.metrics.lastWorkerParseMs.toFixed(2)),
         layoutMs: Number(parseStats5000.metrics.lastLayoutMs.toFixed(2)),

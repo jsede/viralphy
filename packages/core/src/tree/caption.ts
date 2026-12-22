@@ -100,6 +100,20 @@ export interface FigureCaptionSubtreeInfo {
   readonly fullTreeTips: number;
 }
 
+export interface FigureCaptionMultiPanelInfo {
+  readonly panelALabel: string;
+  readonly panelBLabel: string;
+  readonly panelATipCount: number;
+  readonly panelBTipCount: number;
+  readonly panelAScaleBar?: number | null;
+  readonly panelBScaleBar?: number | null;
+  readonly hasIndependentScaleBars: boolean;
+  readonly focalLabel?: string | null;
+  readonly isScatteredFocal?: boolean;
+  readonly overviewHighlightRegionCount?: number;
+  readonly panelBContainsInterveningTips?: boolean;
+}
+
 export interface FigureCaptionInput {
   readonly tipCount: number;
   readonly collapsedCladeCount: number;
@@ -145,6 +159,7 @@ export interface FigureCaptionInput {
   readonly truncatedBranchCount?: number;
   readonly referenceTipName?: string | null;
   readonly subtreeInfo?: FigureCaptionSubtreeInfo | null;
+  readonly multiPanelInfo?: FigureCaptionMultiPanelInfo | null;
 }
 
 export type CaptionClauseId =
@@ -260,15 +275,31 @@ export function generateStructuredCaption(input: FigureCaptionInput): Structured
       : '';
 
   const article = /^[aeiou]/i.test(layoutDesc) ? 'an' : 'a';
-  const subjectLead = input.subtreeInfo
-    ? `Focused subtree of ${input.subtreeInfo.extractedTips.toLocaleString('en-US')} tips (from a ${input.subtreeInfo.fullTreeTips.toLocaleString('en-US')}-tip phylogeny)`
-    : `Phylogenetic tree of ${input.tipCount.toLocaleString('en-US')} tips`;
 
-  clauses.push({
-    id: 'dataset-scope',
-    label: 'Dataset & scope',
-    text: `${subjectLead} rendered as ${article} ${layoutDesc}${collapseNote} (${Math.round(input.widthMm)} × ${Math.round(input.heightMm)} mm).`,
-  });
+  if (input.multiPanelInfo) {
+    const mp = input.multiPanelInfo;
+    const focalDesc = mp.focalLabel ? ` (${mp.focalLabel})` : '';
+    const scatteredNote = mp.isScatteredFocal
+      ? mp.panelBContainsInterveningTips
+        ? ` Focal taxa span ${mp.overviewHighlightRegionCount ?? 2} regions highlighted in panel ${mp.panelALabel}; panel ${mp.panelBLabel} retains all intervening taxa within the enclosing clade without pruning.`
+        : ` All focal regions are highlighted in panel ${mp.panelALabel}, with the focal monophyletic clade magnified in panel ${mp.panelBLabel}.`
+      : '';
+    clauses.push({
+      id: 'dataset-scope',
+      label: 'Dataset & scope',
+      text: `Two-panel overview and inset phylogeny (${Math.round(input.widthMm)} × ${Math.round(input.heightMm)} mm). Panel ${mp.panelALabel}: overview of ${mp.panelATipCount.toLocaleString('en-US')} tips rendered as ${article} ${layoutDesc}${collapseNote}, with the focal region${focalDesc} boxed. Panel ${mp.panelBLabel}: magnified inset of the ${mp.panelBTipCount.toLocaleString('en-US')}-tip focal clade with aligned tip labels and shared colour/shape key.${scatteredNote}`,
+    });
+  } else {
+    const subjectLead = input.subtreeInfo
+      ? `Focused subtree of ${input.subtreeInfo.extractedTips.toLocaleString('en-US')} tips (from a ${input.subtreeInfo.fullTreeTips.toLocaleString('en-US')}-tip phylogeny)`
+      : `Phylogenetic tree of ${input.tipCount.toLocaleString('en-US')} tips`;
+
+    clauses.push({
+      id: 'dataset-scope',
+      label: 'Dataset & scope',
+      text: `${subjectLead} rendered as ${article} ${layoutDesc}${collapseNote} (${Math.round(input.widthMm)} × ${Math.round(input.heightMm)} mm).`,
+    });
+  }
 
   // 2. Scale & units clause (emitted only when confirmed or cladogram)
   const scaleParts: string[] = [];
@@ -281,30 +312,57 @@ export function generateStructuredCaption(input: FigureCaptionInput): Structured
         input.branchUnit === 'years'
           ? 'calendar time in years'
           : 'genetic distance in substitutions per site';
-      const barVal =
-        input.showScaleBar !== false &&
-        typeof input.scaleBarLengthValue === 'number' &&
-        input.scaleBarLengthValue > 0
-          ? formatScaleBarNumber(input.scaleBarLengthValue)
-          : '';
-      if (barVal) {
-        const barUnit =
-          input.branchUnit === 'years'
-            ? Number(barVal) === 1
-              ? 'year'
-              : 'years'
-            : 'substitutions per site';
-        scaleParts.push(
-          `Branch lengths represent ${unitPhrase} (scale bar = ${barVal} ${barUnit}).`
-        );
+      const unitForVal = (valStr: string) =>
+        input.branchUnit === 'years'
+          ? Number(valStr) === 1
+            ? 'year'
+            : 'years'
+          : 'substitutions per site';
+
+      if (input.multiPanelInfo && input.showScaleBar !== false) {
+        const mp = input.multiPanelInfo;
+        const barA =
+          typeof mp.panelAScaleBar === 'number' && mp.panelAScaleBar > 0
+            ? formatScaleBarNumber(mp.panelAScaleBar)
+            : '';
+        const barB =
+          typeof mp.panelBScaleBar === 'number' && mp.panelBScaleBar > 0
+            ? formatScaleBarNumber(mp.panelBScaleBar)
+            : '';
+        if (barA && barB) {
+          scaleParts.push(
+            mp.hasIndependentScaleBars
+              ? `Branch lengths represent ${unitPhrase} with independent scale bars (panel ${mp.panelALabel} = ${barA} ${unitForVal(barA)}; panel ${mp.panelBLabel} = ${barB} ${unitForVal(barB)}).`
+              : `Branch lengths represent ${unitPhrase} (scale bars: panel ${mp.panelALabel} = ${barA}, panel ${mp.panelBLabel} = ${barB} ${unitForVal(barB)}).`
+          );
+        } else if (barA || barB) {
+          const single = barA || barB;
+          scaleParts.push(
+            `Branch lengths represent ${unitPhrase} (scale bar = ${single} ${unitForVal(single)}).`
+          );
+        } else {
+          scaleParts.push(`Branch lengths represent ${unitPhrase}.`);
+        }
       } else {
-        scaleParts.push(`Branch lengths represent ${unitPhrase}.`);
-        if (input.showScaleBar === false) {
-          omittedPrompts.push({
-            clauseId: 'scale-units',
-            reason: 'Scale bar is currently hidden.',
-            suggestion: 'Enable the scale bar before citing a numeric scale length.',
-          });
+        const barVal =
+          input.showScaleBar !== false &&
+          typeof input.scaleBarLengthValue === 'number' &&
+          input.scaleBarLengthValue > 0
+            ? formatScaleBarNumber(input.scaleBarLengthValue)
+            : '';
+        if (barVal) {
+          scaleParts.push(
+            `Branch lengths represent ${unitPhrase} (scale bar = ${barVal} ${unitForVal(barVal)}).`
+          );
+        } else {
+          scaleParts.push(`Branch lengths represent ${unitPhrase}.`);
+          if (input.showScaleBar === false) {
+            omittedPrompts.push({
+              clauseId: 'scale-units',
+              reason: 'Scale bar is currently hidden.',
+              suggestion: 'Enable the scale bar before citing a numeric scale length.',
+            });
+          }
         }
       }
     } else {
@@ -546,9 +604,11 @@ export function generateAltText(input: FigureCaptionInput): string {
         : input.layoutMode === 'cladogram'
           ? 'Cladogram'
           : 'Rectangular';
-  const scopePart = input.subtreeInfo
-    ? `${layoutWord} phylogenetic tree showing a focused subtree of ${input.subtreeInfo.extractedTips.toLocaleString('en-US')} tips (from ${input.subtreeInfo.fullTreeTips.toLocaleString('en-US')} total tips)`
-    : `${layoutWord} phylogenetic tree with ${input.tipCount.toLocaleString('en-US')} tips`;
+  const scopePart = input.multiPanelInfo
+    ? `Two-panel phylogenetic figure: panel ${input.multiPanelInfo.panelALabel} shows a ${layoutWord.toLowerCase()} overview tree of ${input.multiPanelInfo.panelATipCount.toLocaleString('en-US')} tips with a highlighted focal box, and panel ${input.multiPanelInfo.panelBLabel} shows a magnified inset of ${input.multiPanelInfo.panelBTipCount.toLocaleString('en-US')} tips`
+    : input.subtreeInfo
+      ? `${layoutWord} phylogenetic tree showing a focused subtree of ${input.subtreeInfo.extractedTips.toLocaleString('en-US')} tips (from ${input.subtreeInfo.fullTreeTips.toLocaleString('en-US')} total tips)`
+      : `${layoutWord} phylogenetic tree with ${input.tipCount.toLocaleString('en-US')} tips`;
   const collapsePart =
     input.collapsedCladeCount > 0
       ? `, with ${input.collapsedCladeCount} collapsed clade triangle${input.collapsedCladeCount === 1 ? '' : 's'}`
@@ -586,7 +646,11 @@ export function generateAltText(input: FigureCaptionInput): string {
     );
   }
   if (input.showScaleBar !== false && input.layoutMode !== 'cladogram') {
-    visualBits.push('a horizontal distance scale bar');
+    visualBits.push(
+      input.multiPanelInfo?.hasIndependentScaleBars
+        ? 'independent horizontal distance scale bars for each panel'
+        : 'a horizontal distance scale bar'
+    );
   }
 
   const tail = visualBits.length > 0 ? `. Visual features include ${visualBits.join('; ')}.` : '.';

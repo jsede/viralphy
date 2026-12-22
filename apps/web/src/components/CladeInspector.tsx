@@ -37,6 +37,7 @@ export const CladeInspector: React.FC = () => {
   const setCustomCladeLabel = useWorkbenchStore((s) => s.setCustomCladeLabel);
   const runRerootAtBranch = useWorkbenchStore((s) => s.runRerootAtBranch);
   const extractCladeSubtree = useWorkbenchStore((s) => s.extractCladeSubtree);
+  const setInsetCladeFromNode = useWorkbenchStore((s) => s.setInsetCladeFromNode);
   const pruneTipNodes = useWorkbenchStore((s) => s.pruneTipNodes);
   const setHighlightedTips = useWorkbenchStore((s) => s.setHighlightedTips);
 
@@ -156,15 +157,26 @@ export const CladeInspector: React.FC = () => {
                   </button>
                 )}
                 {isInternalNonRoot && subTips.length >= 2 && (
-                  <button
-                    data-testid="btn-extract-subtree"
-                    className="btn btn-xs"
-                    disabled={busy}
-                    onClick={() => void extractCladeSubtree(nodeId!)}
-                    title="Open this clade as a standalone focused figure (Panel B) — non-destructive with 1-click Return to Full Tree"
-                  >
-                    <ZoomIn size={11} /> Focus Subtree
-                  </button>
+                  <>
+                    <button
+                      data-testid="btn-extract-subtree"
+                      className="btn btn-xs"
+                      disabled={busy}
+                      onClick={() => void extractCladeSubtree(nodeId!)}
+                      title="Open this clade as a standalone focused figure — non-destructive with 1-click Return to Full Tree"
+                    >
+                      <ZoomIn size={11} /> Focus Subtree
+                    </button>
+                    <button
+                      data-testid="btn-set-inset-clade"
+                      className="btn btn-xs"
+                      disabled={busy}
+                      onClick={() => setInsetCladeFromNode(nodeId!)}
+                      title="Compose linked Overview (Panel A) + Magnified Inset (Panel B) focused on this clade"
+                    >
+                      <ZoomIn size={11} /> Panel B Inset
+                    </button>
+                  </>
                 )}
                 {isInternalNonRoot && (
                   <button

@@ -16,6 +16,8 @@ import json
 import shutil
 import subprocess
 import sys
+import tempfile
+import zipfile
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -66,6 +68,122 @@ def compute_ssim(pdf_png: Path, canvas_png: Path) -> Dict[str, Any]:
         "meanAbsDiffRgb": round(mean_abs_diff, 3),
         "pdfResolution": list(im_pdf.size),
         "canvasResolution": list(im_can.size),
+    }
+
+
+def audit_tiff_with_pillow(
+    tiff_path: Path,
+    *,
+    expected_dpi: int,
+    expected_mode: str,
+    expected_width_mm: float,
+    expected_height_mm: float,
+    max_bytes: int,
+    reference_pdf_png: Path | None = None,
+) -> Dict[str, Any]:
+    errors: List[str] = []
+    if not tiff_path.exists():
+        return {"file": tiff_path.name, "passed": False, "errors": [f"Missing TIFF file: {tiff_path}"]}
+
+    size_bytes = tiff_path.stat().st_size
+    if size_bytes >= max_bytes:
+        errors.append(f"TIFF size {size_bytes} bytes >= limit {max_bytes} bytes.")
+
+    exp_w = round(expected_width_mm * expected_dpi / 25.4)
+    exp_h = round(expected_height_mm * expected_dpi / 25.4)
+
+    with Image.open(tiff_path) as im:
+        im.load()
+        fmt = im.format
+        mode = im.mode
+        w, h = im.size
+        comp = im.info.get("compression")
+        dpi = im.info.get("dpi")
+        dpi_tuple = (round(float(dpi[0]), 2), round(float(dpi[1]), 2)) if dpi else None
+
+        if fmt != "TIFF":
+            errors.append(f"Expected format TIFF, got {fmt}")
+        if comp != "tiff_lzw":
+            errors.append(f"Expected compression tiff_lzw, got {comp}")
+        if mode != expected_mode:
+            errors.append(f"Expected mode {expected_mode} (no alpha), got {mode}")
+        if (w, h) != (exp_w, exp_h):
+            errors.append(f"Expected exact pixel size {exp_w}x{exp_h}, got {w}x{h}")
+        if dpi_tuple != (float(expected_dpi), float(expected_dpi)):
+            errors.append(f"Expected DPI ({expected_dpi}, {expected_dpi}), got {dpi_tuple}")
+
+        # Verify opaque white corner pixels (#FFFFFF or 255)
+        corners = [im.getpixel((0, 0)), im.getpixel((w - 1, 0)), im.getpixel((0, h - 1)), im.getpixel((w - 1, h - 1))]
+        expected_white = (255, 255, 255) if expected_mode == "RGB" else 255
+        if any(c != expected_white for c in corners):
+            errors.append(f"Non-white corner pixel detected: {corners}")
+
+        ssim_vs_pdf: Dict[str, Any] | None = None
+        if reference_pdf_png is not None and reference_pdf_png.exists():
+            ssim_vs_pdf = compute_ssim(reference_pdf_png, tiff_path)
+            if ssim_vs_pdf["ssim"] < SSIM_THRESHOLD:
+                errors.append(f"TIFF-vs-PDF 300 DPI SSIM {ssim_vs_pdf['ssim']:.4f} < {SSIM_THRESHOLD}")
+
+    return {
+        "file": tiff_path.name,
+        "passed": len(errors) == 0,
+        "format": fmt,
+        "compression": comp,
+        "mode": mode,
+        "resolutionPx": [w, h],
+        "expectedResolutionPx": [exp_w, exp_h],
+        "dpi": list(dpi_tuple) if dpi_tuple else None,
+        "bytes": size_bytes,
+        "ssimVsPdf": ssim_vs_pdf,
+        "errors": errors,
+    }
+
+
+def audit_separate_panels_zip(zip_path: Path) -> Dict[str, Any]:
+    errors: List[str] = []
+    if not zip_path.exists():
+        return {"file": zip_path.name, "passed": False, "errors": [f"Missing ZIP file: {zip_path}"]}
+
+    panel_audits: Dict[str, Any] = {}
+    entries: List[str] = []
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        bad = zf.testzip()
+        if bad is not None:
+            errors.append(f"Corrupt ZIP entry CRC: {bad}")
+        entries = zf.namelist()
+        pdf_entries = [n for n in entries if n.lower().endswith(".pdf")]
+        if len(pdf_entries) != 2:
+            errors.append(f"Expected 2 panel PDFs in ZIP, found {pdf_entries}")
+        if "caption.txt" not in entries:
+            errors.append("Missing caption.txt in ZIP")
+        if "manifest.json" not in entries:
+            errors.append("Missing manifest.json in ZIP")
+        else:
+            manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
+            if len(manifest.get("panels", [])) != 2:
+                errors.append(f"Expected 2 panels in manifest.json, got {manifest.get('panels')}")
+
+        with tempfile.TemporaryDirectory() as td:
+            for pdf_name in pdf_entries:
+                out_p = Path(td) / Path(pdf_name).name
+                out_p.write_bytes(zf.read(pdf_name))
+                res = audit_pdf(out_p, [])
+                panel_audits[pdf_name] = {
+                    "passed": res["passed"],
+                    "imageXObjectCount": res["imageXObjectCount"],
+                    "fonts": [f["name"] for f in res["fonts"]],
+                    "errors": res["errors"],
+                }
+                if not res["passed"]:
+                    errors.append(f"Panel PDF {pdf_name} failed audit: {res['errors']}")
+
+    return {
+        "file": zip_path.name,
+        "passed": len(errors) == 0,
+        "bytes": zip_path.stat().st_size,
+        "entries": entries,
+        "panelAudits": panel_audits,
+        "errors": errors,
     }
 
 
@@ -122,6 +240,13 @@ def main() -> None:
         "v08_study_isolates_bold_italic.svg",
         "v08_focused_subtree_clean.pdf",
         "v08_focused_subtree_clean.svg",
+        "v09_overview_inset_nature_183mm.pdf",
+        "v09_overview_inset_nature_183mm.svg",
+        "v09_plos_300dpi_rgb.pdf",
+        "v09_plos_300dpi_rgb.svg",
+        "v09_plos_300dpi_rgb.tif",
+        "v09_plos_300dpi_grey.tif",
+        "v09_eid_separate_panels.zip",
     ]
 
     for pdf_path in pdfs:
@@ -189,7 +314,59 @@ def main() -> None:
             }
         )
 
-    # Copy inspectable vector proof artifacts (PDF + SVG) to qa/reports/proofs/
+    # Independent Python Pillow audits for real browser-downloaded LZW TIFFs + J19 300 DPI PDF-vs-TIFF SSIM
+    plos_pdf_300_png = E2E_DIR / "v09_plos_300dpi_rgb.pdf_300dpi.png"
+    ten_mb = 10 * 1024 * 1024
+    tiff_audits = [
+        audit_tiff_with_pillow(
+            E2E_DIR / "v09_plos_300dpi_rgb.tif",
+            expected_dpi=300,
+            expected_mode="RGB",
+            expected_width_mm=132.0,
+            expected_height_mm=110.0,
+            max_bytes=ten_mb,
+            reference_pdf_png=plos_pdf_300_png,
+        ),
+        audit_tiff_with_pillow(
+            E2E_DIR / "v09_plos_300dpi_grey.tif",
+            expected_dpi=300,
+            expected_mode="L",
+            expected_width_mm=132.0,
+            expected_height_mm=110.0,
+            max_bytes=ten_mb,
+            reference_pdf_png=None,
+        ),
+        audit_tiff_with_pillow(
+            E2E_DIR / "v09_plos_600dpi_rgb.tif",
+            expected_dpi=600,
+            expected_mode="RGB",
+            expected_width_mm=132.0,
+            expected_height_mm=110.0,
+            max_bytes=ten_mb,
+            reference_pdf_png=None,
+        ),
+    ]
+    for ta in tiff_audits:
+        if not ta["passed"]:
+            all_passed = False
+
+    # Independent Python zipfile + audit_pdf.py audit for EID Separate-Panels .zip (J10)
+    zip_audits = [audit_separate_panels_zip(E2E_DIR / "v09_eid_separate_panels.zip")]
+    for za in zip_audits:
+        if not za["passed"]:
+            all_passed = False
+
+    # Audit Supplementary Atlas PDF (embedded TrueType, 0 /Image XObjects)
+    atlas_pdf_path = E2E_DIR / "extra" / "v09_supplementary_atlas.pdf"
+    if atlas_pdf_path.exists():
+        atlas_audit = audit_pdf(atlas_pdf_path, [])
+        if not atlas_audit["passed"]:
+            all_passed = False
+    else:
+        atlas_audit = {"passed": False, "errors": [f"Missing Supplementary Atlas PDF: {atlas_pdf_path}"]}
+        all_passed = False
+
+    # Copy inspectable vector & production proof artifacts (PDF + SVG + TIFF + ZIP) to qa/reports/proofs/
     staged_proofs: List[Dict[str, Any]] = []
     missing_proofs: List[str] = []
     for fname in REQUIRED_PROOFS:
@@ -255,6 +432,30 @@ def main() -> None:
             "error": "Missing vphy_v08_subtree_before.png or vphy_v08_subtree_after.png",
         }
 
+    # Verify v0.9 fresh-context multi-panel Overview+Inset .vphy v2 round-trip parity (target SSIM >= 0.999)
+    v09_mp_before = E2E_DIR / "vphy_v09_multipanel_before.png"
+    v09_mp_after = E2E_DIR / "vphy_v09_multipanel_after.png"
+    vphy_multipanel_roundtrip: Dict[str, Any]
+    if v09_mp_before.exists() and v09_mp_after.exists():
+        mp_parity = compute_ssim(v09_mp_before, v09_mp_after)
+        mp_ok = mp_parity["ssim"] >= 0.999
+        if not mp_ok:
+            all_passed = False
+        vphy_multipanel_roundtrip = {
+            "passed": mp_ok,
+            "threshold": 0.999,
+            "ssim": mp_parity["ssim"],
+            "meanAbsDiffRgb": mp_parity["meanAbsDiffRgb"],
+            "resolutionPx": mp_parity["pdfResolution"],
+        }
+    else:
+        all_passed = False
+        vphy_multipanel_roundtrip = {
+            "passed": False,
+            "threshold": 0.999,
+            "error": "Missing vphy_v09_multipanel_before.png or vphy_v09_multipanel_after.png",
+        }
+
     # Also copy key UI screenshots for visual verification
     for ui_png in sorted(E2E_DIR.glob("ui_*.png")):
         shutil.copy2(ui_png, REPORTS_DIR / ui_png.name)
@@ -264,8 +465,12 @@ def main() -> None:
         "ssimThreshold": SSIM_THRESHOLD,
         "e2e": e2e_metrics,
         "pdfAudits": results,
+        "tiffAudits": tiff_audits,
+        "zipAudits": zip_audits,
+        "supplementaryAtlasAudit": atlas_audit,
         "vphyRoundTrip": vphy_roundtrip,
         "vphySubtreeRoundTrip": vphy_subtree_roundtrip,
+        "vphyMultiPanelRoundTrip": vphy_multipanel_roundtrip,
         "vectorProofs": staged_proofs,
         "missingProofs": missing_proofs,
     }
@@ -286,6 +491,28 @@ def main() -> None:
         for err in r["errors"]:
             print(f"         ERROR: {err}")
 
+    print("=== viralphy Independent Python Pillow LZW TIFF & ZIP Packaging Audits ===")
+    for ta in tiff_audits:
+        status = "PASS" if ta["passed"] else "FAIL"
+        ssim_part = (
+            f"  PDF-vs-TIFF SSIM={ta['ssimVsPdf']['ssim']:.4f}" if ta.get("ssimVsPdf") else ""
+        )
+        print(
+            f"  [{status}] {ta['file']:28s}  {ta.get('resolutionPx')}  mode={ta.get('mode')}  "
+            f"comp={ta.get('compression')}  dpi={ta.get('dpi')}  bytes={ta.get('bytes')}{ssim_part}"
+        )
+        for err in ta["errors"]:
+            print(f"         ERROR: {err}")
+
+    for za in zip_audits:
+        status = "PASS" if za["passed"] else "FAIL"
+        print(f"  [{status}] {za['file']:28s}  entries={za.get('entries')}  bytes={za.get('bytes')}")
+        for err in za["errors"]:
+            print(f"         ERROR: {err}")
+
+    atlas_status = "PASS" if atlas_audit.get("passed") else "FAIL"
+    print(f"  [{atlas_status}] v09_supplementary_atlas.pdf   imgs={atlas_audit.get('imageXObjectCount')}")
+
     if vphy_roundtrip.get("passed"):
         print(
             f"  [PASS] Fresh-context .vphy round-trip canvas parity: SSIM={vphy_roundtrip['ssim']:.5f} (>= 0.99)"
@@ -300,10 +527,17 @@ def main() -> None:
     else:
         print(f"  [FAIL] Fresh-context v0.8 focused-subtree .vphy v2 parity failed: {vphy_subtree_roundtrip}")
 
-    if missing_proofs:
-        print(f"  [FAIL] Missing required vector proofs: {missing_proofs}")
+    if vphy_multipanel_roundtrip.get("passed"):
+        print(
+            f"  [PASS] Fresh-context v0.9 Overview+Inset .vphy v2 parity: SSIM={vphy_multipanel_roundtrip['ssim']:.5f} (>= 0.999)"
+        )
     else:
-        print(f"  [PASS] Staged {len(staged_proofs)} inspectable vector proofs in qa/reports/proofs/")
+        print(f"  [FAIL] Fresh-context v0.9 Overview+Inset .vphy v2 parity failed: {vphy_multipanel_roundtrip}")
+
+    if missing_proofs:
+        print(f"  [FAIL] Missing required vector/production proofs: {missing_proofs}")
+    else:
+        print(f"  [PASS] Staged {len(staged_proofs)} inspectable vector & TIFF/ZIP proofs in qa/reports/proofs/")
 
     if not all_passed:
         sys.exit(1)

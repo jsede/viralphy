@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "revision": "2026-12-22.1",
+  "revision": "2026-12-22.2",
   "checked": "2026-12-22",
   "profiles": [
     {
@@ -14,14 +14,19 @@
       "rules": {
         "widthPresetsMm": [85, 174, 297],
         "widthPresetLevel": "design-default",
+        "packagingDefault": "composite",
         "deliveryPolicy": {
-          "preferredRoute": "Editable RGB PDF / Layered SVG 1.1 / 300 DPI PNG",
+          "preferredRoute": "Editable RGB PDF / Layered SVG 1.1 / 300–600 DPI LZW TIFF / PNG",
           "status": "passed",
+          "supportsDirectTiff": true,
+          "defaultTiffDpi": 300,
           "note": "No publisher-specific format restrictions applied.",
           "sourceId": "GENERIC"
         }
       },
-      "defaults": {}
+      "defaults": {
+        "packagingMode": "composite"
+      }
     },
     {
       "id": "nature-main",
@@ -91,9 +96,12 @@
           "sourceId": "N1",
           "note": "Recommended line weight 0.25–1.0 pt."
         },
+        "packagingDefault": "composite",
         "deliveryPolicy": {
           "preferredRoute": "Editable RGB PDF",
           "status": "passed",
+          "supportsDirectTiff": true,
+          "defaultTiffDpi": 300,
           "note": "Editable vector RGB PDF with embedded TrueType fonts matches Nature production guidance.",
           "sourceId": "N3"
         }
@@ -104,8 +112,10 @@
         "tipFontPt": 6,
         "keyFontPt": 5.5,
         "panelFontPt": 8,
+        "panelLetterStyle": "lowercase",
         "branchStrokePt": 0.55,
-        "leaderStrokePt": 0.3
+        "leaderStrokePt": 0.3,
+        "packagingMode": "composite"
       }
     },
     {
@@ -150,9 +160,12 @@
           "level": "recommendation",
           "sourceId": "NC1"
         },
+        "packagingDefault": "composite",
         "deliveryPolicy": {
           "preferredRoute": "Editable PDF",
           "status": "passed",
+          "supportsDirectTiff": true,
+          "defaultTiffDpi": 300,
           "note": "Editable vector PDF with legible sans-serif typography on white background.",
           "sourceId": "NC1"
         },
@@ -170,9 +183,11 @@
         "heightMm": 135,
         "tipFontPt": 7,
         "keyFontPt": 6,
+        "panelLetterStyle": "lowercase",
         "branchStrokePt": 1.0,
         "leaderStrokePt": 1.0,
-        "showTipLeaderLines": false
+        "showTipLeaderLines": false,
+        "packagingMode": "composite"
       }
     },
     {
@@ -212,9 +227,12 @@
           "sourceId": "NM1",
           "note": "Ordinary sans-serif text must be 5–7 pt at final print size."
         },
+        "packagingDefault": "composite",
         "deliveryPolicy": {
           "preferredRoute": "Editable PDF (confirm production container)",
           "status": "passed",
+          "supportsDirectTiff": true,
+          "defaultTiffDpi": 300,
           "note": "Editable vector PDF; confirm final production container with editorial office at AIP.",
           "sourceId": "NM1"
         },
@@ -231,7 +249,8 @@
         "widthMm": 180,
         "heightMm": 135,
         "tipFontPt": 6,
-        "keyFontPt": 5.5
+        "keyFontPt": 5.5,
+        "packagingMode": "composite"
       }
     },
     {
@@ -286,9 +305,12 @@
           "sourceId": "PN2",
           "note": "Line weights should be >= 0.25 pt."
         },
+        "packagingDefault": "composite",
         "deliveryPolicy": {
           "preferredRoute": "Composite RGB PDF",
           "status": "passed",
+          "supportsDirectTiff": true,
+          "defaultTiffDpi": 300,
           "note": "Composite RGB PDF with embedded TrueType fonts matches PNAS Digital Art guidance.",
           "sourceId": "PN2"
         }
@@ -298,14 +320,15 @@
         "heightMm": 140,
         "tipFontPt": 7,
         "keyFontPt": 6.5,
-        "branchStrokePt": 0.5
+        "branchStrokePt": 0.5,
+        "packagingMode": "composite"
       }
     },
     {
       "id": "eid",
       "name": "Emerging Infectious Diseases (Production · Main Figure)",
       "shortName": "EID (CDC)",
-      "subtitle": "Production · Main Figure",
+      "subtitle": "Production · Main Figure · Separate panels preferred",
       "defaultStage": null,
       "supportedStages": [],
       "sources": [
@@ -361,10 +384,13 @@
           "sourceId": "EID1",
           "note": "EID convention distinguishes newly sequenced study isolates in bold from regular-weight reference taxa."
         },
+        "packagingDefault": "separate-zip",
         "deliveryPolicy": {
-          "preferredRoute": "Editable vector PDF (separate panel files preferred at submission)",
+          "preferredRoute": "Editable vector PDF (Separate panels .zip preferred at submission)",
           "status": "passed",
-          "note": "Editable vector PDF; note EID prefers separate panel files rather than merged multi-panel sheets at submission.",
+          "supportsDirectTiff": true,
+          "defaultTiffDpi": 300,
+          "note": "Editable vector PDF; EID prefers separate panel files (e.g., Fig1a.pdf, Fig1b.pdf in .zip) rather than merged multi-panel sheets at submission.",
           "sourceId": "EID1"
         }
       },
@@ -373,9 +399,11 @@
         "heightMm": 145,
         "tipFontPt": 10,
         "keyFontPt": 10,
+        "panelLetterStyle": "uppercase",
         "branchStrokePt": 0.7,
         "branchGeometry": "orthogonal",
-        "horizontalTrackHeaders": true
+        "horizontalTrackHeaders": true,
+        "packagingMode": "separate-zip"
       }
     },
     {
@@ -437,9 +465,12 @@
           "level": "recommendation",
           "sourceId": "BM1"
         },
+        "packagingDefault": "composite",
         "deliveryPolicy": {
           "preferredRoute": "Tightly cropped composite PDF",
           "status": "passed",
+          "supportsDirectTiff": true,
+          "defaultTiffDpi": 300,
           "note": "Tightly cropped composite vector PDF <= 10 MB matches BMC production guidelines.",
           "sourceId": "BM1"
         }
@@ -449,7 +480,8 @@
         "heightMm": 140,
         "tipFontPt": 6.5,
         "keyFontPt": 5.5,
-        "branchStrokePt": 0.4
+        "branchStrokePt": 0.4,
+        "packagingMode": "composite"
       }
     },
     {
@@ -467,7 +499,7 @@
         {
           "id": "revision",
           "label": "Revision",
-          "description": "Expects <= 20 MB editable TIFF/EPS (PDF is working master; TIFF planned v0.9)"
+          "description": "Expects <= 20 MB editable TIFF/EPS (flattened LZW TIFF available; use PDF working master if editable text layers are required)"
         }
       ],
       "sources": [
@@ -497,6 +529,14 @@
           "sourceId": "AS1",
           "note": "Recommended maximum height 228.6 mm (9 in)."
         },
+        "rasterPolicy": {
+          "minDpi": 300,
+          "maxDpi": 600,
+          "defaultDpi": 300,
+          "level": "recommendation",
+          "sourceId": "AS1",
+          "note": "300–600 DPI flattened LZW TIFF available locally (<= 20 MB in Revision)."
+        },
         "maxFileSizeMb": {
           "max": 15,
           "exclusive": false,
@@ -507,21 +547,30 @@
             "revision": { "max": 20, "exclusive": false, "level": "requirement" }
           }
         },
+        "packagingDefault": "composite",
         "deliveryPolicy": {
           "preferredRoute": "Editable PDF (Initial Review)",
           "status": "passed",
+          "supportsDirectTiff": true,
+          "defaultTiffDpi": 300,
+          "epsUnsupportedNote": "EPS export is intentionally unsupported/deferred; never rename a PDF to .eps.",
           "note": "ASM Initial Review accepts editable PDF <= 15 MB per file.",
           "sourceId": "AS1",
           "byStage": {
             "initial-review": {
               "preferredRoute": "Editable PDF (<= 15 MB)",
               "status": "passed",
+              "supportsDirectTiff": true,
+              "defaultTiffDpi": 300,
               "note": "ASM Initial Review accepts editable PDF <= 15 MB per file."
             },
             "revision": {
               "preferredRoute": "Editable TIFF / EPS (<= 20 MB)",
               "status": "working-master",
-              "note": "ASM Revision expects editable TIFF/EPS <= 20 MB. Exported PDF is an editable working master; direct TIFF export is planned for v0.9."
+              "supportsDirectTiff": true,
+              "defaultTiffDpi": 300,
+              "flattenedTiffLimitationNote": "Flattened LZW TIFF (<= 20 MB) is available locally, but flattened TIFF does NOT preserve live editable text layers. Use the editable PDF working master for Illustrator/EPS conversion if live editable labels are strictly required (EPS is not exported by viralphy).",
+              "note": "ASM Revision expects editable TIFF/EPS <= 20 MB. Flattened LZW TIFF <= 20 MB is available, but does NOT preserve live editable text; use editable PDF as working master if editable layers/EPS are required."
             }
           }
         },
@@ -531,6 +580,13 @@
             "title": "Review unsupported branches",
             "message": "ASM phylogenetic tree guidance recommends considering collapsing poorly supported branches (viralphy never alters topology automatically).",
             "sourceId": "AS1"
+          },
+          {
+            "id": "asm-flattened-tiff-editability",
+            "title": "Flattened TIFF does not preserve editable text",
+            "message": "Under ASM Revision, direct flattened LZW TIFF (<= 20 MB) rasterizes text. If your editor requires live editable text in TIFF/EPS, export the editable PDF working master and convert in Illustrator (viralphy does not emit fake EPS).",
+            "sourceId": "AS1",
+            "stageIds": ["revision"]
           }
         ]
       },
@@ -539,15 +595,17 @@
         "heightMm": 150,
         "tipFontPt": 7,
         "keyFontPt": 6,
-        "branchStrokePt": 0.5
+        "branchStrokePt": 0.5,
+        "tiffDpi": 300,
+        "packagingMode": "composite"
       }
     },
     {
       "id": "plos-pathogens",
-      "name": "PLOS Pathogens (Advisory Prep Target)",
+      "name": "PLOS Pathogens (Production · Main Figure)",
       "shortName": "PLOS Pathogens",
-      "subtitle": "Advisory Prep Target · PDF working master",
-      "isAdvisoryPrepTarget": true,
+      "subtitle": "Production · 300/600 DPI LZW TIFF",
+      "isAdvisoryPrepTarget": false,
       "defaultStage": null,
       "supportedStages": [],
       "sources": [
@@ -570,13 +628,13 @@
           "maxExclusive": false,
           "level": "requirement",
           "sourceId": "PP1",
-          "note": "PLOS figure width must be within 66.8–190.5 mm (132 mm suggested)."
+          "note": "PLOS figure width must be within 66.8–190.5 mm (132 mm suggested; 789–2,250 px at 300 DPI)."
         },
         "maxHeightMm": {
           "max": 222.3,
           "level": "requirement",
           "sourceId": "PP1",
-          "note": "PLOS figure height must not exceed 222.3 mm."
+          "note": "PLOS figure height must not exceed 222.3 mm (<= 2,625 px at 300 DPI)."
         },
         "safetyBorderPt": {
           "min": 2,
@@ -592,10 +650,29 @@
           "sourceId": "PP1",
           "note": "Ordinary text must be strictly within 8–12 pt closed range at final print size."
         },
+        "rasterPolicy": {
+          "minDpi": 300,
+          "maxDpi": 600,
+          "defaultDpi": 300,
+          "bounds300": { "minWidthPx": 789, "maxWidthPx": 2250, "maxHeightPx": 2625 },
+          "bounds600": { "minWidthPx": 1578, "maxWidthPx": 4500, "maxHeightPx": 5250 },
+          "level": "requirement",
+          "sourceId": "PP1",
+          "note": "PLOS LZW TIFF must be 300–600 DPI (789–2,250 × <= 2,625 px at 300 DPI; 1,578–4,500 × <= 5,250 px at 600 DPI)."
+        },
+        "basenamePolicy": {
+          "alphanumericOnly": true,
+          "noSpaces": true,
+          "example": "Fig1.tif",
+          "level": "recommendation",
+          "sourceId": "PP1",
+          "note": "Use clean alphanumeric filenames with no spaces (e.g., Fig1.tif)."
+        },
         "maxFileSizeMb": {
           "max": 10,
           "exclusive": true,
-          "level": "recommendation",
+          "exactBoundaryReview": true,
+          "level": "requirement",
           "sourceId": "PP1"
         },
         "fontAdvisory": {
@@ -603,10 +680,14 @@
           "sourceId": "PP1",
           "note": "Bundled Liberation Sans is Arial-metric-compatible and can be mapped to system Arial in Illustrator/Inkscape if strictly checked by PACE."
         },
+        "packagingDefault": "composite",
         "deliveryPolicy": {
-          "preferredRoute": "300–600 dpi LZW TIFF or EPS (PDF working master)",
-          "status": "working-master",
-          "note": "PLOS production requires 300–600 dpi LZW TIFF or EPS. Exported PDF is an editable working master; direct TIFF export is planned for v0.9.",
+          "preferredRoute": "300–600 DPI Flattened LZW TIFF (Fig1.tif; editable PDF working master also available)",
+          "status": "passed",
+          "supportsDirectTiff": true,
+          "defaultTiffDpi": 300,
+          "epsUnsupportedNote": "EPS export is deferred/unsupported; direct 300/600 DPI flattened LZW TIFF satisfies PLOS production delivery.",
+          "note": "Direct 300/600 DPI flattened RGB or Greyscale LZW TIFF export satisfies PLOS Pathogens production requirements (EPS unsupported; editable PDF remains available as working master).",
           "sourceId": "PP1"
         }
       },
@@ -615,15 +696,17 @@
         "heightMm": 145,
         "tipFontPt": 8,
         "keyFontPt": 8,
-        "branchStrokePt": 0.5
+        "branchStrokePt": 0.5,
+        "tiffDpi": 300,
+        "packagingMode": "composite"
       }
     },
     {
       "id": "virus-evolution",
-      "name": "Virus Evolution (Advisory Prep Target)",
+      "name": "Virus Evolution",
       "shortName": "Virus Evolution",
-      "subtitle": "Advisory Prep Target · Review | Production",
-      "isAdvisoryPrepTarget": true,
+      "subtitle": "Stage Toggle: Review | Production (300/600 DPI LZW TIFF)",
+      "isAdvisoryPrepTarget": false,
       "defaultStage": "review",
       "supportedStages": [
         {
@@ -634,7 +717,7 @@
         {
           "id": "production",
           "label": "Production",
-          "description": "Requires 300–600 dpi TIFF (PDF is working master; TIFF planned v0.9)"
+          "description": "Direct 300–600 DPI LZW TIFF production delivery (600 DPI design default for coloured line art)"
         }
       ],
       "sources": [
@@ -647,21 +730,36 @@
         }
       ],
       "rules": {
+        "rasterPolicy": {
+          "minDpi": 300,
+          "maxDpi": 600,
+          "defaultDpi": 600,
+          "level": "recommendation",
+          "sourceId": "VE1",
+          "note": "Production accepts 300–600 DPI LZW TIFF (600 DPI design default for coloured phylogenetic line art with fine lettering)."
+        },
+        "packagingDefault": "composite",
         "deliveryPolicy": {
           "preferredRoute": "PDF / PNG (Review)",
           "status": "passed",
-          "note": "Virus Evolution accepts PDF/PNG for peer review.",
+          "supportsDirectTiff": true,
+          "defaultTiffDpi": 600,
+          "note": "Virus Evolution accepts PDF/PNG for peer review and 300–600 DPI LZW TIFF for production.",
           "sourceId": "VE1",
           "byStage": {
             "review": {
               "preferredRoute": "PDF / PNG (Review)",
               "status": "passed",
+              "supportsDirectTiff": true,
+              "defaultTiffDpi": 300,
               "note": "Virus Evolution accepts PDF or PNG for peer review."
             },
             "production": {
-              "preferredRoute": "300–600 dpi TIFF (Production)",
-              "status": "working-master",
-              "note": "Virus Evolution production requires 300–600 dpi TIFF. Exported PDF is an editable working master; direct TIFF export is planned for v0.9."
+              "preferredRoute": "300–600 DPI LZW TIFF (Production · 600 DPI default)",
+              "status": "passed",
+              "supportsDirectTiff": true,
+              "defaultTiffDpi": 600,
+              "note": "Direct 300/600 DPI flattened LZW TIFF export satisfies Virus Evolution production delivery (600 DPI design default for coloured trees with fine lettering)."
             }
           }
         },
@@ -674,7 +772,303 @@
           }
         ]
       },
-      "defaults": {}
+      "defaults": {
+        "tiffDpi": 600,
+        "packagingMode": "composite"
+      }
+    },
+    {
+      "id": "embo",
+      "name": "The EMBO Journal (Production · Main Figure)",
+      "shortName": "EMBO J",
+      "subtitle": "Production · Main Figure",
+      "defaultStage": null,
+      "supportedStages": [],
+      "sources": [
+        {
+          "id": "EM1",
+          "label": "The EMBO Journal Submission Guidelines — Figures",
+          "url": "https://link.springer.com/journal/44318/submission-guidelines",
+          "section": "Submission guidelines, Figures",
+          "checked": "2026-12-22"
+        },
+        {
+          "id": "EM2",
+          "label": "EMBO Press Figure Guide",
+          "url": "https://media.springernature.com/original/springer-cms/rest/v1/content/27825798/data/v1",
+          "section": "EMBO Press figure guide, pp. 2–4",
+          "checked": "2026-12-22"
+        }
+      ],
+      "rules": {
+        "widthPresetsMm": [87, 180],
+        "widthPresetLevel": "recommendation",
+        "widthPresetSourceId": "EM2",
+        "maxHeightMm": {
+          "max": 230,
+          "includesCaption": true,
+          "captionEstimator": "embo",
+          "level": "requirement",
+          "sourceId": "EM2",
+          "note": "Combined artwork + caption height must be <= 230 mm (estimated at 7 mm line 1 + 3 mm per additional line; ~75 chars/line at 87 mm and ~160 chars/line at 180 mm)."
+        },
+        "ordinaryTextPt": {
+          "min": 7,
+          "max": 8,
+          "minExclusive": false,
+          "maxExclusive": false,
+          "level": "recommendation",
+          "sourceId": "EM2",
+          "note": "Consistent ~7–8 pt sans-serif labels recommended."
+        },
+        "panelIdRule": {
+          "bold": true,
+          "upright": true,
+          "uppercase": true,
+          "level": "recommendation",
+          "sourceId": "EM2",
+          "note": "Bold uppercase panel letters (A, B, C) positioned top-left."
+        },
+        "strokePt": {
+          "min": 0.3,
+          "max": null,
+          "minExclusive": false,
+          "appliesToLeaders": false,
+          "lightOnDarkMinPt": 0.4,
+          "level": "recommendation",
+          "sourceId": "EM2",
+          "note": "Minimum stroke >= 0.3 pt dark-on-light (>= 0.4 pt light-on-dark)."
+        },
+        "packagingDefault": "composite",
+        "deliveryPolicy": {
+          "preferredRoute": "Editable RGB Vector PDF",
+          "status": "passed",
+          "supportsDirectTiff": false,
+          "flattenedTiffLimitationNote": "Flattened LZW TIFF does NOT satisfy EMBO Press layered Photoshop/TIFF requirements; submit editable RGB vector PDF instead.",
+          "note": "Editable RGB vector PDF is preferred for EMBO Press. Flattened TIFF does NOT satisfy EMBO's layered Photoshop/TIFF editability rule.",
+          "sourceId": "EM2"
+        },
+        "reviewPrompts": [
+          {
+            "id": "embo-layered-tiff-notice",
+            "title": "Vector PDF preferred over flattened TIFF",
+            "message": "EMBO Press requires layered Photoshop/TIFF when submitting raster figures; viralphy's flattened LZW TIFF does NOT satisfy layered TIFF rules—use Editable RGB Vector PDF for EMBO submission.",
+            "sourceId": "EM2"
+          }
+        ]
+      },
+      "defaults": {
+        "widthMm": 180,
+        "heightMm": 140,
+        "tipFontPt": 7.5,
+        "keyFontPt": 7,
+        "panelFontPt": 10,
+        "panelLetterStyle": "uppercase",
+        "branchStrokePt": 0.5,
+        "packagingMode": "composite"
+      }
+    },
+    {
+      "id": "jem",
+      "name": "Journal of Experimental Medicine (Production · Main Figure)",
+      "shortName": "JEM",
+      "subtitle": "Production · Main Figure",
+      "defaultStage": null,
+      "supportedStages": [],
+      "sources": [
+        {
+          "id": "JM1",
+          "label": "JEM Figure and Video Guidelines",
+          "url": "https://rupress.org/jem/pages/fig-vid-guidelines",
+          "section": "Figure and Video Guidelines",
+          "checked": "2026-12-22"
+        }
+      ],
+      "rules": {
+        "widthPresetsMm": [85, 175],
+        "widthPresetLevel": "design-default",
+        "widthPresetSourceId": "JM1",
+        "widthRangeMm": {
+          "min": null,
+          "max": 177.8,
+          "conservativeMetricMax": 175,
+          "maxExclusive": false,
+          "level": "requirement",
+          "sourceId": "JM1",
+          "note": "Maximum width 7 in (177.8 mm); conservative metric preset is 175 mm (values between 175 and 177.8 mm require author review against the imperial 7 in limit)."
+        },
+        "maxHeightMm": {
+          "max": 228.6,
+          "conservativeMetricMax": 228,
+          "level": "requirement",
+          "sourceId": "JM1",
+          "note": "Maximum height 9 in (228.6 mm); conservative metric preset is 228 mm."
+        },
+        "ordinaryTextPt": {
+          "min": 8,
+          "max": null,
+          "minExclusive": false,
+          "subscriptMinPt": 5,
+          "level": "requirement",
+          "sourceId": "JM1",
+          "note": "Ordinary text must be >= 8 pt (5 pt is permitted strictly for genuine super/subscripts, never ordinary sample IDs)."
+        },
+        "strokePt": {
+          "min": 0.5,
+          "max": 1.0,
+          "minExclusive": false,
+          "maxExclusive": false,
+          "appliesToLeaders": true,
+          "appliesToKeyBorders": true,
+          "level": "recommendation",
+          "sourceId": "JM1",
+          "note": "Closed stroke range 0.5–1.0 pt across branches, leaders, and key borders (0.3 pt leaders trigger a warning)."
+        },
+        "basenamePolicy": {
+          "alphanumericOnly": true,
+          "noSpaces": true,
+          "example": "Fig1.tif",
+          "level": "requirement",
+          "sourceId": "JM1",
+          "note": "Filenames must be alphanumeric with no spaces (e.g., Fig1.tif or Fig1.pdf)."
+        },
+        "rasterPolicy": {
+          "minDpi": 300,
+          "maxDpi": 600,
+          "defaultDpi": 300,
+          "level": "recommendation",
+          "sourceId": "JM1",
+          "note": "RGB 300/600 DPI flattened LZW TIFF supported (sRGB output; never tagged with a fake Adobe RGB profile)."
+        },
+        "packagingDefault": "composite",
+        "deliveryPolicy": {
+          "preferredRoute": "Editable RGB PDF or 300/600 DPI RGB LZW TIFF (honest sRGB)",
+          "status": "passed",
+          "supportsDirectTiff": true,
+          "defaultTiffDpi": 300,
+          "note": "Editable RGB vector PDF or 300/600 DPI flattened RGB LZW TIFF supported. Output uses honest sRGB data and never tags sRGB pixels with a fake Adobe RGB profile.",
+          "sourceId": "JM1"
+        }
+      },
+      "defaults": {
+        "widthMm": 175,
+        "heightMm": 150,
+        "tipFontPt": 8,
+        "keyFontPt": 8,
+        "branchStrokePt": 0.6,
+        "leaderStrokePt": 0.5,
+        "showTipLeaderLines": false,
+        "tiffDpi": 300,
+        "packagingMode": "composite"
+      }
+    },
+    {
+      "id": "science",
+      "name": "Science (Revision Stage · Dual Documented Layouts)",
+      "shortName": "Science",
+      "subtitle": "Revision Stage · Choose SC1 or SC2 Layout Source",
+      "defaultStage": null,
+      "supportedStages": [],
+      "sources": [
+        {
+          "id": "SC1",
+          "label": "Science Instructions for Preparing a Revised Manuscript",
+          "url": "https://www.science.org/content/page/instructions-preparing-revised-manuscript",
+          "section": "Instructions for preparing a revised manuscript, Figures",
+          "checked": "2026-12-22"
+        },
+        {
+          "id": "SC2",
+          "label": "2025 AAAS Science Author Prep Guide",
+          "url": "https://www.science.org/cms/asset/62583409-a188-466e-8cc0-6fb5f083bbff/author_prep_guide_2025.pdf",
+          "section": "2025 AAAS author prep guide, pp. 1–2",
+          "checked": "2026-12-22"
+        }
+      ],
+      "rules": {
+        "layoutSources": [
+          {
+            "id": "sc1",
+            "label": "Revision page (SC1): 57 / 121 / 184 mm",
+            "sourceId": "SC1",
+            "widthPresetsMm": [57, 121, 184],
+            "defaultWidthMm": 184,
+            "note": "Science revision webpage documents 1-col 57 mm, 2-col 121 mm, and 3-col 184 mm widths."
+          },
+          {
+            "id": "sc2",
+            "label": "2025 Figure Guide (SC2): 90 / 183 mm",
+            "sourceId": "SC2",
+            "widthPresetsMm": [90, 183],
+            "defaultWidthMm": 183,
+            "note": "2025 AAAS Figure Prep Guide documents 1-col 90 mm and 2-col 183 mm widths."
+          }
+        ],
+        "widthPresetLevel": "recommendation",
+        "widthPresetSourceId": "SC1",
+        "ordinaryTextPt": {
+          "min": 5,
+          "max": null,
+          "minExclusive": false,
+          "targetPt": [6, 9],
+          "targetLevel": "recommendation",
+          "targetSourceId": "SC2",
+          "level": "requirement",
+          "sourceId": "SC1",
+          "note": "Ordinary text must be >= 5 pt (SC1 requirement); illustrated target is 6–9 pt (SC2 recommendation; 5.5 pt warns, < 5 pt fails)."
+        },
+        "panelIdRule": {
+          "exactPt": 10,
+          "bold": true,
+          "upright": true,
+          "uppercase": true,
+          "level": "recommendation",
+          "sourceId": "SC2",
+          "note": "10 pt bold uppercase panel letters (A, B, C), checked separately from ordinary text range."
+        },
+        "strokePt": {
+          "min": 0.28,
+          "max": null,
+          "minExclusive": false,
+          "appliesToLeaders": false,
+          "level": "requirement",
+          "sourceId": "SC2",
+          "note": "Minimum stroke width must be >= 0.28 pt."
+        },
+        "colorblindRedGreenCheck": {
+          "level": "recommendation",
+          "sourceId": "SC2",
+          "note": "Avoid red/green-only encoding; verify category separability in Deuteranopia/Protanopia/Greyscale proofing or add tip shapes."
+        },
+        "rasterPolicy": {
+          "minDpi": 300,
+          "maxDpi": 600,
+          "defaultDpi": 300,
+          "level": "recommendation",
+          "sourceId": "SC1",
+          "note": "RGB vector PDF preferred; 300 DPI flattened LZW TIFF available as fallback."
+        },
+        "packagingDefault": "composite",
+        "deliveryPolicy": {
+          "preferredRoute": "Editable RGB Vector PDF (300 DPI LZW TIFF fallback)",
+          "status": "passed",
+          "supportsDirectTiff": true,
+          "defaultTiffDpi": 300,
+          "note": "Editable RGB vector PDF preferred; 300 DPI LZW TIFF supported as fallback.",
+          "sourceId": "SC1"
+        }
+      },
+      "defaults": {
+        "widthMm": 183,
+        "heightMm": 140,
+        "tipFontPt": 7,
+        "keyFontPt": 6.5,
+        "panelFontPt": 10,
+        "panelLetterStyle": "uppercase",
+        "branchStrokePt": 0.5,
+        "tiffDpi": 300,
+        "packagingMode": "composite"
+      }
     }
   ]
 }

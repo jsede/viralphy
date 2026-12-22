@@ -664,17 +664,23 @@ export function renderSceneToCanvas(
 }
 
 /**
- * Render a SceneGraph onto an exact-dimension page canvas at a target DPI (e.g. 300 DPI)
- * matching pdftoppm -r <dpi> pixel dimensions (Math.ceil) 1:1 for PNG export and SSIM parity audits.
+ * Render a SceneGraph onto an exact-dimension page canvas at a target DPI (e.g. 300 DPI).
+ * Set `exactPhysicalRounding = true` to match physical `Math.round(widthMm * dpi / 25.4)` bounds
+ * identically with TIFF exports; default `false` uses `Math.ceil(widthPt * dpi / 72)` to match `pdftoppm`.
  */
 export function renderSceneExactPage(
   canvas: HTMLCanvasElement,
   scene: SceneGraph,
-  dpi = 300
+  dpi = 300,
+  options?: { readonly exactPhysicalRounding?: boolean }
 ): void {
   const scale = dpi / 72;
-  const pxW = Math.ceil(scene.widthPt * scale);
-  const pxH = Math.ceil(scene.heightPt * scale);
+  const pxW = options?.exactPhysicalRounding
+    ? Math.max(1, Math.round((scene.widthMm * dpi) / 25.4))
+    : Math.ceil(scene.widthPt * scale);
+  const pxH = options?.exactPhysicalRounding
+    ? Math.max(1, Math.round((scene.heightMm * dpi) / 25.4))
+    : Math.ceil(scene.heightPt * scale);
   canvas.width = pxW;
   canvas.height = pxH;
   const ctx = canvas.getContext('2d');
@@ -690,3 +696,59 @@ export function renderSceneExactPage(
     { dpr: 1, showPageFrame: false }
   );
 }
+
+/**
+ * Create a low-memory strip-by-strip Canvas 2D rasterizer compatible with `exportSceneToTiff`.
+ * Allocates at most ONE reusable strip canvas (`widthPx × maxStripHeight`) so 600 DPI exports
+ * never allocate multiple full-page canvases simultaneously in browser memory.
+ */
+export function createCanvasStripRasterizer(): (
+  scene: SceneGraph,
+  stripY: number,
+  stripHeight: number,
+  widthPx: number,
+  heightPx: number,
+  dpi: number
+) => Uint8ClampedArray {
+  let reusableCanvas: HTMLCanvasElement | null = null;
+  let reusableCtx: CanvasRenderingContext2D | null = null;
+
+  return (
+    scene: SceneGraph,
+    stripY: number,
+    stripHeight: number,
+    widthPx: number,
+    _heightPx: number,
+    dpi: number
+  ): Uint8ClampedArray => {
+    if (typeof document === 'undefined') {
+      throw new Error('Canvas strip rasterizer requires a browser DOM environment.');
+    }
+    if (!reusableCanvas) {
+      reusableCanvas = document.createElement('canvas');
+    }
+    if (reusableCanvas.width !== widthPx || reusableCanvas.height < stripHeight) {
+      reusableCanvas.width = widthPx;
+      reusableCanvas.height = stripHeight;
+      reusableCtx = reusableCanvas.getContext('2d', { willReadFrequently: true });
+    }
+    if (!reusableCtx) {
+      reusableCtx = reusableCanvas.getContext('2d', { willReadFrequently: true });
+    }
+    if (!reusableCtx) {
+      throw new Error('Could not acquire 2D canvas context for strip rasterization.');
+    }
+
+    const scale = dpi / 72;
+    renderSceneToCanvas(
+      reusableCtx,
+      scene,
+      widthPx,
+      stripHeight,
+      { scale, offsetX: 0, offsetY: -stripY },
+      { dpr: 1, showPageFrame: false }
+    );
+    return reusableCtx.getImageData(0, 0, widthPx, stripHeight).data;
+  };
+}
+

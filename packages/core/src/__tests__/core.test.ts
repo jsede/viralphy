@@ -70,6 +70,7 @@ import {
   translateCodon,
   validateSearchRegex,
   reconstructBranchTraitStates,
+  analyzeFocalTipSelection,
   type PhyloTree,
   type VphyViewState,
 } from '../index.js';
@@ -1609,11 +1610,11 @@ describe('v0.8 Integrity, .vphy v2 Stable Clades, Scoped Counts, Journal Registr
   const FIX_B_DIR = resolve(REPO_ROOT, 'qa/fixtures/v08_ambiguous_support_6');
   const FIX_C_DIR = resolve(REPO_ROOT, 'qa/fixtures/v08_dense_205_stress');
 
-  it('validates the static versioned Journal Registry (schemaVersion 1, revision 2026-12-22.1, Generic + 9 verified profiles)', () => {
+  it('validates the static versioned Journal Registry (schemaVersion 1, revision 2026-12-22.2, Generic + 12 verified profiles)', () => {
     expect(JOURNAL_REGISTRY.schemaVersion).toBe(1);
-    expect(JOURNAL_REGISTRY.revision).toBe('2026-12-22.1');
-    expect(JOURNAL_REGISTRY_REVISION).toBe('2026-12-22.1');
-    expect(validateJournalRegistry(JOURNAL_REGISTRY).profiles.length).toBe(10);
+    expect(JOURNAL_REGISTRY.revision).toBe('2026-12-22.2');
+    expect(JOURNAL_REGISTRY_REVISION).toBe('2026-12-22.2');
+    expect(validateJournalRegistry(JOURNAL_REGISTRY).profiles.length).toBe(13);
 
     const ids = listJournalProfiles().map((p) => p.id);
     expect(ids).toEqual([
@@ -1627,6 +1628,9 @@ describe('v0.8 Integrity, .vphy v2 Stable Clades, Scoped Counts, Journal Registr
       'asm',
       'plos-pathogens',
       'virus-evolution',
+      'embo',
+      'jem',
+      'science',
     ]);
 
     // Verify key publisher constraints & source verification dates
@@ -1658,12 +1662,13 @@ describe('v0.8 Integrity, .vphy v2 Stable Clades, Scoped Counts, Journal Registr
     expect(bmc.rules.strokePt?.min).toBe(0.25);
     expect(bmc.rules.strokePt?.minExclusive).toBe(true);
 
-    // ASM & Virus Evolution expose explicit stage toggles & honest working-master delivery notices
+    // ASM, Virus Evolution, and PLOS Pathogens expose stage toggles & v0.9 live LZW TIFF production support
     expect(getJournalProfile('asm').supportedStages.map((s) => s.id)).toEqual(['initial-review', 'revision']);
     expect(getJournalProfile('virus-evolution').supportedStages.map((s) => s.id)).toEqual(['review', 'production']);
     expect(getJournalProfile('virus-evolution').rules.widthPresetsMm).toBeUndefined();
     expect(getJournalProfile('virus-evolution').rules.ordinaryTextPt).toBeUndefined();
-    expect(getJournalProfile('plos-pathogens').isAdvisoryPrepTarget).toBe(true);
+    expect(getJournalProfile('plos-pathogens').isAdvisoryPrepTarget).toBe(false);
+    expect(getJournalProfile('plos-pathogens').rules.deliveryPolicy.supportsDirectTiff).toBe(true);
 
     // Profile spec diff helper detects rule updates
     const modifiedSpec = {
@@ -2004,10 +2009,260 @@ describe('v0.8 Integrity, .vphy v2 Stable Clades, Scoped Counts, Journal Registr
       lastLayoutMs: 8.4,
     });
     expect(techReport).toContain(VIRALPHY_BUILD_ID);
-    expect(techReport).toContain('2026-12-22.1');
+    expect(techReport).toContain('2026-12-22.2');
     expect(techReport).toContain('205');
     expect(techReport).not.toContain('SENTINEL_EXCLUDED_999');
     expect(techReport).not.toContain('S001');
     expect(techReport).not.toContain('/home/');
   });
 });
+
+describe('v0.9 12-Title Journal Registry, Focal Selection Honesty, Multi-Panel Captions & J14 Replay', () => {
+  const FIX_C_DIR = resolve(REPO_ROOT, 'qa/fixtures/v08_dense_205_stress');
+
+  it('verifies EMBO, JEM, Science, PLOS, Virus Evolution, and ASM v0.9 registry profiles & honest disclosures', () => {
+    const embo = getJournalProfile('embo');
+    expect(embo.sources.map((s) => s.id)).toEqual(['EM1', 'EM2']);
+    expect(embo.rules.widthPresetsMm).toEqual([87, 180]);
+    expect(embo.rules.maxHeightMm?.max).toBe(230);
+    expect(embo.rules.maxHeightMm?.captionEstimator).toBe('embo');
+    expect(embo.rules.panelIdRule?.uppercase).toBe(true);
+    expect(embo.rules.panelIdRule?.bold).toBe(true);
+    expect(embo.rules.strokePt?.min).toBe(0.3);
+    expect(embo.rules.strokePt?.lightOnDarkMinPt).toBe(0.4);
+    expect(embo.rules.deliveryPolicy.supportsDirectTiff).toBe(false);
+    expect(embo.rules.deliveryPolicy.flattenedTiffLimitationNote).toMatch(/layered Photoshop\/TIFF/i);
+
+    const jem = getJournalProfile('jem');
+    expect(jem.sources.map((s) => s.id)).toEqual(['JM1']);
+    expect(jem.rules.widthRangeMm?.max).toBe(177.8);
+    expect(jem.rules.widthRangeMm?.conservativeMetricMax).toBe(175);
+    expect(jem.rules.maxHeightMm?.max).toBe(228.6);
+    expect(jem.rules.maxHeightMm?.conservativeMetricMax).toBe(228);
+    expect(jem.rules.ordinaryTextPt?.min).toBe(8);
+    expect(jem.rules.ordinaryTextPt?.subscriptMinPt).toBe(5);
+    expect(jem.rules.strokePt?.min).toBe(0.5);
+    expect(jem.rules.strokePt?.max).toBe(1.0);
+    expect(jem.rules.strokePt?.appliesToLeaders).toBe(true);
+    expect(jem.rules.strokePt?.appliesToKeyBorders).toBe(true);
+    expect(jem.rules.basenamePolicy?.alphanumericOnly).toBe(true);
+    expect(jem.rules.deliveryPolicy.supportsDirectTiff).toBe(true);
+
+    const science = getJournalProfile('science');
+    expect(science.sources.map((s) => s.id)).toEqual(['SC1', 'SC2']);
+    expect(science.rules.layoutSources?.map((s) => s.id)).toEqual(['sc1', 'sc2']);
+    expect(science.rules.layoutSources?.[0]?.widthPresetsMm).toEqual([57, 121, 184]);
+    expect(science.rules.layoutSources?.[1]?.widthPresetsMm).toEqual([90, 183]);
+    expect(science.rules.ordinaryTextPt?.min).toBe(5);
+    expect(science.rules.ordinaryTextPt?.targetPt).toEqual([6, 9]);
+    expect(science.rules.panelIdRule?.exactPt).toBe(10);
+    expect(science.rules.panelIdRule?.uppercase).toBe(true);
+    expect(science.rules.strokePt?.min).toBe(0.28);
+    expect(science.rules.colorblindRedGreenCheck).toBeDefined();
+
+    // PLOS Pathogens & Virus Evolution live TIFF + ASM honest flattened TIFF / EPS disclosures
+    const plos = getJournalProfile('plos-pathogens');
+    expect(plos.rules.rasterPolicy?.bounds300).toEqual({ minWidthPx: 789, maxWidthPx: 2250, maxHeightPx: 2625 });
+    expect(plos.rules.rasterPolicy?.bounds600).toEqual({ minWidthPx: 1578, maxWidthPx: 4500, maxHeightPx: 5250 });
+    expect(plos.rules.maxFileSizeMb?.exactBoundaryReview).toBe(true);
+
+    const ve = getJournalProfile('virus-evolution');
+    expect(ve.rules.deliveryPolicy.byStage?.production?.status).toBe('passed');
+    expect(ve.rules.deliveryPolicy.byStage?.production?.defaultTiffDpi).toBe(600);
+
+    const asm = getJournalProfile('asm');
+    expect(asm.rules.deliveryPolicy.byStage?.revision?.status).toBe('working-master');
+    expect(asm.rules.deliveryPolicy.byStage?.revision?.flattenedTiffLimitationNote).toMatch(/does NOT preserve live editable text/i);
+    expect(asm.rules.deliveryPolicy.epsUnsupportedNote).toMatch(/EPS/i);
+
+    // EID defaults to Separate Panels (.zip)
+    expect(getJournalProfile('eid').rules.packagingDefault).toBe('separate-zip');
+  });
+
+  it('analyzeFocalTipSelection detects monophyly accurately and NEVER drops intervening tips for scattered selections', () => {
+    const tree = parseNewick(readFileSync(resolve(FIX_C_DIR, 'tree.nwk'), 'utf-8'));
+    const meta = parseMetadataTable(readFileSync(resolve(FIX_C_DIR, 'metadata.tsv'), 'utf-8'), tree);
+
+    // Monophyletic 37-tip clade S081..S117
+    const monoTips = Array.from({ length: 37 }, (_, k) => `S${String(81 + k).padStart(3, '0')}`);
+    const monoAnalysis = analyzeFocalTipSelection(tree, monoTips);
+    expect(monoAnalysis.isMonophyletic).toBe(true);
+    expect(monoAnalysis.monophyleticNodeIndex).not.toBeNull();
+    expect(monoAnalysis.mrcaContainsInterveningTips).toBe(false);
+    expect(monoAnalysis.recommendedInsetTipIds).toHaveLength(37);
+
+    // Scattered paraphyletic/polyphyletic selection (e.g., all NSW tips across multiple clades)
+    const nswTips: string[] = [];
+    for (const idx of tree.tipIndices) {
+      const name = tree.names[idx]!;
+      if (meta.rowsByTipName[name]?.state === 'NSW') nswTips.push(name);
+    }
+    expect(nswTips.length).toBeGreaterThan(10);
+    const scattered = analyzeFocalTipSelection(tree, nswTips);
+    expect(scattered.isMonophyletic).toBe(false);
+    expect(scattered.monophyleticNodeIndex).toBeNull();
+    expect(scattered.mrcaContainsInterveningTips).toBe(true);
+    // MRCA MUST retain ALL intervening non-focal tips (strictly larger than nswTips alone!)
+    expect(scattered.mrcaDescendantTipNames.length).toBeGreaterThan(nswTips.length);
+  });
+
+  it('generates multi-panel Overview+Inset caption clauses, persists multiPanel in .vphy v2, strips identifying fields in Style Template, and supports J14 2026-12-22.1 replay', () => {
+    const cap = generateStructuredCaption({
+      tipCount: 205,
+      collapsedCladeCount: 0,
+      layoutMode: 'rectangular',
+      branchGeometry: 'orthogonal',
+      widthMm: 183,
+      heightMm: 170,
+      branchUnit: 'substitutions',
+      branchUnitConfirmed: true,
+      showScaleBar: true,
+      scaleBarLengthValue: 0.01,
+      supportDisplayMode: 'node-dots',
+      supportType: 'bootstrap',
+      supportScale: '0-100',
+      supportThreshold: 70,
+      hasHpdBars: false,
+      palette: 'nature-editorial',
+      visibleTrackColumns: ['state'],
+      branchMutationMode: 'off',
+      branchMutationFilter: 'nonsyn-aa',
+      branchMutationSynapomorphiesOnly: true,
+      branchMutationMaxPerBranch: 3,
+      genomeTrackMode: 'off',
+      multiPanelInfo: {
+        panelALabel: 'a',
+        panelBLabel: 'b',
+        panelATipCount: 205,
+        panelBTipCount: 37,
+        panelAScaleBar: 0.01,
+        panelBScaleBar: 0.002,
+        hasIndependentScaleBars: true,
+        focalLabel: 'λ-Focal',
+        isScatteredFocal: false,
+      },
+    });
+    expect(cap.text).toContain('Panel a');
+    expect(cap.text).toContain('Panel b');
+    expect(cap.text).toContain('205');
+    expect(cap.text).toContain('37');
+    expect(cap.text).toContain('independent scale bar');
+
+    // .vphy v2 multiPanel round-trip & Style Template stripping
+    const rawTreeText = readFileSync(resolve(FIX_C_DIR, 'tree.nwk'), 'utf-8');
+    const tree = parseNewick(rawTreeText);
+    const focalTips = Array.from({ length: 37 }, (_, k) => `S${String(81 + k).padStart(3, '0')}`);
+    const mpView: VphyViewState = {
+      layoutMode: 'rectangular',
+      journalPreset: 'custom',
+      journalProfileId: 'plos-pathogens',
+      journalStage: null,
+      journalLayoutSource: null,
+      widthMm: 132,
+      heightMm: 145,
+      multiPanel: {
+        mode: 'overview-inset',
+        orientation: 'side-by-side',
+        splitRatio: 0.38,
+        panelLetterStyle: 'lowercase',
+        insetCladeTipIds: focalTips,
+        overviewHighlightTipIds: focalTips,
+        focalLabel: 'λ-Focal',
+        insetShowTracks: true,
+        insetShowMutations: false,
+      },
+      exportPackaging: {
+        mode: 'separate-zip',
+        figureNumber: 2,
+        manuscriptId: 'EID-26-0123',
+        revisionSuffix: 'R1',
+      },
+      ladderize: 'none',
+      collapsedNodeIds: [],
+      showTipLabels: true,
+      showHpdBars: false,
+      showNodeSupports: true,
+      showScaleBar: true,
+      showLegends: true,
+      supportThreshold: 0.7,
+      showSnpTrack: false,
+      snpTrackMode: 'nt',
+      genomeWindow: null,
+      showGenomeMap: false,
+      showRecombination: false,
+      tracks: [],
+      searchQuery: '',
+      selectedNodeId: null,
+      highlightedTipIds: [],
+      showTempEstPanel: false,
+      showCladeInspector: false,
+    };
+
+    const stable = extractStableAnnotations(tree, {
+      collapsedNodeIds: [],
+      pinnedMutationNodeIds: [],
+      customCladeLabels: {},
+      focalTipIds: [],
+      insetCladeTipIds: focalTips,
+      overviewHighlightTipIds: focalTips,
+    });
+    expect(stable.insetCladeTipIds).toHaveLength(37);
+
+    // J14: Simulate a v0.8 session saved under revision '2026-12-22.1' with old PLOS working-master spec
+    const latestPlos = getJournalProfile('plos-pathogens');
+    const savedV08PlosSpec = {
+      ...latestPlos,
+      isAdvisoryPrepTarget: true,
+      rules: {
+        ...latestPlos.rules,
+        rasterPolicy: undefined,
+        basenamePolicy: undefined,
+        deliveryPolicy: {
+          preferredRoute: 'TIFF / EPS (external conversion required)',
+          status: 'working-master' as const,
+          note: 'v0.8 advisory working master',
+          sourceId: 'PP1',
+        },
+      },
+    };
+    const v08Saved = createVphySessionV2({
+      name: 'Legacy_v08_PLOS',
+      viewState: mpView,
+      originalTipIds: getOriginalTipIds(tree),
+      topologyOps: [],
+      stableAnnotations: stable,
+      embeddedData: { treeText: rawTreeText, treeFormat: 'newick' },
+      journalProfile: {
+        profileId: 'plos-pathogens',
+        revision: '2026-12-22.1',
+        stage: null,
+        localOverrides: [],
+        savedProfileSpec: savedV08PlosSpec,
+      },
+    });
+    const parsedLegacy = parseVphySession(serializeVphySession(v08Saved));
+    expect(isVphySessionV2(parsedLegacy)).toBe(true);
+    if (!isVphySessionV2(parsedLegacy)) throw new Error('Expected v2');
+    expect(parsedLegacy.journalProfile?.revision).toBe('2026-12-22.1');
+    expect(parsedLegacy.journalProfile?.savedProfileSpec?.rules.deliveryPolicy.status).toBe('working-master');
+    expect(parsedLegacy.viewState.multiPanel?.mode).toBe('overview-inset');
+    expect(parsedLegacy.stableAnnotations.insetCladeTipIds).toHaveLength(37);
+
+    // Compare saved 2026-12-22.1 rules against live 2026-12-22.2 registry: surfaces exact non-destructive diffs!
+    const diffs = compareJournalProfileSpecs(parsedLegacy.journalProfile!.savedProfileSpec!, latestPlos);
+    expect(diffs.some((d) => d.field === 'deliveryPolicy')).toBe(true);
+    expect(diffs.some((d) => d.field === 'rasterPolicy')).toBe(true);
+    expect(diffs.some((d) => d.field === 'basenamePolicy')).toBe(true);
+
+    // Style template strips all identifying inset tip IDs, focalLabel, and manuscript IDs
+    const tpl = createStyleTemplateVphy('Legacy_v08_PLOS', mpView);
+    const tplJson = serializeVphySession(tpl);
+    expect(tpl.viewState.multiPanel?.insetCladeTipIds).toEqual([]);
+    expect(tpl.viewState.multiPanel?.focalLabel).toBeNull();
+    expect(tpl.viewState.exportPackaging?.manuscriptId).toBeNull();
+    expect(tplJson).not.toContain('S081');
+    expect(tplJson).not.toContain('EID-26-0123');
+    expect(tplJson).not.toContain('λ-Focal');
+  });
+});
+

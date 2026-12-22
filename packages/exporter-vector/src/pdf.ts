@@ -228,7 +228,7 @@ export async function exportSceneToPdf(
         Title: options.title ?? 'viralphy Figure',
         Author: options.author ?? 'viralphy (client-side phylogenetics workbench)',
         Subject: options.subject ?? `${scene.layoutMode} (${scene.widthMm}x${scene.heightMm} mm)`,
-        Creator: 'viralphy v0.8',
+        Creator: 'viralphy v0.9',
         Producer: 'viralphy SceneGraph -> PDFKit TrueType Vector Writer',
       },
     });

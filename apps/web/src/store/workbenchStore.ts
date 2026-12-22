@@ -6,6 +6,7 @@
 
 import { create } from 'zustand';
 import {
+  analyzeFocalTipSelection,
   buildPrivacySafeTechReport,
   compareJournalProfileSpecs,
   computeScopedCounts,
@@ -28,6 +29,7 @@ import {
   serializeVphySession,
   shouldAutoEnableMetadataColumn,
   validateSearchRegex,
+  VIRALPHY_BUILD_ID,
   type AlignmentAlphabet,
   type AlignmentData,
   type BranchColorMode,
@@ -39,6 +41,7 @@ import {
   type EditorialPaletteId,
   type EditorialPresetId,
   type EmbeddedDataDisclosureSummary,
+  type ExportPackagingConfig,
   type FigureCaptionInput,
   type GenomeFeature,
   type GenomeTrackMode,
@@ -48,10 +51,14 @@ import {
   type JournalRuleOverride,
   type LollipopPosition,
   type MetadataTable,
+  type MultiPanelConfig,
+  type MultiPanelOrientation,
   type ParsimonyResult,
   type PhyloTree,
+  type ProofingMode,
   type RecombinationInterval,
   type RootOptimizationObjective,
+  type ScienceLayoutSourceId,
   type ScopedViewCounts,
   type SnpTrackMode,
   type SpotlightTrackLayout,
@@ -61,6 +68,8 @@ import {
   type SupportScale,
   type SupportType,
   type TempEstResult,
+  type TiffColorMode,
+  type TiffCompressionMode,
   type TipAlignment,
   type TipFontSizePreset,
   type TipLabelFormatConfig,
@@ -75,18 +84,33 @@ import {
 import {
   buildCategoryColorMap,
   buildSceneGraph,
+  buildSeparatePanels,
   buildSourceCategoryColorMap,
+  buildSupplementaryAtlas,
   evaluateJournalPreflight,
   extractDebugSceneSnapshot,
   isBinaryFlagColumn,
   JOURNAL_PRESETS,
+  pickDefaultInsetClade,
   type DebugSceneSnapshot,
   type JournalPreflightReport,
+  type LayoutInput,
   type PreflightQuickActionId,
+  type RasterExportMetrics,
   type SceneGraph,
 } from '@viralphy/scene-graph';
-import { renderSceneExactPage } from '@viralphy/renderer-canvas';
-import { exportSceneToPdf, exportSceneToPngBlob, exportSceneToSvg } from '@viralphy/exporter-vector';
+import { createCanvasStripRasterizer, renderSceneExactPage } from '@viralphy/renderer-canvas';
+import {
+  buildPublicationFilenames,
+  computePhysicalPixelDimensions,
+  createZipArchive,
+  exportSceneToPdf,
+  exportSceneToPngBytes,
+  exportSceneToSvg,
+  exportSceneToTiff,
+  type TiffExportProgress,
+  type ZipArchiveEntry,
+} from '@viralphy/exporter-vector';
 import { phyloWorker } from '../worker/client.js';
 import { getBuiltInDemos, type BuiltInDemoDataset } from '../demos/datasets.js';
 import { detectDroppedFileKind, triggerBlobDownload } from '../utils/files.js';
@@ -174,6 +198,14 @@ export interface WorkbenchState {
   vphyRestoreWarnings: readonly string[];
   /** Last exported PDF byte size (if exported in this session) for file-size preflight checks */
   lastExportPdfBytes: number | null;
+  /** Last exported raster metrics (TIFF/PNG) for live pixel-bound & file-size preflight checks */
+  lastExportRasterMetrics: RasterExportMetrics | null;
+  /** Non-destructive interactive canvas colour-vision / greyscale proofing mode */
+  proofingMode: ProofingMode;
+  /** Dismiss state for Automatic Overview+Inset suggestion pill */
+  insetSuggestionDismissed: boolean;
+  /** Live strip-based TIFF export progress (null when idle) */
+  tiffExportProgress: TiffExportProgress | null;
   /** True once user or inferred metadata confirmed branch units */
   branchUnitConfirmed: boolean;
 
@@ -195,12 +227,25 @@ export interface WorkbenchState {
   applyEditorialPreset: (preset: Exclude<EditorialPresetId, 'custom'>) => void;
   clearSelections: () => void;
   setViewportFitMode: (mode: ViewportFitMode) => void;
+  setProofingMode: (mode: ProofingMode) => void;
+  dismissInsetSuggestion: () => void;
+  enableOverviewInset: (options?: {
+    cladeTipIds?: readonly string[];
+    focalLabel?: string | null;
+    overviewHighlightTipIds?: readonly string[];
+    orientation?: MultiPanelOrientation;
+  }) => void;
+  disableOverviewInset: () => void;
+  updateMultiPanel: (patch: Partial<MultiPanelConfig>) => void;
+  setInsetCladeFromNode: (nodeId: number) => void;
   setJournalPreset: (preset: JournalPresetId) => void;
   selectJournalProfile: (profileId: JournalProfileId) => void;
   applyJournalSuggestedSizes: () => void;
   keepJournalSettings: () => void;
   undoJournalProfileChange: () => void;
   setJournalStage: (stageId: string | null) => void;
+  setJournalLayoutSource: (sourceId: ScienceLayoutSourceId | null) => void;
+  setExportPackaging: (patch: Partial<ExportPackagingConfig>) => void;
   setJournalRuleOverride: (override: JournalRuleOverride) => void;
   removeJournalRuleOverride: (ruleId: string) => void;
   getSavedJournalDiffs: () => readonly JournalProfileDiffItem[];
@@ -252,6 +297,13 @@ export interface WorkbenchState {
   exportPdf: () => Promise<void>;
   exportSvg: () => void;
   exportPng: (dpi?: number) => Promise<void>;
+  exportTiff: (options?: {
+    dpi?: number;
+    colorMode?: TiffColorMode;
+    compression?: TiffCompressionMode;
+  }) => Promise<void>;
+  cancelTiffExport: () => void;
+  exportSupplementaryAtlas: () => Promise<void>;
   exportTreeFile: (format: 'newick' | 'nexus') => Promise<void>;
   saveSessionVphy: (embedData?: boolean) => void;
   saveStyleTemplateVphy: () => void;
@@ -263,7 +315,14 @@ const DEFAULT_VIEW_STATE: VphyViewState = {
   journalPreset: 'double-column',
   journalProfileId: 'generic',
   journalStage: null,
+  journalLayoutSource: null,
   journalRuleOverrides: [],
+  emboCaptionLinesOverride: null,
+  emboCaptionHeightMmOverride: null,
+  multiPanel: null,
+  exportPackaging: { mode: 'composite', figureNumber: 1 },
+  tiffDpi: 300,
+  tiffColorMode: 'rgb',
   widthMm: 174,
   heightMm: 125,
   autoFitHeight: false,
@@ -509,11 +568,21 @@ declare global {
         viewRevision: number;
         journalProfileId: JournalProfileId;
         journalStage: string | null;
+        journalLayoutSource: ScienceLayoutSourceId | null;
         spotlightTrackLayout: SpotlightTrackLayout;
         studyIsolateCount: number;
         preflightStatus: string | null;
         vphyRestoreWarnings: readonly string[];
         hasJournalRevisionUpdate: boolean;
+        multiPanelActive: boolean;
+        multiPanelOrientation: MultiPanelOrientation | null;
+        multiPanelPanelBTips: number;
+        multiPanelIndependentScales: boolean;
+        insetSuggested: boolean;
+        proofingMode: ProofingMode;
+        packagingMode: 'composite' | 'separate-zip';
+        tiffDpi: number;
+        tiffColorMode: TiffColorMode;
         scopedCounts: ScopedViewCounts;
       };
       getExportSceneSnapshot: () => DebugSceneSnapshot | null;
@@ -540,6 +609,24 @@ declare global {
       keepJournalSettings: () => void;
       undoJournalProfileChange: () => void;
       setJournalStage: (stageId: string | null) => void;
+      setJournalLayoutSource: (sourceId: ScienceLayoutSourceId | null) => void;
+      setExportPackaging: (patch: Partial<ExportPackagingConfig>) => void;
+      enableOverviewInset: (options?: {
+        cladeTipIds?: readonly string[];
+        focalLabel?: string | null;
+        overviewHighlightTipIds?: readonly string[];
+        orientation?: MultiPanelOrientation;
+      }) => void;
+      disableOverviewInset: () => void;
+      updateMultiPanel: (patch: Partial<MultiPanelConfig>) => void;
+      setProofingMode: (mode: ProofingMode) => void;
+      exportTiff: (options?: {
+        dpi?: number;
+        colorMode?: TiffColorMode;
+        compression?: TiffCompressionMode;
+      }) => Promise<void>;
+      cancelTiffExport: () => void;
+      exportSupplementaryAtlas: () => Promise<void>;
       updateViewState: (patch: Partial<VphyViewState>) => void;
       pinTransientSpotlightSamples: () => void;
       applyEditorialPreset: (preset: Exclude<EditorialPresetId, 'custom'>) => void;
@@ -548,6 +635,7 @@ declare global {
 }
 
 interface SceneSourceState {
+  datasetName?: string;
   sourceTree?: PhyloTree | null;
   tree: PhyloTree | null;
   metadata: MetadataTable | null;
@@ -560,6 +648,7 @@ interface SceneSourceState {
   sourceCategoryColors?: Readonly<Record<string, Readonly<Record<string, string>>>>;
   savedSessionJournalMeta?: VphyJournalSessionMeta | null;
   lastExportPdfBytes?: number | null;
+  lastExportRasterMetrics?: RasterExportMetrics | null;
   branchUnitConfirmed?: boolean;
   fullTreeSnapshot?: FullTreeSnapshot | null;
   viewState: VphyViewState;
@@ -598,6 +687,16 @@ function resolveEffectiveJournalProfile(state: SceneSourceState) {
     return saved.savedProfileSpec;
   }
   return getJournalProfile(profileId);
+}
+
+function computeExportBasenameForState(state: SceneSourceState): string {
+  const names = buildPublicationFilenames({
+    formatExt: state.viewState.journalProfileId === 'plos-pathogens' ? 'tif' : 'pdf',
+    journalProfileId: state.viewState.journalProfileId ?? 'generic',
+    packaging: state.viewState.exportPackaging ?? null,
+    datasetName: state.datasetName,
+  });
+  return names.basename;
 }
 
 function buildCaptionInputFromState(
@@ -661,13 +760,28 @@ function buildCaptionInputFromState(
             fullTreeTips: fullTipCount,
           }
         : null,
+    multiPanelInfo: sc.multiPanel
+      ? {
+          panelALabel: sc.multiPanel.panelA.label,
+          panelBLabel: sc.multiPanel.panelB.label,
+          panelATipCount: sc.multiPanel.panelA.tipCount,
+          panelBTipCount: sc.multiPanel.panelB.tipCount,
+          panelAScaleBar: sc.multiPanel.panelA.scaleBarLengthValue,
+          panelBScaleBar: sc.multiPanel.panelB.scaleBarLengthValue,
+          hasIndependentScaleBars: sc.multiPanel.hasIndependentScaleBars,
+          focalLabel: sc.multiPanel.focalLabel,
+          isScatteredFocal: sc.multiPanel.isScatteredFocal,
+          overviewHighlightRegionCount: sc.multiPanel.overviewHighlightRegionCount,
+          panelBContainsInterveningTips: sc.multiPanel.panelB.containsInterveningTips,
+        }
+      : null,
   };
 }
 
-function buildSceneForState(
+function buildLayoutInputForState(
   state: SceneSourceState,
   options?: { forExport?: boolean; includeSelections?: boolean }
-): SceneGraph | null {
+): LayoutInput | null {
   if (!state.tree) return null;
   const vs = state.viewState;
   const forExport = Boolean(options?.forExport);
@@ -698,7 +812,15 @@ function buildSceneForState(
   const effectiveGenomeTrack: GenomeTrackMode =
     vs.genomeTrackMode ?? (vs.showSnpTrack ? 'snp-matrix' : 'off');
 
-  return buildSceneGraph({
+  const activeProfile = resolveEffectiveJournalProfile(state);
+  const journalPanelLetterStyle: 'lowercase' | 'uppercase' =
+    activeProfile.rules.panelIdRule?.lowercase
+      ? 'lowercase'
+      : activeProfile.rules.panelIdRule?.uppercase || activeProfile.defaults.panelLetterStyle === 'uppercase'
+        ? 'uppercase'
+        : 'lowercase';
+
+  return {
     tree: state.tree,
     metadata: state.metadata,
     alignment: state.alignment,
@@ -779,7 +901,18 @@ function buildSceneForState(
     highlightedTipIds,
     searchMatchedTipIds,
     dateByTipName: state.dateByTipName,
-  });
+    multiPanel: vs.multiPanel ?? null,
+    journalPanelLetterStyle,
+  };
+}
+
+function buildSceneForState(
+  state: SceneSourceState,
+  options?: { forExport?: boolean; includeSelections?: boolean }
+): SceneGraph | null {
+  const layoutInput = buildLayoutInputForState(state, options);
+  if (!layoutInput) return null;
+  return buildSceneGraph(layoutInput);
 }
 
 function recomputeScene(state: SceneSourceState): {
@@ -853,14 +986,21 @@ function recomputeScene(state: SceneSourceState): {
       scene,
       profile,
       stageId: state.viewState.journalStage ?? profile.defaultStage ?? null,
+      layoutSourceId: state.viewState.journalLayoutSource ?? null,
       ruleOverrides: state.viewState.journalRuleOverrides ?? [],
       activeTipCount: state.tree.tipCount,
       sourceTipCount: (state.sourceTree ?? state.fullTreeSnapshot?.tree ?? state.tree).tipCount,
       branchUnitConfirmed: state.branchUnitConfirmed !== false && scene.effectiveBranchUnit !== 'unknown',
       showScaleBar: state.viewState.showScaleBar,
       supportDisplayMode: scene.supportDisplayMode,
+      captionText: caption.text,
       captionWordCount: caption.wordCount,
+      emboCaptionLinesOverride: state.viewState.emboCaptionLinesOverride ?? null,
+      emboCaptionHeightMmOverride: state.viewState.emboCaptionHeightMmOverride ?? null,
       estimatedPdfBytes: state.lastExportPdfBytes ?? null,
+      exportBasename: computeExportBasenameForState(state),
+      targetTiffDpi: state.viewState.tiffDpi ?? profile.defaults.tiffDpi ?? 300,
+      rasterExportMetrics: state.lastExportRasterMetrics ?? null,
       spotlightTransientCount: transientSpotlightCount,
       exportMode: state.viewState.exportIncludeSelections ? 'Current View' : 'Clean Figure',
     });
@@ -873,6 +1013,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
   // Monotonic async operation tokens guarding against stale/late Web Worker replies
   let latestTreeOpToken = 0;
   let latestSearchToken = 0;
+  let activeTiffAbort: AbortController | null = null;
 
   // Attach QA helper hooks once in browser
   if (typeof window !== 'undefined') {
@@ -940,11 +1081,21 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           viewRevision: s.viewRevision,
           journalProfileId: s.viewState.journalProfileId ?? 'generic',
           journalStage: s.viewState.journalStage ?? null,
+          journalLayoutSource: s.viewState.journalLayoutSource ?? null,
           spotlightTrackLayout: s.viewState.spotlightTrackLayout ?? 'callout-cells',
           studyIsolateCount: s.scene?.studyIsolateCount ?? 0,
           preflightStatus: s.preflightReport?.overallStatus ?? null,
           vphyRestoreWarnings: s.vphyRestoreWarnings,
           hasJournalRevisionUpdate,
+          multiPanelActive: Boolean(s.scene?.multiPanel),
+          multiPanelOrientation: s.scene?.multiPanel?.orientation ?? null,
+          multiPanelPanelBTips: s.scene?.multiPanel?.panelB.tipCount ?? 0,
+          multiPanelIndependentScales: Boolean(s.scene?.multiPanel?.hasIndependentScaleBars),
+          insetSuggested: Boolean(s.scene?.insetSuggestion?.suggested),
+          proofingMode: s.proofingMode,
+          packagingMode: s.viewState.exportPackaging?.mode ?? 'composite',
+          tiffDpi: s.viewState.tiffDpi ?? 300,
+          tiffColorMode: s.viewState.tiffColorMode ?? 'rgb',
           scopedCounts: s.scopedCounts,
         };
       },
@@ -982,6 +1133,15 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       keepJournalSettings: () => get().keepJournalSettings(),
       undoJournalProfileChange: () => get().undoJournalProfileChange(),
       setJournalStage: (stageId: string | null) => get().setJournalStage(stageId),
+      setJournalLayoutSource: (sourceId: ScienceLayoutSourceId | null) => get().setJournalLayoutSource(sourceId),
+      setExportPackaging: (patch: Partial<ExportPackagingConfig>) => get().setExportPackaging(patch),
+      enableOverviewInset: (opts) => get().enableOverviewInset(opts),
+      disableOverviewInset: () => get().disableOverviewInset(),
+      updateMultiPanel: (patch) => get().updateMultiPanel(patch),
+      setProofingMode: (mode: ProofingMode) => get().setProofingMode(mode),
+      exportTiff: (opts) => get().exportTiff(opts),
+      cancelTiffExport: () => get().cancelTiffExport(),
+      exportSupplementaryAtlas: () => get().exportSupplementaryAtlas(),
       updateViewState: (patch: Partial<VphyViewState>) => get().updateViewState(patch),
       pinTransientSpotlightSamples: () => get().pinTransientSpotlightSamples(),
       applyEditorialPreset: (preset: Exclude<EditorialPresetId, 'custom'>) => get().applyEditorialPreset(preset),
@@ -1066,6 +1226,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     savedSessionJournalMeta: null,
     vphyRestoreWarnings: [],
     lastExportPdfBytes: null,
+    lastExportRasterMetrics: null,
+    proofingMode: 'normal',
+    insetSuggestionDismissed: false,
+    tiffExportProgress: null,
     branchUnitConfirmed: false,
 
     rawTexts: null,
@@ -1082,6 +1246,135 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     dismissVphyWarnings: () => set({ vphyRestoreWarnings: [] }),
     setViewportFitMode: (viewportFitMode) => set({ viewportFitMode }),
     setEmbedDataInVphy: (embedDataInVphy) => set({ embedDataInVphy }),
+    setProofingMode: (proofingMode) => {
+      set({ proofingMode });
+      if (proofingMode !== 'normal') {
+        showToast(`View Proofing: ${proofingMode} (preview only — exports keep original RGB unless Greyscale TIFF is chosen)`);
+      }
+    },
+    dismissInsetSuggestion: () => set({ insetSuggestionDismissed: true }),
+
+    enableOverviewInset: (options) => {
+      const s = get();
+      if (!s.tree) return;
+      const tree = s.tree;
+      let cladeTipIds = options?.cladeTipIds ? [...options.cladeTipIds] : [];
+      let overviewHighlightTipIds = options?.overviewHighlightTipIds
+        ? [...options.overviewHighlightTipIds]
+        : undefined;
+      let focalLabel = options?.focalLabel ?? null;
+
+      if (cladeTipIds.length === 0) {
+        // 1. Check active inset suggestion
+        if (s.scene?.insetSuggestion && s.scene.insetSuggestion.recommendedCladeTipIds.length >= 2) {
+          cladeTipIds = [...s.scene.insetSuggestion.recommendedCladeTipIds];
+          focalLabel = focalLabel ?? s.scene.insetSuggestion.focalLabel;
+        } else if (
+          s.viewState.selectedNodeId !== null &&
+          s.viewState.selectedNodeId >= 0 &&
+          s.viewState.selectedNodeId < tree.nodeCount &&
+          !tree.isTip[s.viewState.selectedNodeId] &&
+          s.viewState.selectedNodeId !== tree.rootIndex
+        ) {
+          cladeTipIds = [...getDescendantTipIds(tree, s.viewState.selectedNodeId)];
+          focalLabel =
+            focalLabel ??
+            s.viewState.customCladeLabels?.[s.viewState.selectedNodeId] ??
+            `Clade (${cladeTipIds.length} tips)`;
+        } else if (s.viewState.spotlight?.mode === 'metadata' && s.viewState.spotlight.column && s.metadata) {
+          const col = s.viewState.spotlight.column;
+          const valSet = new Set(s.viewState.spotlight.values ?? []);
+          const matchedNames: string[] = [];
+          for (let i = 0; i < tree.nodeCount; i++) {
+            if (!tree.isTip[i]) continue;
+            const name = tree.names[i] ?? '';
+            const raw = s.metadata.rowsByTipName[name]?.[col];
+            if (raw !== null && raw !== undefined && valSet.has(String(raw))) {
+              matchedNames.push(name);
+            }
+          }
+          if (matchedNames.length >= 2) {
+            const analysis = analyzeFocalTipSelection(tree, matchedNames);
+            overviewHighlightTipIds = matchedNames;
+            cladeTipIds =
+              analysis.recommendedInsetTipIds.length >= 2
+                ? [...analysis.recommendedInsetTipIds]
+                : [...analysis.mrcaDescendantTipNames];
+            focalLabel = focalLabel ?? `${col}: ${(s.viewState.spotlight.values ?? []).join(', ')}`;
+          }
+        }
+
+        if (cladeTipIds.length < 2) {
+          const picked = pickDefaultInsetClade(tree, {
+            metadata: s.metadata,
+            spotlight: s.viewState.spotlight,
+            focalTipIds: new Set(s.viewState.focalTipIds ?? []),
+          });
+          if (picked.tipIds.length >= 2) {
+            cladeTipIds = [...picked.tipIds];
+            focalLabel = focalLabel ?? picked.label;
+          }
+        }
+      }
+
+      const prevMp = s.viewState.multiPanel;
+      const nextMp: MultiPanelConfig = {
+        mode: 'overview-inset',
+        orientation: options?.orientation ?? prevMp?.orientation ?? 'side-by-side',
+        splitRatio: prevMp?.splitRatio ?? 0.38,
+        panelLetterStyle: prevMp?.panelLetterStyle ?? 'auto',
+        insetCladeTipIds: cladeTipIds,
+        overviewHighlightTipIds: overviewHighlightTipIds ?? prevMp?.overviewHighlightTipIds,
+        focalLabel: focalLabel ?? prevMp?.focalLabel ?? null,
+        insetShowTracks: prevMp?.insetShowTracks ?? true,
+        insetShowMutations: prevMp?.insetShowMutations ?? false,
+      };
+      s.updateViewState({ multiPanel: nextMp });
+      set({ insetSuggestionDismissed: false });
+      showToast(`Enabled Overview + Inset (Panel A overview + Panel B ${cladeTipIds.length}-tip magnified inset)`);
+    },
+
+    disableOverviewInset: () => {
+      const s = get();
+      if (!s.viewState.multiPanel || s.viewState.multiPanel.mode === 'single') return;
+      s.updateViewState({
+        multiPanel: {
+          ...s.viewState.multiPanel,
+          mode: 'single',
+        },
+      });
+      showToast('Switched back to Single Panel composition');
+    },
+
+    updateMultiPanel: (patch) => {
+      const s = get();
+      const base: MultiPanelConfig = s.viewState.multiPanel ?? {
+        mode: 'overview-inset',
+        orientation: 'side-by-side',
+        splitRatio: 0.38,
+        panelLetterStyle: 'auto',
+        insetCladeTipIds: [],
+        insetShowTracks: true,
+        insetShowMutations: false,
+      };
+      s.updateViewState({ multiPanel: { ...base, ...patch } });
+    },
+
+    setInsetCladeFromNode: (nodeId) => {
+      const s = get();
+      if (!s.tree || s.tree.isTip[nodeId] || nodeId === s.tree.rootIndex) return;
+      const tipIds = getDescendantTipIds(s.tree, nodeId);
+      if (tipIds.length < 2) {
+        showToast('Select an internal clade with at least 2 tips for Panel B inset');
+        return;
+      }
+      const label = s.viewState.customCladeLabels?.[nodeId]?.trim() || `Clade (${tipIds.length} tips)`;
+      s.enableOverviewInset({
+        cladeTipIds: tipIds,
+        overviewHighlightTipIds: tipIds,
+        focalLabel: label,
+      });
+    },
 
     loadDemo: async (demoId) => {
       const demo = getBuiltInDemos().find((d) => d.id === demoId);
@@ -1492,6 +1785,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           let resolvedFocalTipIds: readonly number[] = session.viewState.focalTipIds ?? [];
           let resolvedStudyIsolates: StudyIsolatesConfig | null =
             session.viewState.studyIsolates ?? { mode: 'off' };
+          let resolvedMultiPanel: MultiPanelConfig | null = session.viewState.multiPanel ?? null;
 
           if (isV2) {
             const annResolved = resolveStableAnnotations(activeTree, session.stableAnnotations);
@@ -1506,6 +1800,19 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
               resolvedStudyIsolates = {
                 mode: 'pinned',
                 tipIds: annResolved.studyIsolateTipIds,
+              };
+            }
+            if (resolvedMultiPanel && resolvedMultiPanel.mode === 'overview-inset') {
+              resolvedMultiPanel = {
+                ...resolvedMultiPanel,
+                insetCladeTipIds:
+                  annResolved.insetCladeTipIds.length > 0
+                    ? annResolved.insetCladeTipIds
+                    : resolvedMultiPanel.insetCladeTipIds,
+                overviewHighlightTipIds:
+                  annResolved.overviewHighlightTipIds.length > 0
+                    ? annResolved.overviewHighlightTipIds
+                    : resolvedMultiPanel.overviewHighlightTipIds,
               };
             }
           }
@@ -1540,6 +1847,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             customCladeLabels: resolvedCustomLabels,
             focalTipIds: resolvedFocalTipIds,
             studyIsolates: resolvedStudyIsolates,
+            multiPanel: resolvedMultiPanel,
             searchQuery: isV2 ? session.persistentSearchQuery : session.viewState.searchQuery,
             selectedNodeId: null,
             highlightedTipIds: [],
@@ -2396,6 +2704,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       const undoSnapshot: Partial<VphyViewState> = {
         journalProfileId: prevProfileId,
         journalStage: s.viewState.journalStage ?? null,
+        journalLayoutSource: s.viewState.journalLayoutSource ?? null,
         journalPreset: s.viewState.journalPreset,
         widthMm: s.viewState.widthMm,
         heightMm: s.viewState.heightMm,
@@ -2410,6 +2719,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         horizontalTrackHeaders: s.viewState.horizontalTrackHeaders ?? false,
         supportDisplayMode: s.viewState.supportDisplayMode ?? 'node-dots',
         showNodeSupports: s.viewState.showNodeSupports,
+        exportPackaging: s.viewState.exportPackaging,
+        tiffDpi: s.viewState.tiffDpi,
       };
 
       const savedGenericDims =
@@ -2433,6 +2744,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           ...s.viewState,
           journalProfileId: 'generic',
           journalStage: null,
+          journalLayoutSource: null,
           journalPreset: restoredDims.journalPreset,
           widthMm: restoredDims.widthMm,
           heightMm: restoredDims.heightMm,
@@ -2446,6 +2758,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           ...s,
           savedSessionJournalMeta: null,
           lastExportPdfBytes: null,
+          lastExportRasterMetrics: null,
           viewState: nextViewState,
         });
         set({
@@ -2455,6 +2768,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           genericCustomDimensions: savedGenericDims,
           savedSessionJournalMeta: null,
           lastExportPdfBytes: null,
+          lastExportRasterMetrics: null,
           viewState: nextViewState,
           scene: computed.scene,
           scopedCounts: computed.scopedCounts,
@@ -2467,15 +2781,29 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       }
 
       const profile = getJournalProfile(profileId);
+      const defaultStage = profile.defaultStage ?? null;
+      const stageDelivery =
+        defaultStage && profile.rules.deliveryPolicy.byStage?.[defaultStage]
+          ? profile.rules.deliveryPolicy.byStage[defaultStage]!
+          : profile.rules.deliveryPolicy;
+      const defaultPkgMode = profile.rules.packagingDefault ?? 'composite';
       const nextViewState: VphyViewState = {
         ...s.viewState,
         journalProfileId: profileId,
-        journalStage: profile.defaultStage ?? null,
+        journalStage: defaultStage,
+        // Never assume SC1 vs SC2 authoritative on Science selection — author explicitly chooses
+        journalLayoutSource: profile.rules.layoutSources ? null : null,
+        exportPackaging: {
+          ...(s.viewState.exportPackaging ?? { figureNumber: 1 }),
+          mode: defaultPkgMode,
+        },
+        tiffDpi: stageDelivery.defaultTiffDpi ?? profile.defaults.tiffDpi ?? s.viewState.tiffDpi ?? 300,
       };
       const computed = recomputeScene({
         ...s,
         savedSessionJournalMeta:
           s.savedSessionJournalMeta?.profileId === profileId ? s.savedSessionJournalMeta : null,
+        lastExportRasterMetrics: null,
         viewState: nextViewState,
       });
       set({
@@ -2485,6 +2813,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         genericCustomDimensions: savedGenericDims,
         savedSessionJournalMeta:
           s.savedSessionJournalMeta?.profileId === profileId ? s.savedSessionJournalMeta : null,
+        lastExportRasterMetrics: null,
         viewState: nextViewState,
         scene: computed.scene,
         scopedCounts: computed.scopedCounts,
@@ -2507,9 +2836,20 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         d.branchStrokePt !== undefined &&
         d.branchStrokePt >= 1.0;
 
+      const selectedSource =
+        profile.rules.layoutSources && s.viewState.journalLayoutSource
+          ? profile.rules.layoutSources.find((src) => src.id === s.viewState.journalLayoutSource)
+          : undefined;
+      const targetWidthMm = selectedSource?.defaultWidthMm ?? d.widthMm;
+
+      const nextMultiPanel =
+        s.viewState.multiPanel && d.panelLetterStyle
+          ? { ...s.viewState.multiPanel, panelLetterStyle: d.panelLetterStyle }
+          : s.viewState.multiPanel;
+
       const nextViewState: VphyViewState = {
         ...s.viewState,
-        ...(d.widthMm !== undefined ? { widthMm: d.widthMm } : {}),
+        ...(targetWidthMm !== undefined ? { widthMm: targetWidthMm } : {}),
         ...(d.heightMm !== undefined ? { heightMm: d.heightMm } : {}),
         autoFitHeight: false,
         tipFontPtOverride: d.tipFontPt ?? null,
@@ -2524,10 +2864,21 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         ...(d.horizontalTrackHeaders !== undefined
           ? { horizontalTrackHeaders: d.horizontalTrackHeaders }
           : {}),
+        ...(d.packagingMode !== undefined
+          ? {
+              exportPackaging: {
+                ...(s.viewState.exportPackaging ?? { figureNumber: 1 }),
+                mode: d.packagingMode,
+              },
+            }
+          : {}),
+        ...(d.tiffDpi !== undefined ? { tiffDpi: d.tiffDpi } : {}),
+        ...(nextMultiPanel !== undefined ? { multiPanel: nextMultiPanel } : {}),
       };
       const computed = recomputeScene({
         ...s,
         lastExportPdfBytes: null,
+        lastExportRasterMetrics: null,
         viewState: nextViewState,
       });
       const sizeChanged = nextViewState.widthMm !== prevW || nextViewState.heightMm !== prevH;
@@ -2535,6 +2886,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         viewRevision: s.viewRevision + 1,
         pendingJournalPreview: null,
         lastExportPdfBytes: null,
+        lastExportRasterMetrics: null,
         viewState: nextViewState,
         scene: computed.scene,
         scopedCounts: computed.scopedCounts,
@@ -2571,6 +2923,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       const computed = recomputeScene({
         ...s,
         lastExportPdfBytes: null,
+        lastExportRasterMetrics: null,
         viewState: nextViewState,
       });
       set({
@@ -2578,6 +2931,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         pendingJournalPreview: null,
         journalUndoSnapshot: null,
         lastExportPdfBytes: null,
+        lastExportRasterMetrics: null,
         viewState: nextViewState,
         scene: computed.scene,
         scopedCounts: computed.scopedCounts,
@@ -2589,7 +2943,42 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     },
 
     setJournalStage: (stageId) => {
-      get().updateViewState({ journalStage: stageId });
+      const s = get();
+      const profile = resolveEffectiveJournalProfile(s);
+      const stageDelivery =
+        stageId && profile.rules.deliveryPolicy.byStage?.[stageId]
+          ? profile.rules.deliveryPolicy.byStage[stageId]
+          : undefined;
+      s.updateViewState({
+        journalStage: stageId,
+        ...(stageDelivery?.defaultTiffDpi ? { tiffDpi: stageDelivery.defaultTiffDpi } : {}),
+      });
+    },
+
+    setJournalLayoutSource: (sourceId) => {
+      const s = get();
+      const profile = resolveEffectiveJournalProfile(s);
+      const matched = sourceId
+        ? profile.rules.layoutSources?.find((src) => src.id === sourceId)
+        : undefined;
+      s.updateViewState({
+        journalLayoutSource: sourceId,
+        ...(matched ? { widthMm: matched.defaultWidthMm } : {}),
+      });
+      if (matched) {
+        showToast(`Selected ${matched.label} (width set to ${matched.defaultWidthMm} mm)`);
+      }
+    },
+
+    setExportPackaging: (patch) => {
+      const s = get();
+      const base: ExportPackagingConfig = s.viewState.exportPackaging ?? {
+        mode: 'composite',
+        figureNumber: 1,
+      };
+      s.updateViewState({
+        exportPackaging: { ...base, ...patch },
+      });
     },
 
     setJournalRuleOverride: (override) => {
@@ -2659,6 +3048,15 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         case 'enable-spotlight-focus':
           s.applyEditorialPreset('spotlight-focus');
           return;
+        case 'enable-overview-inset':
+          s.enableOverviewInset();
+          return;
+        case 'export-supplementary-atlas':
+          void s.exportSupplementaryAtlas();
+          return;
+        case 'open-cvd-proofing':
+          s.setProofingMode('deuteranopia');
+          return;
         case 'enable-clade-brackets': {
           const catCol = (s.metadata?.columns ?? []).find(
             (c) =>
@@ -2695,10 +3093,33 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           return;
         case 'fix-panel-label-lowercase': {
           const current = (s.viewState.panelLabel ?? '').trim();
-          if (current) {
-            const cleaned = current.toLowerCase().replace(/[^a-z]/g, '').slice(0, 1) || 'a';
-            s.updateViewState({ panelLabel: cleaned });
-            showToast(`Updated panel label to lowercase "${cleaned}"`);
+          const patch: Partial<VphyViewState> = {
+            ...(current
+              ? { panelLabel: current.toLowerCase().replace(/[^a-z]/g, '').slice(0, 1) || 'a' }
+              : {}),
+            ...(s.viewState.multiPanel?.mode === 'overview-inset'
+              ? { multiPanel: { ...s.viewState.multiPanel, panelLetterStyle: 'lowercase' } }
+              : {}),
+          };
+          if (Object.keys(patch).length > 0) {
+            s.updateViewState(patch);
+            showToast('Updated panel label(s) to lowercase (a, b)');
+          }
+          return;
+        }
+        case 'fix-panel-label-uppercase': {
+          const current = (s.viewState.panelLabel ?? '').trim();
+          const patch: Partial<VphyViewState> = {
+            ...(current
+              ? { panelLabel: current.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 1) || 'A' }
+              : {}),
+            ...(s.viewState.multiPanel?.mode === 'overview-inset'
+              ? { multiPanel: { ...s.viewState.multiPanel, panelLetterStyle: 'uppercase' } }
+              : {}),
+          };
+          if (Object.keys(patch).length > 0) {
+            s.updateViewState(patch);
+            showToast('Updated panel label(s) to uppercase (A, B)');
           }
           return;
         }
@@ -3814,28 +4235,106 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
 
     exportPdf: async () => {
       const s = get();
-      const exportScene = buildSceneForState(s, { forExport: true });
-      if (!exportScene) return;
-      set({ busy: true, busyMessage: 'Generating editable vector PDF…' });
+      const layoutInput = buildLayoutInputForState(s, { forExport: true });
+      if (!layoutInput) return;
+      const isSeparateZip =
+        s.viewState.multiPanel?.mode === 'overview-inset' &&
+        s.viewState.exportPackaging?.mode === 'separate-zip';
+      set({
+        busy: true,
+        busyMessage: isSeparateZip
+          ? 'Generating separate-panel PDFs (.zip)…'
+          : 'Generating editable vector PDF…',
+      });
       try {
+        const names = buildPublicationFilenames({
+          formatExt: 'pdf',
+          journalProfileId: s.viewState.journalProfileId ?? 'generic',
+          packaging: s.viewState.exportPackaging ?? null,
+          datasetName: s.datasetName,
+        });
+
+        if (isSeparateZip) {
+          const { panelA, panelB } = buildSeparatePanels(layoutInput);
+          const [pdfA, pdfB] = await Promise.all([
+            exportSceneToPdf(panelA, { title: `${s.datasetName || 'viralphy-figure'} (Panel A)` }),
+            exportSceneToPdf(panelB, { title: `${s.datasetName || 'viralphy-figure'} (Panel B)` }),
+          ]);
+          const compositeScene = buildSceneGraph(layoutInput);
+          const caption = generateStructuredCaption(buildCaptionInputFromState(s, compositeScene));
+          const manifest = {
+            generator: VIRALPHY_BUILD_ID,
+            journalProfileId: s.viewState.journalProfileId ?? 'generic',
+            journalStage: s.viewState.journalStage ?? null,
+            registryRevision: JOURNAL_REGISTRY_REVISION,
+            packaging: 'separate-zip',
+            format: 'pdf',
+            panels: [
+              {
+                panel: panelA.panelLabel ?? 'A',
+                filename: names.panelAFilename,
+                widthMm: panelA.widthMm,
+                heightMm: panelA.heightMm,
+                tipCount: panelA.stats.renderedTips,
+                scaleBarLengthValue: panelA.scaleBarLengthValue,
+                bytes: pdfA.byteLength,
+              },
+              {
+                panel: panelB.panelLabel ?? 'B',
+                filename: names.panelBFilename,
+                widthMm: panelB.widthMm,
+                heightMm: panelB.heightMm,
+                tipCount: panelB.stats.renderedTips,
+                scaleBarLengthValue: panelB.scaleBarLengthValue,
+                bytes: pdfB.byteLength,
+              },
+            ],
+            captionFile: 'caption.txt',
+          };
+          const entries: ZipArchiveEntry[] = [
+            { name: names.panelAFilename, data: pdfA },
+            { name: names.panelBFilename, data: pdfB },
+            { name: 'caption.txt', data: caption.text },
+            { name: 'manifest.json', data: JSON.stringify(manifest, null, 2) },
+          ];
+          const zipBytes = createZipArchive(entries);
+          triggerBlobDownload(zipBytes, names.zipFilename, 'application/zip');
+          const maxPanelBytes = Math.max(pdfA.byteLength, pdfB.byteLength);
+          const cur = get();
+          const refreshed = recomputeScene({
+            ...cur,
+            lastExportPdfBytes: maxPanelBytes,
+            lastExportRasterMetrics: null,
+          });
+          set({
+            busy: false,
+            busyMessage: '',
+            lastExportPdfBytes: maxPanelBytes,
+            lastExportRasterMetrics: null,
+            preflightReport: refreshed.preflightReport,
+          });
+          showToast(
+            `Exported Separate Panels ZIP (${names.panelAFilename} + ${names.panelBFilename}, ${(zipBytes.byteLength / 1024).toFixed(1)} KB)`
+          );
+          return;
+        }
+
+        const exportScene = buildSceneGraph(layoutInput);
         const pdfBytes = await exportSceneToPdf(exportScene, {
           title: s.datasetName || 'viralphy-figure',
         });
-        const safeName = (s.datasetName || 'viralphy-figure').replace(/[^a-zA-Z0-9_-]+/g, '_');
-        const profileTag =
-          s.viewState.journalProfileId && s.viewState.journalProfileId !== 'generic'
-            ? s.viewState.journalProfileId
-            : s.viewState.journalPreset;
-        triggerBlobDownload(pdfBytes, `${safeName}_${profileTag}.pdf`, 'application/pdf');
+        triggerBlobDownload(pdfBytes, names.compositeFilename, 'application/pdf');
         const cur = get();
         const refreshed = recomputeScene({
           ...cur,
           lastExportPdfBytes: pdfBytes.byteLength,
+          lastExportRasterMetrics: null,
         });
         set({
           busy: false,
           busyMessage: '',
           lastExportPdfBytes: pdfBytes.byteLength,
+          lastExportRasterMetrics: null,
           preflightReport: refreshed.preflightReport,
         });
         const modeTag = s.viewState.exportIncludeSelections ? 'Current View' : 'Clean Figure';
@@ -3847,31 +4346,317 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
 
     exportSvg: () => {
       const s = get();
-      const exportScene = buildSceneForState(s, { forExport: true });
-      if (!exportScene) return;
+      const layoutInput = buildLayoutInputForState(s, { forExport: true });
+      if (!layoutInput) return;
+      const isSeparateZip =
+        s.viewState.multiPanel?.mode === 'overview-inset' &&
+        s.viewState.exportPackaging?.mode === 'separate-zip';
+      const names = buildPublicationFilenames({
+        formatExt: 'svg',
+        journalProfileId: s.viewState.journalProfileId ?? 'generic',
+        packaging: s.viewState.exportPackaging ?? null,
+        datasetName: s.datasetName,
+      });
+
+      if (isSeparateZip) {
+        const { panelA, panelB } = buildSeparatePanels(layoutInput);
+        const svgA = exportSceneToSvg(panelA);
+        const svgB = exportSceneToSvg(panelB);
+        const compositeScene = buildSceneGraph(layoutInput);
+        const caption = generateStructuredCaption(buildCaptionInputFromState(s, compositeScene));
+        const manifest = {
+          generator: VIRALPHY_BUILD_ID,
+          journalProfileId: s.viewState.journalProfileId ?? 'generic',
+          registryRevision: JOURNAL_REGISTRY_REVISION,
+          packaging: 'separate-zip',
+          format: 'svg',
+          panels: [
+            { panel: panelA.panelLabel ?? 'A', filename: names.panelAFilename, widthMm: panelA.widthMm, heightMm: panelA.heightMm },
+            { panel: panelB.panelLabel ?? 'B', filename: names.panelBFilename, widthMm: panelB.widthMm, heightMm: panelB.heightMm },
+          ],
+          captionFile: 'caption.txt',
+        };
+        const zipBytes = createZipArchive([
+          { name: names.panelAFilename, data: svgA },
+          { name: names.panelBFilename, data: svgB },
+          { name: 'caption.txt', data: caption.text },
+          { name: 'manifest.json', data: JSON.stringify(manifest, null, 2) },
+        ]);
+        triggerBlobDownload(zipBytes, names.zipFilename, 'application/zip');
+        showToast(`Exported Separate Panels SVG ZIP (${names.panelAFilename} + ${names.panelBFilename})`);
+        return;
+      }
+
+      const exportScene = buildSceneGraph(layoutInput);
       const svg = exportSceneToSvg(exportScene);
-      const safeName = (s.datasetName || 'viralphy-figure').replace(/[^a-zA-Z0-9_-]+/g, '_');
-      const profileTag =
-        s.viewState.journalProfileId && s.viewState.journalProfileId !== 'generic'
-          ? s.viewState.journalProfileId
-          : s.viewState.journalPreset;
-      triggerBlobDownload(svg, `${safeName}_${profileTag}.svg`, 'image/svg+xml;charset=utf-8');
+      triggerBlobDownload(svg, names.compositeFilename, 'image/svg+xml;charset=utf-8');
       const modeTag = s.viewState.exportIncludeSelections ? 'Current View' : 'Clean Figure';
       showToast(`Exported ${modeTag} layered SVG 1.1`);
     },
 
     exportPng: async (dpi = 300) => {
       const s = get();
-      const exportScene = buildSceneForState(s, { forExport: true });
-      if (!exportScene) return;
+      const layoutInput = buildLayoutInputForState(s, { forExport: true });
+      if (!layoutInput) return;
+      const isSeparateZip =
+        s.viewState.multiPanel?.mode === 'overview-inset' &&
+        s.viewState.exportPackaging?.mode === 'separate-zip';
       set({ busy: true, busyMessage: `Rendering ${dpi} DPI PNG…` });
       try {
-        const blob = await exportSceneToPngBlob(exportScene, renderSceneExactPage, dpi);
-        const safeName = (s.datasetName || 'viralphy-figure').replace(/[^a-zA-Z0-9_-]+/g, '_');
-        triggerBlobDownload(blob, `${safeName}_${dpi}dpi.png`, 'image/png');
-        set({ busy: false, busyMessage: '' });
+        const names = buildPublicationFilenames({
+          formatExt: 'png',
+          journalProfileId: s.viewState.journalProfileId ?? 'generic',
+          packaging: s.viewState.exportPackaging ?? null,
+          datasetName: s.datasetName,
+        });
+        const renderExactPhysical = (canvas: HTMLCanvasElement, sc: SceneGraph, d: number) =>
+          renderSceneExactPage(canvas, sc, d, { exactPhysicalRounding: true });
+
+        if (isSeparateZip) {
+          const { panelA, panelB } = buildSeparatePanels(layoutInput);
+          const pngA = await exportSceneToPngBytes(panelA, renderExactPhysical, dpi);
+          const pngB = await exportSceneToPngBytes(panelB, renderExactPhysical, dpi);
+          const dimsA = computePhysicalPixelDimensions(panelA.widthMm, panelA.heightMm, dpi);
+          const dimsB = computePhysicalPixelDimensions(panelB.widthMm, panelB.heightMm, dpi);
+          const compositeScene = buildSceneGraph(layoutInput);
+          const caption = generateStructuredCaption(buildCaptionInputFromState(s, compositeScene));
+          const manifest = {
+            generator: VIRALPHY_BUILD_ID,
+            journalProfileId: s.viewState.journalProfileId ?? 'generic',
+            registryRevision: JOURNAL_REGISTRY_REVISION,
+            packaging: 'separate-zip',
+            format: 'png',
+            dpi,
+            panels: [
+              { panel: panelA.panelLabel ?? 'A', filename: names.panelAFilename, widthPx: dimsA.widthPx, heightPx: dimsA.heightPx },
+              { panel: panelB.panelLabel ?? 'B', filename: names.panelBFilename, widthPx: dimsB.widthPx, heightPx: dimsB.heightPx },
+            ],
+            captionFile: 'caption.txt',
+          };
+          const zipBytes = createZipArchive([
+            { name: names.panelAFilename, data: pngA },
+            { name: names.panelBFilename, data: pngB },
+            { name: 'caption.txt', data: caption.text },
+            { name: 'manifest.json', data: JSON.stringify(manifest, null, 2) },
+          ]);
+          triggerBlobDownload(zipBytes, names.zipFilename, 'application/zip');
+          set({ busy: false, busyMessage: '' });
+          showToast(`Exported Separate Panels ${dpi} DPI PNG ZIP`);
+          return;
+        }
+
+        const exportScene = buildSceneGraph(layoutInput);
+        const pngBytes = await exportSceneToPngBytes(exportScene, renderExactPhysical, dpi);
+        const dims = computePhysicalPixelDimensions(exportScene.widthMm, exportScene.heightMm, dpi);
+        triggerBlobDownload(pngBytes, names.compositeFilename, 'image/png');
+        const rasterMetrics: RasterExportMetrics = {
+          format: 'png',
+          dpi,
+          pixelWidth: dims.widthPx,
+          pixelHeight: dims.heightPx,
+          placedWidthMm: exportScene.widthMm,
+          placedHeightMm: exportScene.heightMm,
+          bytes: pngBytes.byteLength,
+        };
+        const cur = get();
+        const refreshed = recomputeScene({
+          ...cur,
+          lastExportRasterMetrics: rasterMetrics,
+        });
+        set({
+          busy: false,
+          busyMessage: '',
+          lastExportRasterMetrics: rasterMetrics,
+          preflightReport: refreshed.preflightReport,
+        });
         const modeTag = s.viewState.exportIncludeSelections ? 'Current View' : 'Clean Figure';
-        showToast(`Exported ${modeTag} ${dpi} DPI PNG`);
+        showToast(
+          `Exported ${modeTag} ${dpi} DPI PNG (${dims.widthPx}×${dims.heightPx} px, ${(pngBytes.byteLength / 1024).toFixed(1)} KB)`
+        );
+      } catch (err) {
+        set({ busy: false, busyMessage: '', error: (err as Error).message });
+      }
+    },
+
+    exportTiff: async (options) => {
+      const s = get();
+      const layoutInput = buildLayoutInputForState(s, { forExport: true });
+      if (!layoutInput) return;
+
+      // Cancel any in-flight TIFF job before starting a new one
+      if (activeTiffAbort) {
+        activeTiffAbort.abort();
+        activeTiffAbort = null;
+      }
+      const abortCtrl = new AbortController();
+      activeTiffAbort = abortCtrl;
+
+      const dpi = options?.dpi ?? s.viewState.tiffDpi ?? 300;
+      const colorMode: TiffColorMode = options?.colorMode ?? s.viewState.tiffColorMode ?? 'rgb';
+      const compression: TiffCompressionMode = options?.compression ?? 'lzw';
+      const isSeparateZip =
+        s.viewState.multiPanel?.mode === 'overview-inset' &&
+        s.viewState.exportPackaging?.mode === 'separate-zip';
+
+      set({
+        busy: true,
+        busyMessage: `Encoding ${dpi} DPI ${colorMode === 'greyscale' ? 'Greyscale' : 'RGB'} ${compression.toUpperCase()} TIFF…`,
+        tiffExportProgress: { completedStrips: 0, totalStrips: 1, percent: 0, stage: 'rendering' },
+      });
+
+      try {
+        const names = buildPublicationFilenames({
+          formatExt: 'tif',
+          journalProfileId: s.viewState.journalProfileId ?? 'generic',
+          packaging: s.viewState.exportPackaging ?? null,
+          datasetName: s.datasetName,
+        });
+
+        if (isSeparateZip) {
+          const { panelA, panelB } = buildSeparatePanels(layoutInput);
+          const resA = await exportSceneToTiff(panelA, createCanvasStripRasterizer(), {
+            dpi,
+            colorMode,
+            compression,
+            signal: abortCtrl.signal,
+            onProgress: (p) =>
+              set({
+                tiffExportProgress: { ...p, percent: Math.round(p.percent * 0.5) },
+              }),
+          });
+          const resB = await exportSceneToTiff(panelB, createCanvasStripRasterizer(), {
+            dpi,
+            colorMode,
+            compression,
+            signal: abortCtrl.signal,
+            onProgress: (p) =>
+              set({
+                tiffExportProgress: { ...p, percent: 50 + Math.round(p.percent * 0.5) },
+              }),
+          });
+          const compositeScene = buildSceneGraph(layoutInput);
+          const caption = generateStructuredCaption(buildCaptionInputFromState(s, compositeScene));
+          const manifest = {
+            generator: VIRALPHY_BUILD_ID,
+            journalProfileId: s.viewState.journalProfileId ?? 'generic',
+            registryRevision: JOURNAL_REGISTRY_REVISION,
+            packaging: 'separate-zip',
+            format: 'tiff',
+            compression,
+            colorMode,
+            dpi,
+            panels: [
+              {
+                panel: panelA.panelLabel ?? 'A',
+                filename: names.panelAFilename,
+                widthPx: resA.widthPx,
+                heightPx: resA.heightPx,
+                bytes: resA.bytes.byteLength,
+              },
+              {
+                panel: panelB.panelLabel ?? 'B',
+                filename: names.panelBFilename,
+                widthPx: resB.widthPx,
+                heightPx: resB.heightPx,
+                bytes: resB.bytes.byteLength,
+              },
+            ],
+            captionFile: 'caption.txt',
+          };
+          const zipBytes = createZipArchive([
+            { name: names.panelAFilename, data: resA.bytes },
+            { name: names.panelBFilename, data: resB.bytes },
+            { name: 'caption.txt', data: caption.text },
+            { name: 'manifest.json', data: JSON.stringify(manifest, null, 2) },
+          ]);
+          triggerBlobDownload(zipBytes, names.zipFilename, 'application/zip');
+          activeTiffAbort = null;
+          set({ busy: false, busyMessage: '', tiffExportProgress: null });
+          showToast(
+            `Exported Separate Panels ${dpi} DPI LZW TIFF ZIP (${names.panelAFilename} + ${names.panelBFilename})`
+          );
+          return;
+        }
+
+        const exportScene = buildSceneGraph(layoutInput);
+        const res = await exportSceneToTiff(exportScene, createCanvasStripRasterizer(), {
+          dpi,
+          colorMode,
+          compression,
+          signal: abortCtrl.signal,
+          onProgress: (progress) => set({ tiffExportProgress: progress }),
+        });
+        triggerBlobDownload(res.bytes, names.compositeFilename, 'image/tiff');
+        activeTiffAbort = null;
+
+        const rasterMetrics: RasterExportMetrics = {
+          format: 'tiff',
+          dpi: res.dpi,
+          pixelWidth: res.widthPx,
+          pixelHeight: res.heightPx,
+          placedWidthMm: exportScene.widthMm,
+          placedHeightMm: exportScene.heightMm,
+          bytes: res.bytes.byteLength,
+        };
+        const cur = get();
+        const refreshed = recomputeScene({
+          ...cur,
+          lastExportRasterMetrics: rasterMetrics,
+        });
+        set({
+          busy: false,
+          busyMessage: '',
+          tiffExportProgress: null,
+          lastExportRasterMetrics: rasterMetrics,
+          preflightReport: refreshed.preflightReport,
+        });
+        const mbStr =
+          res.bytes.byteLength >= 1024 * 1024
+            ? `${(res.bytes.byteLength / (1024 * 1024)).toFixed(2)} MB`
+            : `${(res.bytes.byteLength / 1024).toFixed(1)} KB`;
+        showToast(
+          `Exported ${names.compositeFilename} (${res.widthPx}×${res.heightPx} px @ ${res.dpi} DPI ${colorMode.toUpperCase()} LZW, ${mbStr})`
+        );
+      } catch (err) {
+        activeTiffAbort = null;
+        const isAbort = err instanceof Error && err.name === 'AbortError';
+        set({
+          busy: false,
+          busyMessage: '',
+          tiffExportProgress: null,
+          ...(isAbort ? {} : { error: err instanceof Error ? err.message : String(err) }),
+        });
+        if (isAbort) {
+          showToast('TIFF export cancelled (no partial file written)');
+        }
+      }
+    },
+
+    cancelTiffExport: () => {
+      if (activeTiffAbort) {
+        activeTiffAbort.abort();
+        activeTiffAbort = null;
+      }
+      set({ busy: false, busyMessage: '', tiffExportProgress: null });
+    },
+
+    exportSupplementaryAtlas: async () => {
+      const s = get();
+      const layoutInput = buildLayoutInputForState(s, { forExport: true });
+      if (!layoutInput) return;
+      set({ busy: true, busyMessage: 'Generating 100%-label Supplementary Atlas PDF…' });
+      try {
+        // Builds full-coverage Auto-Fit Atlas WITHOUT mutating active main-figure page dimensions!
+        const atlasScene = buildSupplementaryAtlas(layoutInput);
+        const pdfBytes = await exportSceneToPdf(atlasScene, {
+          title: `${s.datasetName || 'viralphy-figure'} — Supplementary Atlas`,
+        });
+        const safeName = (s.datasetName || 'viralphy-figure').replace(/[^a-zA-Z0-9_-]+/g, '_');
+        triggerBlobDownload(pdfBytes, `${safeName}_supplementary_atlas.pdf`, 'application/pdf');
+        set({ busy: false, busyMessage: '' });
+        showToast(
+          `Exported Supplementary Atlas PDF (${atlasScene.stats.visibleTipLabels}/${atlasScene.stats.renderedTips} labels, ${atlasScene.widthMm.toFixed(0)}×${atlasScene.heightMm.toFixed(0)} mm — main figure unchanged)`
+        );
       } catch (err) {
         set({ busy: false, busyMessage: '', error: (err as Error).message });
       }
@@ -3897,6 +4682,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             customCladeLabels: s.viewState.customCladeLabels ?? {},
             focalTipIds: s.viewState.focalTipIds ?? [],
             studyIsolates: s.viewState.studyIsolates,
+            insetCladeTipIds: s.viewState.multiPanel?.insetCladeTipIds,
+            overviewHighlightTipIds: s.viewState.multiPanel?.overviewHighlightTipIds,
           })
         : {
             collapsedClades: [],

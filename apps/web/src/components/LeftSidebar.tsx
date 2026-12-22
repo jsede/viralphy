@@ -100,6 +100,9 @@ export const LeftSidebar: React.FC = () => {
   const zoomGenomeWindow = useWorkbenchStore((s) => s.zoomGenomeWindow);
   const selectNode = useWorkbenchStore((s) => s.selectNode);
   const setCustomCladeLabel = useWorkbenchStore((s) => s.setCustomCladeLabel);
+  const enableOverviewInset = useWorkbenchStore((s) => s.enableOverviewInset);
+  const disableOverviewInset = useWorkbenchStore((s) => s.disableOverviewInset);
+  const updateMultiPanel = useWorkbenchStore((s) => s.updateMultiPanel);
 
   // Collapsible DEMO DATASETS accordion: auto-collapses once user files are loaded
   const [demoOpen, setDemoOpen] = useState(true);
@@ -673,6 +676,132 @@ export const LeftSidebar: React.FC = () => {
         {viewState.layoutMode === 'circular' && (
           <div className="field-hint" style={{ marginTop: 4 }} data-testid="circular-style-hint">
             Circular view: branch style, tip alignment, clade shading &amp; mutation pills apply to Rectangular views.
+          </div>
+        )}
+
+        {/* Two-Panel Composition Mode (Single Panel | Overview + Inset) */}
+        <div className="field-row" style={{ marginTop: 7 }}>
+          <span>Composition</span>
+          <div className="segmented" role="group" aria-label="Figure composition mode">
+            <button
+              type="button"
+              data-testid="composition-single"
+              style={{ padding: '2px 7px', fontSize: 10.5 }}
+              className={viewState.multiPanel?.mode !== 'overview-inset' ? 'active' : ''}
+              onClick={() => disableOverviewInset()}
+              disabled={!tree}
+            >
+              Single Panel
+            </button>
+            <button
+              type="button"
+              data-testid="composition-overview-inset"
+              style={{ padding: '2px 7px', fontSize: 10.5 }}
+              className={viewState.multiPanel?.mode === 'overview-inset' ? 'active' : ''}
+              onClick={() => enableOverviewInset()}
+              disabled={!tree || (tree?.tipCount ?? 0) < 4}
+              title="Linked Panel A (full overview) + Panel B (magnified inset) with shared key and independent scale bars"
+            >
+              Overview + Inset
+            </button>
+          </div>
+        </div>
+
+        {viewState.multiPanel?.mode === 'overview-inset' && (
+          <div className="diag-box" style={{ marginTop: 5, gap: 5 }} data-testid="multipanel-controls">
+            <div className="field-row" style={{ margin: 0 }}>
+              <span style={{ fontSize: 11 }}>Layout</span>
+              <div className="segmented" role="group" aria-label="Multi-panel orientation">
+                <button
+                  type="button"
+                  data-testid="multipanel-orient-side-by-side"
+                  style={{ padding: '2px 6px', fontSize: 10 }}
+                  className={viewState.multiPanel.orientation === 'side-by-side' ? 'active' : ''}
+                  onClick={() => updateMultiPanel({ orientation: 'side-by-side' })}
+                >
+                  Side-by-Side
+                </button>
+                <button
+                  type="button"
+                  data-testid="multipanel-orient-stacked"
+                  style={{ padding: '2px 6px', fontSize: 10 }}
+                  className={viewState.multiPanel.orientation === 'stacked' ? 'active' : ''}
+                  onClick={() => updateMultiPanel({ orientation: 'stacked' })}
+                >
+                  Stacked
+                </button>
+              </div>
+            </div>
+
+            <div className="field-row" style={{ margin: 0 }}>
+              <span style={{ fontSize: 11 }}>
+                Panel A share ({Math.round((viewState.multiPanel.splitRatio ?? 0.38) * 100)}%)
+              </span>
+              <input
+                type="range"
+                data-testid="multipanel-split-slider"
+                min={25}
+                max={55}
+                step={1}
+                style={{ width: 92 }}
+                value={Math.round((viewState.multiPanel.splitRatio ?? 0.38) * 100)}
+                onChange={(e) =>
+                  updateMultiPanel({ splitRatio: Number(e.target.value) / 100 })
+                }
+              />
+            </div>
+
+            <div className="field-row" style={{ margin: 0 }}>
+              <span style={{ fontSize: 11 }}>Panel Letters</span>
+              <select
+                data-testid="multipanel-letter-style"
+                className="select-compact"
+                style={{ maxWidth: 104, height: 22, fontSize: 10.5 }}
+                value={viewState.multiPanel.panelLetterStyle ?? 'auto'}
+                onChange={(e) =>
+                  updateMultiPanel({
+                    panelLetterStyle: e.target.value as 'auto' | 'lowercase' | 'uppercase',
+                  })
+                }
+              >
+                <option value="auto">Auto (Journal)</option>
+                <option value="lowercase">a, b (Nature)</option>
+                <option value="uppercase">A, B (EMBO/Sci)</option>
+              </select>
+            </div>
+
+            <label className="checkbox-row" style={{ padding: 0, fontSize: 11 }}>
+              <span>Show Panel B metadata tracks</span>
+              <input
+                type="checkbox"
+                data-testid="toggle-panelb-tracks"
+                checked={viewState.multiPanel.insetShowTracks !== false}
+                onChange={(e) => updateMultiPanel({ insetShowTracks: e.target.checked })}
+              />
+            </label>
+
+            {alignment && (
+              <label className="checkbox-row" style={{ padding: 0, fontSize: 11 }}>
+                <span>Panel B inline branch mutations</span>
+                <input
+                  type="checkbox"
+                  data-testid="toggle-panelb-mutations"
+                  checked={Boolean(viewState.multiPanel.insetShowMutations)}
+                  onChange={(e) => updateMultiPanel({ insetShowMutations: e.target.checked })}
+                />
+              </label>
+            )}
+
+            {scene?.multiPanel && (
+              <div className="mono" style={{ fontSize: 10, color: 'var(--ink-muted)', lineHeight: 1.35 }}>
+                Panel {scene.multiPanel.panelA.label}: {scene.multiPanel.panelA.tipCount} tips · Panel{' '}
+                {scene.multiPanel.panelB.label}: {scene.multiPanel.panelB.tipCount} tips
+                {scene.multiPanel.hasIndependentScaleBars ? ' · independent scale bars' : ''}
+                {scene.multiPanel.isScatteredFocal
+                  ? ' · Scattered selection: all focal regions highlighted honestly in Panel A (no intervening tips dropped).'
+                  : ''}
+              </div>
+            )}
           </div>
         )}
 

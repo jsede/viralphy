@@ -1,11 +1,13 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ZoomIn, ZoomOut, Maximize, MoveHorizontal, X, ArrowLeft } from 'lucide-react';
-import { resolveNodeSupport, supportTypeDisplayLabel } from '@viralphy/core';
-import type { BBox } from '@viralphy/scene-graph';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ZoomIn, ZoomOut, Maximize, MoveHorizontal, X, ArrowLeft, Eye, Layers } from 'lucide-react';
+import { resolveNodeSupport, supportTypeDisplayLabel, type ProofingMode } from '@viralphy/core';
+import { PANEL_B_NODE_OFFSET, type BBox } from '@viralphy/scene-graph';
 import {
   computeActualSizeCamera,
   computeFitCamera,
   computeFitWidthCamera,
+  CVD_SVG_FE_MATRICES,
+  PROOFING_MODE_LABELS,
   renderSceneToCanvas,
   SceneSpatialIndex,
   screenToScenePt,
@@ -62,6 +64,7 @@ export const TreeViewport: React.FC = () => {
 
   const scene = useWorkbenchStore((s) => s.scene);
   const tree = useWorkbenchStore((s) => s.tree);
+  const metadata = useWorkbenchStore((s) => s.metadata);
   const alignment = useWorkbenchStore((s) => s.alignment);
   const features = useWorkbenchStore((s) => s.features);
   const parsimony = useWorkbenchStore((s) => s.parsimony);
@@ -70,11 +73,18 @@ export const TreeViewport: React.FC = () => {
   const searchMatches = useWorkbenchStore((s) => s.searchMatches);
   const clickMode = useWorkbenchStore((s) => s.clickMode);
   const viewportFitMode = useWorkbenchStore((s) => s.viewportFitMode);
+  const proofingMode = useWorkbenchStore((s) => s.proofingMode);
+  const insetSuggestionDismissed = useWorkbenchStore((s) => s.insetSuggestionDismissed);
   const viewState = useWorkbenchStore((s) => s.viewState);
   const tipLabelMode = viewState.tipLabelMode ?? 'auto';
   const toast = useWorkbenchStore((s) => s.toast);
   const cameraResetNonce = useWorkbenchStore((s) => s.cameraResetNonce);
   const setViewportFitMode = useWorkbenchStore((s) => s.setViewportFitMode);
+  const setProofingMode = useWorkbenchStore((s) => s.setProofingMode);
+  const dismissInsetSuggestion = useWorkbenchStore((s) => s.dismissInsetSuggestion);
+  const enableOverviewInset = useWorkbenchStore((s) => s.enableOverviewInset);
+  const exportTiff = useWorkbenchStore((s) => s.exportTiff);
+  const updateViewState = useWorkbenchStore((s) => s.updateViewState);
   const selectNode = useWorkbenchStore((s) => s.selectNode);
   const clearSelections = useWorkbenchStore((s) => s.clearSelections);
   const returnToFullTree = useWorkbenchStore((s) => s.returnToFullTree);
@@ -82,6 +92,37 @@ export const TreeViewport: React.FC = () => {
   const toggleCollapseNode = useWorkbenchStore((s) => s.toggleCollapseNode);
   const setHighlightedTips = useWorkbenchStore((s) => s.setHighlightedTips);
   const zoomGenomeWindow = useWorkbenchStore((s) => s.zoomGenomeWindow);
+
+  const tipIndexByName = useMemo(() => {
+    const map = new Map<string, number>();
+    if (!tree) return map;
+    for (let i = 0; i < tree.nodeCount; i++) {
+      if (tree.isTip[i] && tree.names[i]) {
+        map.set(tree.names[i]!, i);
+      }
+    }
+    return map;
+  }, [tree]);
+
+  const resolveHitTreeNodeIndex = useCallback(
+    (meta?: { readonly nodeIndex?: number; readonly tipName?: string; readonly panelId?: 'A' | 'B' }): number | undefined => {
+      if (!meta || !tree) return undefined;
+      if (meta.panelId === 'B' || (meta.nodeIndex !== undefined && meta.nodeIndex >= PANEL_B_NODE_OFFSET)) {
+        if (meta.tipName) return tipIndexByName.get(meta.tipName);
+        return undefined;
+      }
+      return meta.nodeIndex;
+    },
+    [tree, tipIndexByName]
+  );
+
+  const firstShapeEligibleCol = useMemo(() => {
+    return (
+      metadata?.columns.find(
+        (c) => c.kind === 'categorical' && (c.uniqueValues?.length ?? 0) >= 2 && (c.uniqueValues?.length ?? 0) <= 6
+      )?.name ?? null
+    );
+  }, [metadata]);
 
   const hasActiveSelections =
     viewState.selectedNodeId !== null ||
@@ -450,7 +491,7 @@ export const TreeViewport: React.FC = () => {
       const hits = spatialRef.current.searchBox(brushRectRef.current);
       const tipIds = new Set<number>();
       for (const h of hits) {
-        const nid = h.node.meta?.nodeIndex;
+        const nid = resolveHitTreeNodeIndex(h.node.meta);
         if (nid !== undefined && tree?.isTip[nid]) tipIds.add(nid);
       }
       setHighlightedTips(Array.from(tipIds));
@@ -467,7 +508,7 @@ export const TreeViewport: React.FC = () => {
           zoomGenomeWindow([feat.start, feat.end]);
         }
       } else {
-        const nid = hit?.node.meta?.nodeIndex;
+        const nid = resolveHitTreeNodeIndex(hit?.node.meta);
         if (nid !== undefined) {
           if (clickMode === 'reroot' && tree && nid !== tree.rootIndex) {
             void runRerootAtBranch(nid, 0.5);
@@ -491,19 +532,44 @@ export const TreeViewport: React.FC = () => {
     const rect = e.currentTarget.getBoundingClientRect();
     const { xPt, yPt } = screenToScenePt(e.clientX - rect.left, e.clientY - rect.top, cameraRef.current);
     const hit = spatialRef.current.hitTestPoint(xPt, yPt, Math.max(2.5, 6 / cameraRef.current.scale));
-    const nid = hit?.node.meta?.nodeIndex;
+    const nid = resolveHitTreeNodeIndex(hit?.node.meta);
     if (nid !== undefined && tree && !tree.isTip[nid]) {
       toggleCollapseNode(nid);
     }
   };
 
+  const showInsetSuggestion = Boolean(
+    scene?.insetSuggestion?.suggested && !scene.multiPanel && !insetSuggestionDismissed
+  );
+
   return (
     <div ref={containerRef} className="viewport-container">
+      {/* Zero-egress inline linear-RGB SVG colour-vision & greyscale proofing filters */}
+      <svg
+        aria-hidden="true"
+        style={{ position: 'absolute', width: 0, height: 0, pointerEvents: 'none', overflow: 'hidden' }}
+      >
+        <defs>
+          {(Object.entries(CVD_SVG_FE_MATRICES) as Array<[Exclude<ProofingMode, 'normal'>, string]>).map(
+            ([modeKey, values]) => (
+              <filter
+                key={modeKey}
+                id={`viralphy-proofing-${modeKey}`}
+                colorInterpolationFilters="linearRGB"
+              >
+                <feColorMatrix type="matrix" values={values} />
+              </filter>
+            )
+          )}
+        </defs>
+      </svg>
+
       <canvas
         ref={canvasRef}
         id="tree-canvas"
         data-testid="tree-canvas"
         className={`viewport-canvas ${dragging ? 'dragging' : ''} ${clickMode === 'reroot' ? 'reroot-mode' : ''}`}
+        style={proofingMode !== 'normal' ? { filter: `url(#viralphy-proofing-${proofingMode})` } : undefined}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
@@ -516,6 +582,70 @@ export const TreeViewport: React.FC = () => {
         }}
         onDoubleClick={handleDoubleClick}
       />
+
+      {/* Active Colour-Vision / Greyscale Proofing Banner (preview-only notice + quick actions) */}
+      {proofingMode !== 'normal' && (
+        <div className="floating-proofing-banner" data-testid="proofing-active-banner" role="status">
+          <Eye size={12} />
+          <span>
+            <strong>Proofing: {PROOFING_MODE_LABELS[proofingMode]}</strong> · preview only (exports keep original colours)
+          </span>
+          <button
+            type="button"
+            className="btn-proofing-action"
+            data-testid="btn-proofing-greyscale-tiff"
+            onClick={() => void exportTiff({ colorMode: 'greyscale' })}
+            title="Export a true 8-bit Greyscale LZW TIFF directly"
+          >
+            8-bit Greyscale TIFF
+          </button>
+          {firstShapeEligibleCol && !viewState.tipNodeShapeBy && (
+            <button
+              type="button"
+              className="btn-proofing-action"
+              data-testid="btn-proofing-enable-shapes"
+              onClick={() => updateViewState({ tipNodeShapeBy: firstShapeEligibleCol })}
+              title={`Add secondary tip marker shapes using "${firstShapeEligibleCol}" so categories stay separable`}
+            >
+              Add Tip Shapes
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn-proofing-exit"
+            data-testid="btn-proofing-exit"
+            onClick={() => setProofingMode('normal')}
+            aria-label="Exit proofing mode"
+          >
+            Normal <X size={11} />
+          </button>
+        </div>
+      )}
+
+      {/* Non-intrusive Automatic Overview + Inset Design Helper Pill */}
+      {showInsetSuggestion && (
+        <div className="floating-inset-suggestion" data-testid="inset-suggestion-pill" role="status">
+          <Layers size={12} color="#0072B2" />
+          <span>Dense focal cluster — try Overview + Inset (Panel A + B)</span>
+          <button
+            type="button"
+            className="btn-inset-accept"
+            data-testid="btn-accept-inset-suggestion"
+            onClick={() => enableOverviewInset()}
+          >
+            Compose A + B
+          </button>
+          <button
+            type="button"
+            className="btn-inset-dismiss"
+            data-testid="btn-dismiss-inset-suggestion"
+            onClick={dismissInsetSuggestion}
+            aria-label="Dismiss Overview + Inset suggestion"
+          >
+            <X size={11} />
+          </button>
+        </div>
+      )}
 
       {fullTreeSnapshot && tree && (
         <div className="floating-subtree-banner" data-testid="subtree-banner" role="status">
@@ -599,6 +729,24 @@ export const TreeViewport: React.FC = () => {
         >
           100%
         </button>
+        <span className="viewport-divider" aria-hidden="true" />
+        <label className="viewport-proofing-select-wrap" title="Non-destructive Colour-Vision / Greyscale Proofing (preview only)">
+          <Eye size={11} color={proofingMode === 'normal' ? 'var(--ink-muted)' : 'var(--accent)'} />
+          <select
+            data-testid="select-proofing-mode"
+            className="select-compact"
+            aria-label="Colour-vision and greyscale view proofing"
+            style={{ height: 22, fontSize: 10.5, maxWidth: 112 }}
+            value={proofingMode}
+            onChange={(e) => setProofingMode(e.target.value as ProofingMode)}
+          >
+            <option value="normal">Proof: Normal</option>
+            <option value="greyscale">Greyscale</option>
+            <option value="deuteranopia">Deuteranopia</option>
+            <option value="protanopia">Protanopia</option>
+            <option value="tritanopia">Tritanopia</option>
+          </select>
+        </label>
       </div>
 
       {scene && (
@@ -607,15 +755,17 @@ export const TreeViewport: React.FC = () => {
             {scene.widthMm.toFixed(1).replace(/\.0$/, '')} × {scene.heightMm.toFixed(1).replace(/\.0$/, '')} mm ({scene.widthPt.toFixed(1)} × {scene.heightPt.toFixed(1)} pt)
           </span>
           <span data-testid="viewport-label-readout">
-            {scene.resolvedTipLabelMode === 'clade-brackets' && scene.bracketSummary
-              ? scene.bracketSummary.captionText
-              : scene.resolvedTipLabelMode === 'focal'
-                ? `${scopedCounts.rendered.visibleLabels}/${scopedCounts.rendered.totalFocalCandidates} focal callouts`
-                : scene.resolvedTipLabelMode === 'off'
-                  ? 'labels off'
-                  : scopedCounts.rendered.collapsedCladeUnits > 0
-                    ? `${scopedCounts.rendered.visibleTips} visible tips + ${scopedCounts.rendered.collapsedCladeUnits} collapsed (${scopedCounts.rendered.collapsedUnderlyingTips} tips) · ${scopedCounts.rendered.visibleLabels} labels`
-                    : `${scopedCounts.rendered.visibleLabels}/${scopedCounts.rendered.visibleGraphicalUnits} labels shown`}
+            {scene.multiPanel
+              ? `Panel ${scene.multiPanel.panelA.label} (${scene.multiPanel.panelA.tipCount} tips) + Panel ${scene.multiPanel.panelB.label} (${scene.multiPanel.panelB.tipCount}-tip inset)${scene.multiPanel.hasIndependentScaleBars ? ' · dual scales' : ''}`
+              : scene.resolvedTipLabelMode === 'clade-brackets' && scene.bracketSummary
+                ? scene.bracketSummary.captionText
+                : scene.resolvedTipLabelMode === 'focal'
+                  ? `${scopedCounts.rendered.visibleLabels}/${scopedCounts.rendered.totalFocalCandidates} focal callouts`
+                  : scene.resolvedTipLabelMode === 'off'
+                    ? 'labels off'
+                    : scopedCounts.rendered.collapsedCladeUnits > 0
+                      ? `${scopedCounts.rendered.visibleTips} visible tips + ${scopedCounts.rendered.collapsedCladeUnits} collapsed (${scopedCounts.rendered.collapsedUnderlyingTips} tips) · ${scopedCounts.rendered.visibleLabels} labels`
+                      : `${scopedCounts.rendered.visibleLabels}/${scopedCounts.rendered.visibleGraphicalUnits} labels shown`}
             {scene.circularRingCount > 0 ? ` · ${scene.circularRingCount} ring${scene.circularRingCount === 1 ? '' : 's'}` : ''}
           </span>
           <span>Scroll pan · Ctrl+Wheel zoom · Shift+Drag brush</span>

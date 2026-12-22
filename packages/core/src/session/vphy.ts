@@ -99,6 +99,12 @@ export function createVphySessionV2(input: CreateVphyV2Input): VphySessionV2 {
       })),
       pinnedFocalTipIds: [...input.stableAnnotations.pinnedFocalTipIds],
       studyIsolateTipIds: [...input.stableAnnotations.studyIsolateTipIds],
+      ...(input.stableAnnotations.insetCladeTipIds
+        ? { insetCladeTipIds: [...input.stableAnnotations.insetCladeTipIds] }
+        : {}),
+      ...(input.stableAnnotations.overviewHighlightTipIds
+        ? { overviewHighlightTipIds: [...input.stableAnnotations.overviewHighlightTipIds] }
+        : {}),
     },
     persistentSearchQuery: input.persistentSearchQuery ?? '',
     sourceCategoryColors: input.sourceCategoryColors,
@@ -128,11 +134,39 @@ export function createStyleTemplateVphy(
         }
     : null;
 
+  const sanitizedMultiPanel = viewState.multiPanel
+    ? {
+        mode: viewState.multiPanel.mode,
+        orientation: viewState.multiPanel.orientation,
+        splitRatio: viewState.multiPanel.splitRatio,
+        panelLetterStyle: viewState.multiPanel.panelLetterStyle,
+        insetCladeTipIds: [] as readonly string[],
+        overviewHighlightTipIds: [] as readonly string[],
+        focalLabel: null,
+        insetShowTracks: viewState.multiPanel.insetShowTracks,
+        insetShowMutations: viewState.multiPanel.insetShowMutations,
+        insetTipAlignment: viewState.multiPanel.insetTipAlignment ?? null,
+        insetTipFontPt: viewState.multiPanel.insetTipFontPt ?? null,
+      }
+    : null;
+
+  const sanitizedPackaging = viewState.exportPackaging
+    ? {
+        mode: viewState.exportPackaging.mode,
+        figureNumber: viewState.exportPackaging.figureNumber,
+        manuscriptId: null,
+        revisionSuffix: null,
+        customBasename: null,
+      }
+    : null;
+
   const sanitizedViewState: VphyViewState = {
     ...viewState,
     // Strip every dataset-specific / identifying reference
     referenceTipName: null,
     studyIsolates: sanitizedStudyIsolates,
+    multiPanel: sanitizedMultiPanel,
+    exportPackaging: sanitizedPackaging,
     pinnedMutationNodeIds: [],
     customCladeLabels: {},
     collapsedNodeIds: [],
@@ -171,6 +205,8 @@ export function createStyleTemplateVphy(
       customCladeLabels: [],
       pinnedFocalTipIds: [],
       studyIsolateTipIds: [],
+      insetCladeTipIds: [],
+      overviewHighlightTipIds: [],
     },
     persistentSearchQuery: '',
     journalProfile: journalMeta,

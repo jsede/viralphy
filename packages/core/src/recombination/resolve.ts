@@ -3,8 +3,8 @@
  *
  * Maps recombination TSV identifiers (recombinant, minorParent / donor, majorParent)
  * cleanly to tree tips, formatted tip display names, and categorical metadata/trait values
- * (e.g., "RdRp clade" -> "2d-v") while handling real-world RDP4/RDP5 conventions such as:
- *   - Compound alignment headers containing shorter tree tip IDs (e.g. "CoV_2d-ii_ACRED010_53_PV683361" -> "ACRED010_53")
+ * (e.g., "Lineage" -> "L1-b") while handling real-world RDP4/RDP5 conventions such as:
+ *   - Compound alignment headers containing shorter tree tip IDs (e.g. "SynCoV_CladeB_SYN010_01_2025" -> "SYN010_01")
  *   - Outgroup donors cropped from the active ingroup tree but still present in metadata.rowsByTipName
  *   - RDP "Unknown (ClosestSeq)" inferred/proxy donor wrappers (flagged as isProxyUnknown = true)
  *   - Trailing inference markers (*, ^) and multi-candidate lists (SeqA;SeqB requiring unanimous category agreement)
@@ -195,7 +195,7 @@ function buildLookupIndex(ctx: RecombinationLookupContext): BuiltLookupIndex {
   }
 
   // Build safe delimiter regex for Tier-4 token category matching:
-  // Exclude any delimiter character that appears inside a valid category name (e.g. '-' in "2d-ii"!).
+  // Exclude any delimiter character that appears inside a valid category name (e.g. '-' in "L1-b").
   const candidateDelims = ['_', '|', '/', ':', ';', ',', ' ', '-', '.'];
   const allCats = Array.from(categoryByLower.values());
   const safeDelims = candidateDelims.filter((d) => !allCats.some((c) => c.includes(d)));
@@ -310,7 +310,7 @@ function resolveSingleCandidate(
   const lower = candidate.toLowerCase();
   const proxyPrefix = isProxyUnknown ? 'Proxy donor (RDP Unknown): ' : '';
 
-  // Tier 1: Exact category match (e.g. "Clade_C" or "2d-v")
+  // Tier 1: Exact category match (e.g. "Clade_C" or "L1-b")
   if (index.column) {
     const exactCat = index.categoryByLower.get(lower);
     if (exactCat) {
@@ -356,7 +356,7 @@ function resolveSingleCandidate(
     };
   }
 
-  // Tier 3: Boundary-delimited tip match inside compound headers (e.g. "ACRED010_53" in "CoV_2d-ii_ACRED010_53_PV683361")
+  // Tier 3: Boundary-delimited tip match inside compound headers (e.g. "SYN010_01" in "SynCoV_CladeB_SYN010_01_2025")
   // Longest matched tip ID wins; ties must be unique (or unanimous on category when coloring).
   let bestLen = 0;
   let bestMatches: IndexedTipEntry[] = [];

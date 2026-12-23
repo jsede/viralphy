@@ -1,6 +1,6 @@
-# viralphy v0.9 — Production Multi-Panel Composer, Lossless LZW TIFF 6.0, Separate-Panel Packaging, CVD Proofing & Complete 12-Title Journal Registry QA Report
+# viralphy v0.9.1 — Initial Public Release QA Report
 
-All automated gates executed cleanly via `bash qa/run_qa.sh` against the production build (`apps/web/dist`) served locally on `http://127.0.0.1:4173`.
+All automated gates executed cleanly via `bash qa/run_qa.sh` against the `v0.9.1` production build (`apps/web/dist`) served locally on `http://127.0.0.1:4173`.
 
 ---
 
@@ -102,23 +102,16 @@ All automated gates executed cleanly via `bash qa/run_qa.sh` against the product
 
 ---
 
-## 5. Inspectable Vector, TIFF & ZIP Proofs (`qa/reports/`)
+## 5. v0.9.1 Public Release Polish
 
-### Downloadable Production Proofs (`qa/reports/proofs/`) — 50 Files
-- **v0.9 New Proofs (17 Files)**:
-  - `qa/reports/proofs/v09_overview_inset_nature_183mm.pdf` (48,844 B) & `.svg` (131,244 B)
-  - `qa/reports/proofs/v09_plos_300dpi_rgb.pdf` (21,095 B) & `.svg` (17,384 B)
-  - `qa/reports/proofs/v09_plos_300dpi_rgb.tif` (96,712 B — 300 DPI 8-bit RGB LZW TIFF)
-  - `qa/reports/proofs/v09_plos_300dpi_grey.tif` (47,170 B — 300 DPI 8-bit Greyscale LZW TIFF)
-  - `qa/reports/proofs/v09_eid_separate_panels.zip` (62,765 B — `Fig1a.pdf`, `Fig1b.pdf`, `caption.txt`, `manifest.json`)
-  - `qa/reports/proofs/v09_recomb_breakpoints_dots_174mm.pdf` (47,681 B) & `.svg` (79,418 B — beeswarm breakpoint dots on 16 overlapping synthetic events)
-  - `qa/reports/proofs/v09_recomb_breakpoint_density_174mm.pdf` (46,748 B) & `.svg` (81,847 B — Gaussian kernel density curve + breakpoint rug ticks)
-  - `qa/reports/proofs/v09_mutations_density_recomb_swimlanes_174mm.pdf` (48,507 B) & `.svg` (89,605 B — single stacked header + 168 non-syn AA density histogram+KDE+rug, 11-ORF schematic with staggered callouts, and 8 `5.4 pt` swimlanes)
-  - `qa/reports/proofs/v09_recomb_donor_colored_lanes_174mm.pdf` (49,041 B) & `.svg` (89,853 B — donor-parent clade-matched swimlanes with dashed RDP proxy border, neutral unknown bar, and shared clade legend)
-  - `qa/reports/proofs/v09_decoupled_orfs_recomb_only_174mm.pdf` (39,082 B) & `.svg` (57,373 B — decoupled GFF3 Gene Map + 8 `5.4 pt` donor-coloured swimlanes with Mutations OFF)
-- **v0.4–v0.8 Regression Proofs (33 Files)**:
-  - `v08_spotlight_identity_callout_cells`, `v08_spotlight_identity_full_context`, `v08_study_isolates_bold_italic`, `v08_focused_subtree_clean`, `demo2_wildlife_paramyxo_circular_v07_174mm`, `demo3_recomb_multitier_lollipops_174mm`, `v07_iqtree_protein_panel_a_174mm`, `ml_outbreak_205_*` (7 modes), `beast_mcc_80_174mm_autofit`, `recomb_viral_30kb_a4`, `outbreak_5000_174mm`, `outbreak_5000_focal_174mm`.
+- **Generic Temporal Terminology:** Replaced all references to third-party tool names with generic **Temporal** terminology across UI controls (`Temporal` toolbar button & panel), Web Worker RPCs, core regression API (`computeTemporalRegression`), tests, docs, and QA specs (`0` legacy matches across repository).
+- **Synthetic-Only Hygiene & License Metadata:** Verified synthetic-only fixtures, code comments, and showcase artwork (`docs/example-recombinant.png`), declared `GPL-3.0-only` across all workspace manifests at version `0.9.1`, and added `CITATION.cff` (`cff-version: 1.2.0`).
+- **Lean Repository Footprint:** Removed tracked generated QA images and proof bundles from version control and added them to `.gitignore`; running `pnpm qa` regenerates all 50 vector/TIFF/ZIP proofs under `qa/reports/proofs/`, 300 DPI PNG renders (`qa/reports/render_300dpi_*.png`), UI captures (`qa/reports/ui_*.png`), and `qa/reports/qa_summary.json` locally.
 
-### 300 DPI Rendered PNGs & UI Captures (`qa/reports/`)
-- **v0.9 New Renders & UI**: `render_300dpi_v09_overview_inset_nature_183mm.png`, `render_300dpi_v09_plos_300dpi_rgb.png`, `render_300dpi_v09_recomb_breakpoints_dots_174mm.png`, `render_300dpi_v09_recomb_breakpoint_density_174mm.png`, `render_300dpi_v09_mutations_density_recomb_swimlanes_174mm.png`, `render_300dpi_v09_recomb_donor_colored_lanes_174mm.png`, `render_300dpi_v09_decoupled_orfs_recomb_only_174mm.png`, `ui_v09_overview_inset_nature.png`, `ui_v09_recomb_density.png`, `ui_v09_mutations_density_swimlanes.png`.
-- **Regression Suite**: All 23 v0.4–v0.8 300 DPI PNGs + 12 UI screenshots + `qa_summary.json`.
+---
+
+## 6. Locally Reproducible Vector, TIFF & ZIP Proofs (`pnpm qa`)
+
+Running `pnpm qa` regenerates and verifies all 50 inspectable proof artifacts under `qa/reports/proofs/` (gitignored to keep the public repository lean), including:
+- **Multi-panel & Production Proofs (17 Files):** `v09_overview_inset_nature_183mm.{pdf,svg}`, `v09_plos_300dpi_rgb.{pdf,svg,tif}`, `v09_plos_300dpi_grey.tif`, `v09_eid_separate_panels.zip`, `v09_recomb_breakpoints_dots_174mm.{pdf,svg}`, `v09_recomb_breakpoint_density_174mm.{pdf,svg}`, `v09_mutations_density_recomb_swimlanes_174mm.{pdf,svg}`, `v09_recomb_donor_colored_lanes_174mm.{pdf,svg}`, and `v09_decoupled_orfs_recomb_only_174mm.{pdf,svg}`.
+- **Regression Suite Proofs (33 Files) & 300 DPI Renders:** All v0.4–v0.8 vector proofs, 30 300 DPI PDF-rasterized PNGs, 15 UI captures, and `qa_summary.json`.

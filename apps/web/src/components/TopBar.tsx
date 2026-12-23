@@ -598,15 +598,15 @@ export const TopBar: React.FC = () => {
 
       <div className="topbar-right">
         <button
-          id="btn-toggle-tempest"
-          data-testid="btn-toggle-tempest"
-          className={`btn btn-toggle ${viewState.showTempEstPanel ? 'active' : ''}`}
-          onClick={() => updateViewState({ showTempEstPanel: !viewState.showTempEstPanel })}
+          id="btn-toggle-temporal"
+          data-testid="btn-toggle-temporal"
+          className={`btn btn-toggle ${viewState.showTemporalPanel ? 'active' : ''}`}
+          onClick={() => updateViewState({ showTemporalPanel: !viewState.showTemporalPanel })}
           disabled={!tree}
-          title="Toggle synchronized TempEst Root-to-Tip clock panel"
+          title="Toggle synchronized Temporal Root-to-Tip clock panel"
         >
           <Activity size={13} />
-          TempEst
+          Temporal
         </button>
 
         <button

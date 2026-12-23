@@ -603,8 +603,8 @@ body,
   word-break: break-word;
 }
 
-/* ==================== TEMPEST DOCKED BOTTOM PANEL ==================== */
-.tempest-panel {
+/* ==================== TEMPORAL DOCKED BOTTOM PANEL ==================== */
+.temporal-panel {
   height: 215px;
   flex-shrink: 0;
   background: var(--bg-surface);
@@ -613,11 +613,11 @@ body,
   flex-direction: column;
 }
 
-.tempest-panel.has-notice {
+.temporal-panel.has-notice {
   height: 242px;
 }
 
-.tempest-notice {
+.temporal-notice {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -651,7 +651,7 @@ body,
   gap: 6px;
 }
 
-.tempest-body {
+.temporal-body {
   flex: 1;
   min-height: 0;
   display: flex;
@@ -660,13 +660,13 @@ body,
   padding: 8px 12px;
 }
 
-.tempest-chart-wrap {
+.temporal-chart-wrap {
   flex: 1;
   min-width: 0;
   position: relative;
 }
 
-.tempest-stats {
+.temporal-stats {
   width: 240px;
   flex-shrink: 0;
   display: flex;

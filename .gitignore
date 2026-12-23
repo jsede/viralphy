@@ -156,9 +156,14 @@ vite.config.ts.timestamp-*
 .nx/workspace-data
 .nx/migrate-runs
 
-# viralphy generated torture fixtures (regenerated deterministically via `pnpm fixtures`)
+# viralphy generated torture fixtures & QA outputs (regenerated locally via `pnpm fixtures` / `pnpm qa`)
 qa/fixtures/generated/
 qa/reports/tmp/
+qa/reports/proofs/
+qa/reports/render_300dpi_*.png
+qa/reports/ui_*.png
+qa/reports/playwright-results.json
+qa/reports/qa_summary.json
 test-results/
 playwright-report/
 __pycache__/

@@ -844,7 +844,7 @@ export const TreeViewport: React.FC = () => {
           className="floating-clear-pill"
           data-testid="btn-clear-selection"
           onClick={clearSelections}
-          title="Clear active branch inspection, search highlights, and TempEst brush (Esc)"
+          title="Clear active branch inspection, search highlights, and Temporal brush (Esc)"
         >
           <span>Clear selection</span>
           <X size={12} />

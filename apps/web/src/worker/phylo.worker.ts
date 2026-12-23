@@ -1,10 +1,10 @@
 /**
  * Dedicated Web Worker executing all @viralphy/core parsing, tree manipulation,
- * TempEst optimization, and Fitch parsimony mutation mapping off the UI main thread.
+ * Temporal optimization, and Fitch parsimony mutation mapping off the UI main thread.
  */
 
 import {
-  computeTempEst,
+  computeTemporalRegression,
   extractAnnotationMetadata,
   extractSubtree,
   ladderizeTree,
@@ -85,9 +85,9 @@ workerScope.onmessage = (event: MessageEvent<WorkerRequestEnvelope>) => {
         result = { tree };
         break;
       }
-      case 'computeTempEst': {
-        const tempEst = computeTempEst(payload.tree, payload.dateByTipName);
-        result = { tempEst };
+      case 'computeTemporal': {
+        const temporal = computeTemporalRegression(payload.tree, payload.dateByTipName);
+        result = { temporal };
         break;
       }
       case 'optimizeBestFitRoot': {

@@ -29,7 +29,7 @@ import {
   getRootToTipDistances,
   getSubtreeTipCounts,
   getChildren,
-  computeTempEst,
+  computeTemporalRegression,
   optimizeBestFitRoot,
   reconstructParsimonyMutations,
   createVphySession,
@@ -404,11 +404,11 @@ describe('Tree operations: rerooting, midpoint rooting, ladderize, search, fuzzy
   });
 });
 
-describe('TempEst molecular clock engine & 1-click Best-Fit Root', () => {
+describe('Temporal molecular clock engine & 1-click Best-Fit Root', () => {
   it('computes accurate clock regression, excludes 10% missing dates, and flags all 3 outliers', () => {
     const tree = parseNexus(readFixture('beast_mcc_80.nexus'));
     const dates = resolveTipDates(tree);
-    const reg = computeTempEst(tree, dates);
+    const reg = computeTemporalRegression(tree, dates);
 
     expect(reg.validPointCount).toBe(72); // 80 - 8 (10% missing)
     expect(reg.missingDateTips.length).toBe(8);
@@ -430,7 +430,7 @@ describe('TempEst molecular clock engine & 1-click Best-Fit Root', () => {
 
     // Deliberately mis-root on a recent tip branch so R^2 drops severely
     const misrooted = rerootAtBranch(tree, tree.tipIndices[79]!, 0.5);
-    const badReg = computeTempEst(misrooted, dates);
+    const badReg = computeTemporalRegression(misrooted, dates);
 
     const optR2 = optimizeBestFitRoot(misrooted, dates, 'max-r2');
     expect(optR2.evaluatedBranches).toBe(misrooted.nodeCount - 1);
@@ -601,7 +601,7 @@ describe('.vphy session bundle round-trip', () => {
       searchQuery: '',
       selectedNodeId: null,
       highlightedTipIds: [],
-      showTempEstPanel: true,
+      showTemporalPanel: true,
       showCladeInspector: false,
     });
     const raw = serializeVphySession(session);
@@ -638,13 +638,13 @@ describe('v0.4 Publication Integrity: Branch Units, Support Semantics, Autapomor
     const mlTree = parseNewick(readMl('tree.nwk'));
     const mlMeta = parseMetadataTable(readMl('metadata.tsv'), mlTree);
     const mlDates = resolveTipDates(mlTree, mlMeta, 'date');
-    const mlTempEst = computeTempEst(mlTree, mlDates);
+    const mlTemporal = computeTemporalRegression(mlTree, mlDates);
 
     expect(mlTree.tipCount).toBe(205);
     expect(mlTree.branchUnit).toBe('substitutions');
-    expect(inferBranchUnit(mlTree, mlTempEst).branchUnit).toBe('substitutions');
-    expect(mlTempEst.slope).toBeLessThan(0.01);
-    expect(mlTempEst.points.filter((p) => p.isOutlier).length).toBeGreaterThanOrEqual(2);
+    expect(inferBranchUnit(mlTree, mlTemporal).branchUnit).toBe('substitutions');
+    expect(mlTemporal.slope).toBeLessThan(0.01);
+    expect(mlTemporal.points.filter((p) => p.isOutlier).length).toBeGreaterThanOrEqual(2);
 
     // Auspice tree with num_date defaults to 'years'
     const auspice = parseAuspiceJson(
@@ -895,7 +895,7 @@ describe('v0.5 Editorial Storytelling, Regex Validation & Session Persistence', 
       searchQuery: '',
       selectedNodeId: null,
       highlightedTipIds: [],
-      showTempEstPanel: false,
+      showTemporalPanel: false,
       showCladeInspector: false,
     });
     const raw = serializeVphySession(session);
@@ -946,7 +946,7 @@ describe('v0.6 Deep Scientific Validation, Dirty Import Resilience & Cross-Forma
     // 1. beast_mcc_80.nexus
     const beastTree = parseNexus(readFixture('beast_mcc_80.nexus'));
     const beastDates = resolveTipDates(beastTree);
-    const beastReg = computeTempEst(beastTree, beastDates);
+    const beastReg = computeTemporalRegression(beastTree, beastDates);
     const beastRef = runPythonOlsOracle(
       beastReg.points.map((p) => ({ tipName: p.tipName, date: p.date, dist: p.rootToTipDistance }))
     );
@@ -965,7 +965,7 @@ describe('v0.6 Deep Scientific Validation, Dirty Import Resilience & Cross-Forma
     const mlTree = parseNewick(readFileSync(resolve(mlDir, 'tree.nwk'), 'utf-8'));
     const mlMeta = parseMetadataTable(readFileSync(resolve(mlDir, 'metadata.tsv'), 'utf-8'), mlTree);
     const mlDates = resolveTipDates(mlTree, mlMeta);
-    const mlReg = computeTempEst(mlTree, mlDates);
+    const mlReg = computeTemporalRegression(mlTree, mlDates);
     const mlRef = runPythonOlsOracle(
       mlReg.points.map((p) => ({ tipName: p.tipName, date: p.date, dist: p.rootToTipDistance }))
     );
@@ -991,7 +991,7 @@ describe('v0.6 Deep Scientific Validation, Dirty Import Resilience & Cross-Forma
       T6: 2026.0,
       OUT: 2023.0,
     };
-    const synReg = computeTempEst(synTree, synDates);
+    const synReg = computeTemporalRegression(synTree, synDates);
     const synRef = runPythonOlsOracle(
       synReg.points.map((p) => ({ tipName: p.tipName, date: p.date, dist: p.rootToTipDistance }))
     );
@@ -1314,7 +1314,7 @@ describe('v0.6 Deep Scientific Validation, Dirty Import Resilience & Cross-Forma
       searchQuery: '',
       selectedNodeId: null,
       highlightedTipIds: [],
-      showTempEstPanel: false,
+      showTemporalPanel: false,
       showCladeInspector: false,
     });
     const restored = parseVphySession(serializeVphySession(session));
@@ -1592,7 +1592,7 @@ describe('v0.7 Virology Workbench: IQ-TREE Dual Support, Subtree/Prune, Protein 
       searchQuery: '',
       selectedNodeId: null,
       highlightedTipIds: [],
-      showTempEstPanel: false,
+      showTemporalPanel: false,
       showCladeInspector: false,
     });
     const restored = parseVphySession(serializeVphySession(session));
@@ -1782,7 +1782,7 @@ describe('v0.8 Integrity, .vphy v2 Stable Clades, Scoped Counts, Journal Registr
       searchQuery: 'Focus',
       selectedNodeId: t08Idx,
       highlightedTipIds: [t08Idx],
-      showTempEstPanel: false,
+      showTemporalPanel: false,
       showCladeInspector: false,
     };
 
@@ -2198,7 +2198,7 @@ describe('v0.9 12-Title Journal Registry, Focal Selection Honesty, Multi-Panel C
       searchQuery: '',
       selectedNodeId: null,
       highlightedTipIds: [],
-      showTempEstPanel: false,
+      showTemporalPanel: false,
       showCladeInspector: false,
     };
 
@@ -2367,25 +2367,25 @@ describe('v0.9 12-Title Journal Registry, Focal Selection Honesty, Multi-Panel C
   });
 
   it('resolves recombination donors/recombinants accurately across compound headers, cropped outgroups, RDP proxies, and ambiguous conflicts', () => {
-    // Tree cropped to ingroup (SYN010_53, SYN010, SYN010_7-50-12, SYN004); metadata also includes cropped outgroup OUT_2d_i
+    // Tree cropped to ingroup (SYN010_53, SYN010, SYN010_7-50-12, SYN004); metadata also includes cropped outgroup OUT_99_CROPPED
     const tree = parseNewick('((SYN010_53:0.05,(SYN010:0.02,SYN010_7-50-12:0.03):0.04):0.06,SYN004:0.09);');
     const metaTsv = [
-      'id\tRdRp clade',
-      'SYN010_53\t2d-ii',
-      'SYN010\t2d',
-      'SYN010_7-50-12\t2d-iv',
-      'SYN004\t2d-v',
-      'OUT_99_CROPPED\t2d-i',
+      'id\tLineage',
+      'SYN010_53\tL1-b',
+      'SYN010\tL1',
+      'SYN010_7-50-12\tL1-c',
+      'SYN004\tL1-d',
+      'OUT_99_CROPPED\tL1-a',
     ].join('\n');
     const meta = parseMetadataTable(metaTsv, tree);
 
     // Parse TSV using donor_parent & backbone_parent synonyms
     const recTsv = [
       'id\tstart\tend\tbackbone_parent\tdonor_parent\tisolate\tpvalue\tmethod',
-      '1\t13800\t27400\tCoV_2d-ii_SYN010_53_PV0001\tCoV_2d-v_SYN004_PV0002\tCoV_2d-ii_SYN010_53_PV0001\t1.2e-18\tRDP5',
-      'REC_CROPPED\t20400\t24600\tSYN010_53\tCoV_2d-i_OUT_99_CROPPED_MT1\tSYN010_53\t3.4e-12\t3SEQ',
-      'REC_PROXY\t20600\t22800\tSYN010_53\tUnknown (CoV_2d-iv_SYN010_7-50-12_MT2)\tSYN004\t8.1e-09\tRDP5',
-      'REC_TOKEN\t26600\t28400\tSYN010\tCoV_2d-ii_UNSAMPLED_999\tSYN004\t4.2e-07\tGARD',
+      '1\t13800\t27400\tSynCoV_L1-b_SYN010_53_S01\tSynCoV_L1-d_SYN004_S02\tSynCoV_L1-b_SYN010_53_S01\t1.2e-18\tRDP5',
+      'REC_CROPPED\t20400\t24600\tSYN010_53\tSynCoV_L1-a_OUT_99_CROPPED_S03\tSYN010_53\t3.4e-12\t3SEQ',
+      'REC_PROXY\t20600\t22800\tSYN010_53\tUnknown (SynCoV_L1-c_SYN010_7-50-12_S04)\tSYN004\t8.1e-09\tRDP5',
+      'REC_TOKEN\t26600\t28400\tSYN010\tSynCoV_L1-b_UNSAMPLED_999\tSYN004\t4.2e-07\tGARD',
       'REC_UNK\t27400\t29800\tSYN010\tUnknown\tSYN010\t1.0e-05\tRDP5',
       'REC_AMBIG\t28000\t29200\tSYN010\tSYN010_53;SYN004\tSYN010\t2.0e-05\tRDP5',
     ].join('\n');
@@ -2397,27 +2397,27 @@ describe('v0.9 12-Title Journal Registry, Focal Selection Honesty, Multi-Panel C
     const batch = resolveRecombinationEvents(intervals, 'minor-parent', {
       tree,
       metadata: meta,
-      column: 'RdRp clade',
-      validCategories: ['2d', '2d-i', '2d-ii', '2d-iv', '2d-v'],
+      column: 'Lineage',
+      validCategories: ['L1', 'L1-a', 'L1-b', 'L1-c', 'L1-d'],
     });
 
-    // 1. Compound header -> matched short tip SYN004 -> 2d-v (and recombinant -> SYN010_53!)
+    // 1. Compound header -> matched short tip SYN004 -> L1-d (and recombinant -> SYN010_53!)
     expect(batch.events[0]!.recombinantDisplay).toBe('SYN010_53');
-    expect(batch.events[0]!.minorParentMatch.category).toBe('2d-v');
+    expect(batch.events[0]!.minorParentMatch.category).toBe('L1-d');
     expect(batch.events[0]!.minorParentMatch.matchedTipId).toBe('SYN004');
     expect(batch.events[0]!.minorParentMatch.isProxyUnknown).toBe(false);
 
     // 2. Cropped outgroup donor still resolves via full metadata.rowsByTipName!
-    expect(batch.events[1]!.minorParentMatch.category).toBe('2d-i');
+    expect(batch.events[1]!.minorParentMatch.category).toBe('L1-a');
     expect(batch.events[1]!.minorParentMatch.matchedTipId).toBe('OUT_99_CROPPED');
 
     // 3. RDP "Unknown (ClosestSeq)" resolves longest tip SYN010_7-50-12 (NOT shorter SYN010!) and flags isProxyUnknown
-    expect(batch.events[2]!.minorParentMatch.category).toBe('2d-iv');
+    expect(batch.events[2]!.minorParentMatch.category).toBe('L1-c');
     expect(batch.events[2]!.minorParentMatch.matchedTipId).toBe('SYN010_7-50-12');
     expect(batch.events[2]!.minorParentMatch.isProxyUnknown).toBe(true);
 
-    // 4. Unsampled header token matches "2d-ii" cleanly (does NOT mis-split on "-" to match "2d"!)
-    expect(batch.events[3]!.minorParentMatch.category).toBe('2d-ii');
+    // 4. Unsampled header token matches "L1-b" cleanly (does NOT mis-split on "-" to match "L1"!)
+    expect(batch.events[3]!.minorParentMatch.category).toBe('L1-b');
     expect(batch.events[3]!.minorParentMatch.status).toBe('matched-token-cat');
 
     // 5. Bare "Unknown" stays honestly unknown (never guessed!)
@@ -2434,13 +2434,13 @@ describe('v0.9 12-Title Journal Registry, Focal Selection Honesty, Multi-Panel C
     expect(batch.ambiguousCount).toBe(1);
 
     // Exact category string still resolves directly
-    const directCat = resolveRecombinationTaxonToCategory('2d-v', {
+    const directCat = resolveRecombinationTaxonToCategory('L1-d', {
       tree,
       metadata: meta,
-      column: 'RdRp clade',
+      column: 'Lineage',
     });
     expect(directCat.status).toBe('matched-category');
-    expect(directCat.category).toBe('2d-v');
+    expect(directCat.category).toBe('L1-d');
 
     // Caption builder mentions donor-parent coloring when enabled
     const donorCap = generateStructuredCaption({
@@ -2458,7 +2458,7 @@ describe('v0.9 12-Title Journal Registry, Focal Selection Honesty, Multi-Panel C
       hasHpdBars: false,
       palette: 'nature-editorial',
       visibleTrackColumns: [],
-      colorBranchesBy: 'RdRp clade',
+      colorBranchesBy: 'Lineage',
       branchMutationMode: 'off',
       branchMutationFilter: 'nonsyn-aa',
       branchMutationSynapomorphiesOnly: true,
@@ -2470,9 +2470,9 @@ describe('v0.9 12-Title Journal Registry, Focal Selection Honesty, Multi-Panel C
       recombinationCount: 6,
       recombinationStyle: 'swimlanes',
       recombinationColorBy: 'minor-parent',
-      recombinationColorColumn: 'RdRp clade',
+      recombinationColorColumn: 'Lineage',
     });
-    expect(donorCap.text).toContain('coloured by minor (donor) parent RdRp clade matching the phylogeny');
+    expect(donorCap.text).toContain('coloured by minor (donor) parent Lineage matching the phylogeny');
   });
 });
 

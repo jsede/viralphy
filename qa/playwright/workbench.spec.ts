@@ -499,7 +499,7 @@ test.describe('viralphy Milestone 4 & v0.6 Figure Studio Autonomous E2E, Zero-Eg
     const exportRecords: Array<Awaited<ReturnType<typeof captureAndExportPdf>>> = [];
 
     // -----------------------------------------------------------------------
-    // 1. Verify all 3 built-in demos (with UI screenshots, Time-Scaled calendar ticks, TempEst notice & best-fit, zero stop codons, toast placement)
+    // 1. Verify all 3 built-in demos (with UI screenshots, Time-Scaled calendar ticks, Temporal notice & best-fit, zero stop codons, toast placement)
     // -----------------------------------------------------------------------
     // Demo 1: Outbreak Time-Tree (already loaded at boot)
     const demo1Snap = await getDebugScene(page);
@@ -517,13 +517,13 @@ test.describe('viralphy Milestone 4 & v0.6 Figure Studio Autonomous E2E, Zero-Eg
       expect(demo1Years[i]!).toBeGreaterThan(demo1Years[i - 1]!);
     }
 
-    // Verify TempEst time-scaled tree notice badge and explicit yr/yr unit appear cleanly
-    const timeNotice = page.locator('[data-testid="tempest-timescaled-notice"]');
+    // Verify Temporal time-scaled tree notice badge and explicit yr/yr unit appear cleanly
+    const timeNotice = page.locator('[data-testid="temporal-timescaled-notice"]');
     await expect(timeNotice).toBeVisible();
     await expect(timeNotice).toContainText('Time-scaled tree detected');
-    await expect(page.locator('[data-testid="tempest-rate"]')).toContainText('yr/yr');
+    await expect(page.locator('[data-testid="temporal-rate"]')).toContainText('yr/yr');
 
-    // Click 1-click Best-Fit Root (Max R²) on TempEst panel & verify top-right toast does NOT overlap bottom status bar
+    // Click 1-click Best-Fit Root (Max R²) on Temporal panel & verify top-right toast does NOT overlap bottom status bar
     await page.click('[data-testid="btn-best-fit-r2"]');
     await waitForIdle(page);
     const toastEl = page.locator('[data-testid="toast-banner"]');
@@ -539,7 +539,7 @@ test.describe('viralphy Milestone 4 & v0.6 Figure Studio Autonomous E2E, Zero-Eg
       }
     }
     await page.screenshot({ path: resolve(OUT_DIR, 'ui_demo_outbreak.png') });
-    const r2Text = await page.textContent('[data-testid="tempest-r2"]');
+    const r2Text = await page.textContent('[data-testid="temporal-r2"]');
     expect(Number(r2Text)).toBeGreaterThan(0.5);
 
     // Demo 2: Wildlife Paramyxovirus Discovery
@@ -990,14 +990,14 @@ test.describe('viralphy Milestone 4 & v0.6 Figure Studio Autonomous E2E, Zero-Eg
     expect(foundBadges.sawAutapWithoutSynap).toBe(true);
     expect(foundBadges.sawSynapInternal).toBe(true);
 
-    // 6e. Open TempEst, verify explicit subs/site/yr unit on ML tree, select outliers -> orange highlights active in workspace,
+    // 6e. Open Temporal, verify explicit subs/site/yr unit on ML tree, select outliers -> orange highlights active in workspace,
     //     Clean Figure export (default) omits orange selections while Current View adds Selected / Outliers legend key!
     await page.selectOption('[data-testid="journal-preset-select"]', 'double-column');
     await waitForSceneSpec(page, { preset: 'double-column' });
-    await page.click('[data-testid="btn-toggle-tempest"]');
+    await page.click('[data-testid="btn-toggle-temporal"]');
     await waitForIdle(page);
-    await expect(page.locator('[data-testid="tempest-timescaled-notice"]')).toHaveCount(0);
-    await expect(page.locator('[data-testid="tempest-rate"]')).toContainText('subs/site/yr');
+    await expect(page.locator('[data-testid="temporal-timescaled-notice"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="temporal-rate"]')).toContainText('subs/site/yr');
     await page.click('[data-testid="btn-select-outliers"]');
     await waitForIdle(page);
 
@@ -1038,7 +1038,7 @@ test.describe('viralphy Milestone 4 & v0.6 Figure Studio Autonomous E2E, Zero-Eg
     expect(outlierExportCheck.cleanExportHighlights).toBe(0);
     expect(outlierExportCheck.cleanLegendTexts).not.toContain('Selected / Outliers');
 
-    // Export Clean Figure PDF at 174 mm (while TempEst orange outliers remain active in workspace!)
+    // Export Clean Figure PDF at 174 mm (while Temporal orange outliers remain active in workspace!)
     const mlDefaultHeaders = ['clade', 'state', 'host', 'ct_value'];
     exportRecords.push(
       await captureAndExportPdf(page, 'ml_outbreak_205_11orf_174mm', {
@@ -1055,7 +1055,7 @@ test.describe('viralphy Milestone 4 & v0.6 Figure Studio Autonomous E2E, Zero-Eg
     expect(currentViewExportSnap.visibleLegendTexts).toContain('Selected / Outliers');
     await page.uncheck('[data-testid="toggle-export-current-view"]');
     await page.click('[data-testid="btn-export-more"]');
-    await page.click('[data-testid="btn-toggle-tempest"]'); // close TempEst panel
+    await page.click('[data-testid="btn-toggle-temporal"]'); // close Temporal panel
     await page.click('[data-testid="btn-clear-selection"]');
     await waitForIdle(page);
 
@@ -1764,10 +1764,10 @@ test.describe('viralphy Milestone 4 & v0.6 Figure Studio Autonomous E2E, Zero-Eg
       })
     );
 
-    // 7c. Non-Destructive Focus Subtree ("Panel B") + Return to Full Tree + TempEst Prune Outliers + Unified Undo
+    // 7c. Non-Destructive Focus Subtree ("Panel B") + Return to Full Tree + Temporal Prune Outliers + Unified Undo
     await page.click('[data-testid="demo-outbreak-beast"]');
     await waitForTipCount(page, 28);
-    await expect(page.locator('[data-testid="tempest-panel"]')).toBeVisible();
+    await expect(page.locator('[data-testid="temporal-panel"]')).toBeVisible();
     await expect(page.locator('[data-testid="btn-prune-outliers"]')).toBeVisible();
 
     await page.click('[data-testid="btn-prune-outliers"]');

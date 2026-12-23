@@ -1,7 +1,7 @@
 /**
  * Zustand state store for the viralphy workbench.
  * Orchestrates Web Worker compute, hot-reloadable metadata, SceneGraph rebuilds,
- * synchronized TempEst & Clade Inspector views, and .vphy / PDF / SVG / PNG exports.
+ * synchronized Temporal & Clade Inspector views, and .vphy / PDF / SVG / PNG exports.
  */
 
 import { create } from 'zustand';
@@ -71,7 +71,7 @@ import {
   type SupportDisplayMode,
   type SupportScale,
   type SupportType,
-  type TempEstResult,
+  type TemporalResult,
   type TiffColorMode,
   type TiffCompressionMode,
   type TipAlignment,
@@ -180,7 +180,7 @@ export interface WorkbenchState {
   alignment: AlignmentData | null;
   features: readonly GenomeFeature[];
   recombination: readonly RecombinationInterval[];
-  tempEst: TempEstResult | null;
+  temporal: TemporalResult | null;
   parsimony: ParsimonyResult | null;
   searchMatches: readonly TreeSearchMatch[];
   searchRegexError: string | null;
@@ -404,7 +404,7 @@ const DEFAULT_VIEW_STATE: VphyViewState = {
   searchQuery: '',
   selectedNodeId: null,
   highlightedTipIds: [],
-  showTempEstPanel: false,
+  showTemporalPanel: false,
   showCladeInspector: false,
 };
 
@@ -583,7 +583,7 @@ declare global {
         legendOverflowCount: number;
         hasMetadata: boolean;
         hasAlignment: boolean;
-        tempEstR2: number | null;
+        temporalR2: number | null;
         parsimonyMutations: number;
         selectedNodeId: number | null;
         highlightedCount: number;
@@ -1126,7 +1126,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           legendOverflowCount: s.scene?.legendOverflow.length ?? 0,
           hasMetadata: s.metadata !== null,
           hasAlignment: s.alignment !== null,
-          tempEstR2: s.tempEst ? s.tempEst.rSquared : null,
+          temporalR2: s.temporal ? s.temporal.rSquared : null,
           parsimonyMutations: s.parsimony?.totalMutations ?? 0,
           selectedNodeId: s.viewState.selectedNodeId,
           highlightedCount: s.viewState.highlightedTipIds.length,
@@ -1219,9 +1219,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
   ) => {
     const dateByTipName = resolveTipDates(tree, metadata, viewState.dateColumn);
     const datedCount = Object.keys(dateByTipName).length;
-    const tempEstPromise =
+    const temporalPromise =
       datedCount >= 2
-        ? phyloWorker.call({ type: 'computeTempEst', tree, dateByTipName }).then((r) => r.data.tempEst)
+        ? phyloWorker.call({ type: 'computeTemporal', tree, dateByTipName }).then((r) => r.data.temporal)
         : Promise.resolve(null);
     const parsimonyPromise = alignment
       ? phyloWorker
@@ -1240,12 +1240,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           .then((r) => r.data.matches)
       : Promise.resolve([]);
 
-    const [tempEst, parsimony, searchMatches] = await Promise.all([
-      tempEstPromise,
+    const [temporal, parsimony, searchMatches] = await Promise.all([
+      temporalPromise,
       parsimonyPromise,
       searchPromise,
     ]);
-    return { dateByTipName, tempEst, parsimony, searchMatches };
+    return { dateByTipName, temporal, parsimony, searchMatches };
   };
 
   return {
@@ -1266,7 +1266,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     alignment: null,
     features: [],
     recombination: [],
-    tempEst: null,
+    temporal: null,
     parsimony: null,
     searchMatches: [],
     searchRegexError: null,
@@ -1509,13 +1509,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           showSnpTrack: alignment !== null,
           showGenomeMap: features.length > 0,
           showRecombination: recombination.length > 0,
-          showTempEstPanel: demo.openTempEst,
+          showTemporalPanel: demo.openTemporal,
           showCladeInspector: demo.openCladeInspector,
         };
 
         const derived = await refreshDerivedForTree(tree, metadata, alignment, features, nextViewState);
         if (opToken !== latestTreeOpToken) return;
-        const inferredUnit = inferBranchUnit(tree, derived.tempEst);
+        const inferredUnit = inferBranchUnit(tree, derived.temporal);
         const resolvedLayoutMode: TreeLayoutMode =
           nextViewState.layoutMode === 'time-scaled' && inferredUnit.branchUnit !== 'years'
             ? 'rectangular'
@@ -1573,7 +1573,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           alignment,
           features,
           recombination,
-          tempEst: derived.tempEst,
+          temporal: derived.temporal,
           parsimony: derived.parsimony,
           searchMatches: derived.searchMatches,
           searchRegexError: null,
@@ -1945,7 +1945,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           );
           if (opToken !== latestTreeOpToken) return;
 
-          const inferredUnit = inferBranchUnit(activeTree, derived.tempEst);
+          const inferredUnit = inferBranchUnit(activeTree, derived.temporal);
           const restoredUnit: BranchUnit =
             restoredViewBase.branchUnit && restoredViewBase.branchUnit !== 'unknown'
               ? restoredViewBase.branchUnit
@@ -1992,7 +1992,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             alignment,
             features,
             recombination,
-            tempEst: derived.tempEst,
+            temporal: derived.temporal,
             parsimony: derived.parsimony,
             searchMatches: derived.searchMatches,
             searchRegexError: null,
@@ -2191,7 +2191,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
 
         const derived = await refreshDerivedForTree(tree, metadata, alignment, features, nextViewState);
         if (opToken !== latestTreeOpToken) return;
-        const inferredUnit = inferBranchUnit(tree, derived.tempEst);
+        const inferredUnit = inferBranchUnit(tree, derived.temporal);
         const resolvedBranchUnit: BranchUnit =
           !isNewTree && prevState.viewState.branchUnit === 'years'
             ? 'years'
@@ -2242,7 +2242,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           alignment,
           features,
           recombination,
-          tempEst: derived.tempEst,
+          temporal: derived.temporal,
           parsimony: derived.parsimony,
           searchMatches: derived.searchMatches,
           searchRegexError: isNewTree ? null : prev.searchRegexError,
@@ -3653,7 +3653,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           nextViewState
         );
         if (opToken !== latestTreeOpToken) return;
-        const inferred = inferBranchUnit(res.data.tree, derived.tempEst);
+        const inferred = inferBranchUnit(res.data.tree, derived.temporal);
         const preservedUnit: BranchUnit =
           s.viewState.branchUnit === 'years' ? 'years' : inferred.branchUnit;
         const finalView: VphyViewState = {
@@ -3739,7 +3739,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           nextViewState
         );
         if (opToken !== latestTreeOpToken) return;
-        const inferred = inferBranchUnit(res.data.tree, derived.tempEst);
+        const inferred = inferBranchUnit(res.data.tree, derived.temporal);
         const preservedUnit: BranchUnit =
           s.viewState.branchUnit === 'years' ? 'years' : inferred.branchUnit;
         const finalView: VphyViewState = {
@@ -3831,7 +3831,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           nextViewState
         );
         if (opToken !== latestTreeOpToken) return;
-        const inferred = inferBranchUnit(subTree, derived.tempEst);
+        const inferred = inferBranchUnit(subTree, derived.temporal);
         const preservedUnit: BranchUnit =
           s.viewState.branchUnit === 'years' ? 'years' : inferred.branchUnit;
         const finalView: VphyViewState = {
@@ -4007,7 +4007,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           nextViewState
         );
         if (opToken !== latestTreeOpToken) return;
-        const inferred = inferBranchUnit(prunedTree, derived.tempEst);
+        const inferred = inferBranchUnit(prunedTree, derived.temporal);
         const preservedUnit: BranchUnit =
           s.viewState.branchUnit === 'years' ? 'years' : inferred.branchUnit;
         const finalView: VphyViewState = {
@@ -4202,7 +4202,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         label: `Best-fit root (${objective})`,
         previousFullTreeSnapshot: s.fullTreeSnapshot,
       };
-      set({ busy: true, busyMessage: `Optimizing TempEst root (${objective})…` });
+      set({ busy: true, busyMessage: `Optimizing Temporal root (${objective})…` });
       try {
         const res = await phyloWorker.call({
           type: 'optimizeBestFitRoot',
@@ -4237,7 +4237,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           nextViewState
         );
         if (opToken !== latestTreeOpToken) return;
-        const inferred = inferBranchUnit(opt.tree, derived.tempEst);
+        const inferred = inferBranchUnit(opt.tree, derived.temporal);
         const preservedUnit: BranchUnit =
           s.viewState.branchUnit === 'years' ? 'years' : inferred.branchUnit;
         const finalView: VphyViewState = {
@@ -4287,13 +4287,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       const opToken = ++latestTreeOpToken;
       const targetTree = s.tree;
       const dateByTipName = resolveTipDates(targetTree, s.metadata, dateColumn);
-      const tempEst =
+      const temporal =
         Object.keys(dateByTipName).length >= 2
-          ? (await phyloWorker.call({ type: 'computeTempEst', tree: targetTree, dateByTipName })).data
-              .tempEst
+          ? (await phyloWorker.call({ type: 'computeTemporal', tree: targetTree, dateByTipName })).data
+              .temporal
           : null;
       if (opToken !== latestTreeOpToken || get().tree !== targetTree) return;
-      const inferred = inferBranchUnit(targetTree, tempEst);
+      const inferred = inferBranchUnit(targetTree, temporal);
       const nextBranchUnit: BranchUnit =
         targetTree.branchUnit === 'years' ? 'years' : inferred.branchUnit;
       const nextViewState: VphyViewState = {
@@ -4318,7 +4318,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         viewRevision: prev.viewRevision + 1,
         branchUnitConfirmed,
         dateByTipName,
-        tempEst,
+        temporal,
         viewState: nextViewState,
         scene: computed.scene,
         scopedCounts: computed.scopedCounts,

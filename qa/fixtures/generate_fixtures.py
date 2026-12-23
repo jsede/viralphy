@@ -803,7 +803,7 @@ def generate_ml_outbreak_205_11orf() -> None:
             else:
                 bl = dt_yr * clock_rate * rng.uniform(0.82, 1.18)
                 if t.is_outlier:
-                    bl += 0.0042  # clear TempEst clock outlier
+                    bl += 0.0042  # clear Temporal clock outlier
                 t.bl = max(0.00009, bl)
             return t
         split = max(1, min(len(tips_list) - 1, len(tips_list) // 2 + rng.randint(-1, 1)))

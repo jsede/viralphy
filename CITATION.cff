@@ -1,0 +1,26 @@
+cff-version: 1.2.0
+title: viralphy
+message: "If you use viralphy in published research, please cite it using the metadata from this file."
+type: software
+version: "0.9.1"
+date-released: "2026-12-23"
+license: GPL-3.0-only
+repository-code: "https://github.com/jsede/viralphy"
+url: "https://phy.viromics.group"
+abstract: >-
+  viralphy is a zero-upload, 100% client-side browser phylogenetics and viral
+  genome workbench featuring linked multi-panel composition, decoupled viral
+  genome/mutation/recombination tracks, temporal molecular-clock analysis,
+  journal preflight validation, and publication-grade editable vector PDF and
+  lossless LZW TIFF export.
+authors:
+  - family-names: Eden
+    given-names: John-Sebastian
+keywords:
+  - phylogenetics
+  - virology
+  - viral genomics
+  - recombination
+  - bioinformatics
+  - publication figures
+  - client-side

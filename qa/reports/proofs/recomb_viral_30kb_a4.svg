@@ -1555,9 +1555,9 @@
     <text x="816.53" y="42.297" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="4.3" font-weight="400" fill="#475569" text-anchor="start">ORF10</text>
     <line x1="645.89" y1="52.25" x2="830.89" y2="52.25" stroke="#CBD5E1" stroke-width="0.45"/>
     <rect x="730.984" y="49" width="14.806" height="6.5" rx="0.8" ry="0.8" fill="#FCA5A5" stroke="#DC2626" stroke-width="0.45"/>
-    <text x="735.319" y="53.448" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="4.8" font-weight="bold" fill="#991B1B" text-anchor="start">R1</text>
+    <text x="735.573" y="53.398" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="4.6" font-weight="bold" fill="#991B1B" text-anchor="start">E1</text>
     <rect x="778.781" y="49" width="23.742" height="6.5" rx="0.8" ry="0.8" fill="#FCA5A5" stroke="#DC2626" stroke-width="0.45"/>
-    <text x="787.584" y="53.448" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="4.8" font-weight="bold" fill="#991B1B" text-anchor="start">R2</text>
+    <text x="787.839" y="53.398" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="4.6" font-weight="bold" fill="#991B1B" text-anchor="start">E2</text>
   </g>
   <g id="legends" inkscape:groupmode="layer" inkscape:label="legends">
     <line x1="11" y1="565.736" x2="830.89" y2="565.736" stroke="#E2E8F0" stroke-width="0.45"/>

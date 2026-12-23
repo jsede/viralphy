@@ -184,6 +184,25 @@ export interface RecombinationInterval {
 export type RecombinationDisplayStyle = 'intervals' | 'swimlanes' | 'breakpoints' | 'density';
 
 /**
+ * Label display mode for recombination span bars (Regions / Lanes):
+ * - 'auto': Matched tree tip / recombinant name inside bar -> open same-lane flanking corridor -> compact event ID fallback
+ * - 'recombinant': Matched tree tip display name (or recombinant string) inside bar or open same-lane flank
+ * - 'event': Crisp uniform event badge (concise TSV id or E1..En) fitting even narrow spans
+ * - 'donor': Resolved minor/donor parent clade (when color-matched) or donor tip name
+ * - 'off': Unlabeled pure-geometry span bars
+ */
+export type RecombinationLabelMode = 'auto' | 'recombinant' | 'event' | 'donor' | 'off';
+
+/**
+ * Color source for recombination span bars, breakpoint dots, and density rug ticks:
+ * - 'fixed': Classic editorial coral (#DC2626 / #FCA5A5)
+ * - 'minor-parent': Match the minor (donor) parent's category color in the tree/metadata
+ * - 'recombinant': Match the recombinant isolate's category color in the tree/metadata
+ * - 'major-parent': Match the major (backbone) parent's category color in the tree/metadata
+ */
+export type RecombinationColorBy = 'fixed' | 'minor-parent' | 'recombinant' | 'major-parent';
+
+/**
  * Visual encoding for mutations / SNPs on the horizontal genome strip:
  * - 'lollipops': Genome-wide stratified stems + dots + collision-free multi-tier labels
  * - 'dots': Unlabeled beeswarm-stacked mutation dots across all qualifying sites
@@ -806,6 +825,9 @@ export interface VphyViewState {
   readonly mutationGeneFilter?: string | null;
   readonly showRecombination: boolean;
   readonly recombinationStyle?: RecombinationDisplayStyle;
+  readonly recombinationLabelMode?: RecombinationLabelMode;
+  readonly recombinationColorBy?: RecombinationColorBy;
+  readonly recombinationColorColumn?: string | null;
   readonly tracks: readonly VphyTrackConfig[];
   readonly colorBranchesBy?: string | null;
   readonly dateColumn?: string | null;

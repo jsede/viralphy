@@ -253,6 +253,8 @@ def main() -> None:
         "v09_recomb_breakpoint_density_174mm.svg",
         "v09_mutations_density_recomb_swimlanes_174mm.pdf",
         "v09_mutations_density_recomb_swimlanes_174mm.svg",
+        "v09_recomb_donor_colored_lanes_174mm.pdf",
+        "v09_recomb_donor_colored_lanes_174mm.svg",
         "v09_decoupled_orfs_recomb_only_174mm.pdf",
         "v09_decoupled_orfs_recomb_only_174mm.svg",
     ]

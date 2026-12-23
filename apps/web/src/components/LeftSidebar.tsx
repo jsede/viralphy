@@ -35,7 +35,9 @@ import {
   type GenomeMutationDisplayStyle,
   type GenomeTrackMode,
   type LollipopPosition,
+  type RecombinationColorBy,
   type RecombinationDisplayStyle,
+  type RecombinationLabelMode,
   type SpotlightMode,
   type SpotlightTrackLayout,
   type StudyIsolatesMode,
@@ -2765,7 +2767,24 @@ export const LeftSidebar: React.FC = () => {
                 !isProteinAlignment && (() => {
                   const activeRecombStyle: RecombinationDisplayStyle =
                     viewState.recombinationStyle ?? 'intervals';
+                  const activeRecombLabelMode: RecombinationLabelMode =
+                    viewState.recombinationLabelMode ?? 'auto';
+                  const activeRecombColorBy: RecombinationColorBy =
+                    viewState.recombinationColorBy ?? 'fixed';
                   const maxOverlap = computeMaxRecombinationOverlap(recombination);
+                  const recombColorSummary = scene?.recombinationColorSummary ?? null;
+                  const hasMinorParents = recombination.some((r) => Boolean(r.minorParent?.trim()));
+                  const hasMajorParents = recombination.some((r) => Boolean(r.majorParent?.trim()));
+                  const showRecombColPicker =
+                    activeRecombColorBy !== 'fixed' ||
+                    ((activeRecombStyle === 'intervals' || activeRecombStyle === 'swimlanes') &&
+                      activeRecombLabelMode === 'donor');
+                  const colorRolePlural =
+                    activeRecombColorBy === 'minor-parent'
+                      ? 'donors'
+                      : activeRecombColorBy === 'recombinant'
+                        ? 'recombinants'
+                        : 'major parents';
                   return (
                     <>
                       <div className="field-row" style={{ marginBottom: maxOverlap >= 3 && activeRecombStyle === 'intervals' ? 3 : 6 }}>
@@ -2847,6 +2866,100 @@ export const LeftSidebar: React.FC = () => {
                             Density
                           </button>
                           .
+                        </div>
+                      )}
+
+                      {(activeRecombStyle === 'intervals' || activeRecombStyle === 'swimlanes') && (
+                        <div className="field-row" style={{ marginTop: 0, marginBottom: 5 }}>
+                          <span style={{ color: 'var(--ink-muted)' }}>Recomb Labels</span>
+                          <select
+                            data-testid="recomb-label-mode"
+                            className="select-compact"
+                            style={{ maxWidth: 136, height: 22, fontSize: 10.5 }}
+                            value={activeRecombLabelMode}
+                            title="Choose what labels appear on recombination bars (hover any bar for full parent/breakpoint details)"
+                            onChange={(e) =>
+                              updateViewState({
+                                recombinationLabelMode: e.target.value as RecombinationLabelMode,
+                              })
+                            }
+                          >
+                            <option value="auto">Auto (smart fit)</option>
+                            <option value="recombinant">Recombinant name</option>
+                            <option value="event">Event ID (E1, E2…)</option>
+                            <option value="donor">Donor clade / parent</option>
+                            <option value="off">Off (unlabeled)</option>
+                          </select>
+                        </div>
+                      )}
+
+                      <div className="field-row" style={{ marginTop: 0, marginBottom: showRecombColPicker ? 4 : 6 }}>
+                        <span style={{ color: 'var(--ink-muted)' }}>Recomb Colour</span>
+                        <select
+                          data-testid="recomb-color-by"
+                          className="select-compact"
+                          style={{ maxWidth: 136, height: 22, fontSize: 10.5 }}
+                          value={activeRecombColorBy}
+                          title="Colour recombination bars, dots, and rug ticks to match a parent or recombinant clade on the phylogeny"
+                          onChange={(e) =>
+                            updateViewState({
+                              recombinationColorBy: e.target.value as RecombinationColorBy,
+                            })
+                          }
+                        >
+                          <option value="fixed">Fixed coral</option>
+                          <option value="minor-parent" disabled={!hasMinorParents}>
+                            Donor (minor parent){!hasMinorParents ? ' (none)' : ''}
+                          </option>
+                          <option value="recombinant">Recombinant</option>
+                          <option value="major-parent" disabled={!hasMajorParents}>
+                            Major parent{!hasMajorParents ? ' (none)' : ''}
+                          </option>
+                        </select>
+                      </div>
+
+                      {showRecombColPicker && (
+                        <div className="field-row" style={{ marginTop: 0, marginBottom: activeRecombColorBy !== 'fixed' ? 3 : 6 }}>
+                          <span style={{ color: 'var(--ink-muted)' }}>Match Tree Key</span>
+                          <select
+                            data-testid="recomb-color-column"
+                            className="select-compact"
+                            style={{ maxWidth: 136, height: 22, fontSize: 10.5 }}
+                            value={viewState.recombinationColorColumn ?? ''}
+                            title="Categorical metadata column used to match recombination colours 1:1 with the phylogeny"
+                            onChange={(e) =>
+                              updateViewState({
+                                recombinationColorColumn: e.target.value || null,
+                              })
+                            }
+                          >
+                            <option value="">Auto (match tree)</option>
+                            {categoricalCols.map((c) => (
+                              <option key={c.name} value={c.name}>
+                                {c.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+
+                      {activeRecombColorBy !== 'fixed' && recombColorSummary && (
+                        <div
+                          className="field-hint"
+                          style={{ marginTop: 0, marginBottom: 6 }}
+                          data-testid="recomb-color-summary"
+                        >
+                          {!recombColorSummary.resolvedColumn
+                            ? 'No categorical colour key active — select Match Tree Key or colour tree branches.'
+                            : `Matched ${recombColorSummary.matchedCount}/${recombColorSummary.totalCount} ${colorRolePlural} → ${recombColorSummary.resolvedColumn}${
+                                recombColorSummary.proxyCount > 0
+                                  ? ` (${recombColorSummary.proxyCount} proxy dashed)`
+                                  : ''
+                              }${
+                                recombColorSummary.matchedCount < recombColorSummary.totalCount
+                                  ? ` · ${recombColorSummary.totalCount - recombColorSummary.matchedCount} unmatched grey`
+                                  : ''
+                              }.`}
                         </div>
                       )}
                     </>

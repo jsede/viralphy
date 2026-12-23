@@ -25,8 +25,10 @@ import type {
   MultiPanelOrientation,
   ParsimonyResult,
   PhyloTree,
+  RecombinationColorBy,
   RecombinationDisplayStyle,
   RecombinationInterval,
+  RecombinationLabelMode,
   ResolvedSupportScale,
   SnpTrackMode,
   SpotlightFilter,
@@ -124,6 +126,8 @@ export interface SceneMetadataTag {
   readonly value?: string | number | null;
   readonly genomeSite?: number;
   readonly featureId?: string;
+  readonly recombIndex?: number;
+  readonly recombEndKind?: '5′' | '3′' | 'point';
   readonly interactive?: boolean;
 }
 
@@ -482,6 +486,8 @@ export interface SceneGraph {
   readonly geneMutationCounts?: readonly { readonly gene: string; readonly count: number }[];
   readonly totalQualifyingStripMutations?: number;
   readonly displayedStripMutations?: number;
+  /** Honest diagnostics for donor/recombinant/major-parent category color matching */
+  readonly recombinationColorSummary?: RecombinationColorSummary | null;
   readonly stats: {
     readonly totalNodes: number;
     readonly renderedTips: number;
@@ -492,6 +498,17 @@ export interface SceneGraph {
     readonly mutationPillCount: number;
     readonly lollipopMutationCount: number;
   };
+}
+
+export interface RecombinationColorSummary {
+  readonly colorBy: RecombinationColorBy;
+  readonly resolvedColumn: string | null;
+  readonly matchedCount: number;
+  readonly proxyCount: number;
+  readonly unknownCount: number;
+  readonly ambiguousCount: number;
+  readonly unmatchedCount: number;
+  readonly totalCount: number;
 }
 
 export interface JournalPresetSpec {
@@ -595,6 +612,9 @@ export interface LayoutInput {
   readonly mutationGeneFilter?: string | null;
   readonly showRecombination?: boolean;
   readonly recombinationStyle?: RecombinationDisplayStyle;
+  readonly recombinationLabelMode?: RecombinationLabelMode;
+  readonly recombinationColorBy?: RecombinationColorBy;
+  readonly recombinationColorColumn?: string | null;
   readonly colorBranchesBy?: string | null;
   readonly selectedNodeId?: number | null;
   readonly highlightedTipIds?: ReadonlySet<number>;

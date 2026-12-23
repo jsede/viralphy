@@ -15,6 +15,9 @@ import {
   parseMetadataTable,
   detectCoordinateColumn,
   parseRecombinationTsv,
+  formatCompactRecombEventId,
+  resolveRecombinationEvents,
+  resolveRecombinationTaxonToCategory,
   parseDecimalDate,
   extractDateFromLabel,
   formatDecimalDateISO,
@@ -2361,6 +2364,115 @@ describe('v0.9 12-Title Journal Registry, Focal Selection Honesty, Multi-Panel C
     expect(capDensCrop.text).toContain('genome-wide mutation density profile');
     expect(capDensCrop.text).toContain('within S');
     expect(capDensCrop.text).toContain('without cropped context lineages');
+  });
+
+  it('resolves recombination donors/recombinants accurately across compound headers, cropped outgroups, RDP proxies, and ambiguous conflicts', () => {
+    // Tree cropped to ingroup (SYN010_53, SYN010, SYN010_7-50-12, SYN004); metadata also includes cropped outgroup OUT_2d_i
+    const tree = parseNewick('((SYN010_53:0.05,(SYN010:0.02,SYN010_7-50-12:0.03):0.04):0.06,SYN004:0.09);');
+    const metaTsv = [
+      'id\tRdRp clade',
+      'SYN010_53\t2d-ii',
+      'SYN010\t2d',
+      'SYN010_7-50-12\t2d-iv',
+      'SYN004\t2d-v',
+      'OUT_99_CROPPED\t2d-i',
+    ].join('\n');
+    const meta = parseMetadataTable(metaTsv, tree);
+
+    // Parse TSV using donor_parent & backbone_parent synonyms
+    const recTsv = [
+      'id\tstart\tend\tbackbone_parent\tdonor_parent\tisolate\tpvalue\tmethod',
+      '1\t13800\t27400\tCoV_2d-ii_SYN010_53_PV0001\tCoV_2d-v_SYN004_PV0002\tCoV_2d-ii_SYN010_53_PV0001\t1.2e-18\tRDP5',
+      'REC_CROPPED\t20400\t24600\tSYN010_53\tCoV_2d-i_OUT_99_CROPPED_MT1\tSYN010_53\t3.4e-12\t3SEQ',
+      'REC_PROXY\t20600\t22800\tSYN010_53\tUnknown (CoV_2d-iv_SYN010_7-50-12_MT2)\tSYN004\t8.1e-09\tRDP5',
+      'REC_TOKEN\t26600\t28400\tSYN010\tCoV_2d-ii_UNSAMPLED_999\tSYN004\t4.2e-07\tGARD',
+      'REC_UNK\t27400\t29800\tSYN010\tUnknown\tSYN010\t1.0e-05\tRDP5',
+      'REC_AMBIG\t28000\t29200\tSYN010\tSYN010_53;SYN004\tSYN010\t2.0e-05\tRDP5',
+    ].join('\n');
+    const intervals = parseRecombinationTsv(recTsv);
+    expect(intervals.length).toBe(6);
+    expect(formatCompactRecombEventId(intervals[0]!, 0)).toBe('E1');
+    expect(formatCompactRecombEventId(intervals[1]!, 1)).toBe('E2');
+
+    const batch = resolveRecombinationEvents(intervals, 'minor-parent', {
+      tree,
+      metadata: meta,
+      column: 'RdRp clade',
+      validCategories: ['2d', '2d-i', '2d-ii', '2d-iv', '2d-v'],
+    });
+
+    // 1. Compound header -> matched short tip SYN004 -> 2d-v (and recombinant -> SYN010_53!)
+    expect(batch.events[0]!.recombinantDisplay).toBe('SYN010_53');
+    expect(batch.events[0]!.minorParentMatch.category).toBe('2d-v');
+    expect(batch.events[0]!.minorParentMatch.matchedTipId).toBe('SYN004');
+    expect(batch.events[0]!.minorParentMatch.isProxyUnknown).toBe(false);
+
+    // 2. Cropped outgroup donor still resolves via full metadata.rowsByTipName!
+    expect(batch.events[1]!.minorParentMatch.category).toBe('2d-i');
+    expect(batch.events[1]!.minorParentMatch.matchedTipId).toBe('OUT_99_CROPPED');
+
+    // 3. RDP "Unknown (ClosestSeq)" resolves longest tip SYN010_7-50-12 (NOT shorter SYN010!) and flags isProxyUnknown
+    expect(batch.events[2]!.minorParentMatch.category).toBe('2d-iv');
+    expect(batch.events[2]!.minorParentMatch.matchedTipId).toBe('SYN010_7-50-12');
+    expect(batch.events[2]!.minorParentMatch.isProxyUnknown).toBe(true);
+
+    // 4. Unsampled header token matches "2d-ii" cleanly (does NOT mis-split on "-" to match "2d"!)
+    expect(batch.events[3]!.minorParentMatch.category).toBe('2d-ii');
+    expect(batch.events[3]!.minorParentMatch.status).toBe('matched-token-cat');
+
+    // 5. Bare "Unknown" stays honestly unknown (never guessed!)
+    expect(batch.events[4]!.minorParentMatch.status).toBe('unknown');
+    expect(batch.events[4]!.minorParentMatch.category).toBeNull();
+
+    // 6. Conflicting multi-candidate list stays honestly ambiguous (never guessed!)
+    expect(batch.events[5]!.minorParentMatch.status).toBe('ambiguous');
+    expect(batch.events[5]!.minorParentMatch.category).toBeNull();
+
+    expect(batch.matchedCount).toBe(4);
+    expect(batch.proxyCount).toBe(1);
+    expect(batch.unknownCount).toBe(1);
+    expect(batch.ambiguousCount).toBe(1);
+
+    // Exact category string still resolves directly
+    const directCat = resolveRecombinationTaxonToCategory('2d-v', {
+      tree,
+      metadata: meta,
+      column: 'RdRp clade',
+    });
+    expect(directCat.status).toBe('matched-category');
+    expect(directCat.category).toBe('2d-v');
+
+    // Caption builder mentions donor-parent coloring when enabled
+    const donorCap = generateStructuredCaption({
+      tipCount: 4,
+      collapsedCladeCount: 0,
+      layoutMode: 'rectangular',
+      branchGeometry: 'orthogonal',
+      widthMm: 174,
+      heightMm: 130,
+      branchUnit: 'substitutions',
+      supportDisplayMode: 'node-dots',
+      supportType: 'bootstrap',
+      supportScale: '0-1',
+      supportThreshold: 0.7,
+      hasHpdBars: false,
+      palette: 'nature-editorial',
+      visibleTrackColumns: [],
+      colorBranchesBy: 'RdRp clade',
+      branchMutationMode: 'off',
+      branchMutationFilter: 'nonsyn-aa',
+      branchMutationSynapomorphiesOnly: true,
+      branchMutationMaxPerBranch: 3,
+      genomeTrackMode: 'off',
+      showGenomeMap: true,
+      showGenomeMutations: false,
+      hasGff3Features: true,
+      recombinationCount: 6,
+      recombinationStyle: 'swimlanes',
+      recombinationColorBy: 'minor-parent',
+      recombinationColorColumn: 'RdRp clade',
+    });
+    expect(donorCap.text).toContain('coloured by minor (donor) parent RdRp clade matching the phylogeny');
   });
 });
 

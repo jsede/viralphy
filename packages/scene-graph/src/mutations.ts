@@ -5,6 +5,7 @@
  */
 
 import {
+  formatCompactRecombEventId,
   getSubtreeTipCounts,
   type AlignmentData,
   type BranchGeometryStyle,
@@ -17,6 +18,7 @@ import {
   type PhyloTree,
   type RecombinationDisplayStyle,
   type RecombinationInterval,
+  type RecombinationLabelMode,
 } from '@viralphy/core';
 import { fitTextToWidth, measureTextPt } from './fonts.js';
 import type { EditorialPaletteSpec } from './palettes.js';
@@ -975,12 +977,116 @@ export function computeRecombinationSwimlaneCount(
   return Math.max(1, Math.min(maxLanes, laneEnds.length));
 }
 
+export interface RecombinationEventVisualStyle {
+  readonly fill: string;
+  readonly stroke: string;
+  readonly textColor: string;
+  readonly dotFill: string;
+  readonly stemStroke: string;
+  readonly rugStroke: string;
+  readonly strokeWidth: number;
+  readonly isProxyUnknown: boolean;
+  readonly compactId: string;
+  readonly recombinantLabel: string;
+  readonly donorLabel: string;
+  readonly resolvedCategory: string | null;
+}
+
 export interface RecombinationTrackRenderSummary {
   readonly visibleIntervals: number;
   readonly shownIntervals: number;
   readonly overflowCount: number;
   readonly usedLanes: number;
   readonly breakpointCount: number;
+}
+
+function defaultVisualStyle(rec: RecombinationInterval, idx: number): RecombinationEventVisualStyle {
+  const compactId = formatCompactRecombEventId(rec, idx);
+  return {
+    fill: '#FCA5A5',
+    stroke: RECOMB_COLOR,
+    textColor: '#991B1B',
+    dotFill: RECOMB_COLOR,
+    stemStroke: '#FCA5A5',
+    rugStroke: '#B91C1C',
+    strokeWidth: 0.45,
+    isProxyUnknown: false,
+    compactId,
+    recombinantLabel: rec.recombinant?.trim() || compactId,
+    donorLabel: rec.minorParent?.trim() || '?',
+    resolvedCategory: null,
+  };
+}
+
+function roundedRectPathD(x: number, y: number, w: number, h: number, rx: number): string {
+  const r = Math.max(0, Math.min(rx, w / 2, h / 2));
+  const f = (n: number) => n.toFixed(2);
+  if (r <= 0.05) {
+    return `M ${f(x)} ${f(y)} L ${f(x + w)} ${f(y)} L ${f(x + w)} ${f(y + h)} L ${f(x)} ${f(y + h)} Z`;
+  }
+  const c = r * (1 - 0.55228475);
+  return [
+    `M ${f(x + r)} ${f(y)}`,
+    `L ${f(x + w - r)} ${f(y)}`,
+    `C ${f(x + w - c)} ${f(y)} ${f(x + w)} ${f(y + c)} ${f(x + w)} ${f(y + r)}`,
+    `L ${f(x + w)} ${f(y + h - r)}`,
+    `C ${f(x + w)} ${f(y + h - c)} ${f(x + w - c)} ${f(y + h)} ${f(x + w - r)} ${f(y + h)}`,
+    `L ${f(x + r)} ${f(y + h)}`,
+    `C ${f(x + c)} ${f(y + h)} ${f(x)} ${f(y + h - c)} ${f(x)} ${f(y + h - r)}`,
+    `L ${f(x)} ${f(y + r)}`,
+    `C ${f(x)} ${f(y + c)} ${f(x + c)} ${f(y)} ${f(x + r)} ${f(y)}`,
+    'Z',
+  ].join(' ');
+}
+
+function makeRecombBarNode(params: {
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+  readonly rx: number;
+  readonly vis: RecombinationEventVisualStyle;
+  readonly rec: RecombinationInterval;
+  readonly idx: number;
+  readonly strokeWidth: number;
+}): SceneNode {
+  const { id, x, y, w, h, rx, vis, rec, idx, strokeWidth } = params;
+  const meta = {
+    role: 'recomb-bar' as const,
+    featureId: rec.id,
+    recombIndex: idx,
+    value: rec.label ?? rec.recombinant ?? rec.id,
+    interactive: true,
+  };
+  const bbox = makeBBox(x, y, x + w, y + h);
+  if (vis.isProxyUnknown) {
+    return {
+      kind: 'path',
+      id,
+      d: roundedRectPathD(x, y, w, h, rx),
+      fill: vis.fill,
+      stroke: vis.stroke,
+      strokeWidth,
+      dash: [2.2, 1.4],
+      bbox,
+      meta,
+    };
+  }
+  return {
+    kind: 'rect',
+    id,
+    x,
+    y,
+    width: w,
+    height: h,
+    rx,
+    fill: vis.fill,
+    stroke: vis.stroke,
+    strokeWidth,
+    bbox,
+    meta,
+  };
 }
 
 /**
@@ -1007,6 +1113,7 @@ export function getRecombinationBandHeightPt(
  * Emit pure-vector SceneGraph primitives for the recombination band beneath the ORF schematic:
  * - 'intervals': Filled horizontal [start, end] span bars on a single row
  * - 'swimlanes': Interval-graph greedy packed non-overlapping swimlanes (~half ORF bar height)
+ *                with adaptive inside-bar -> open same-lane flank -> event-ID fallback labeling
  * - 'breakpoints': Beeswarm-stacked breakpoint dots with hairline stems to exact genomic sites
  * - 'density': Smooth Gaussian kernel breakpoint density curve + discrete breakpoint rug ticks
  */
@@ -1014,6 +1121,8 @@ export function appendRecombinationTrackNodes(params: {
   readonly nodes: SceneNode[];
   readonly recombination: readonly RecombinationInterval[];
   readonly style: RecombinationDisplayStyle;
+  readonly labelMode?: RecombinationLabelMode;
+  readonly visualStyles?: readonly RecombinationEventVisualStyle[];
   readonly stripMinX: number;
   readonly stripMaxX: number;
   readonly recombY: number;
@@ -1029,6 +1138,8 @@ export function appendRecombinationTrackNodes(params: {
     nodes,
     recombination,
     style,
+    labelMode = 'auto',
+    visualStyles,
     stripMinX,
     stripMaxX,
     recombY,
@@ -1042,6 +1153,9 @@ export function appendRecombinationTrackNodes(params: {
   } = params;
 
   const stripW = Math.max(1, stripMaxX - stripMinX);
+  const getVis = (rec: RecombinationInterval, idx: number): RecombinationEventVisualStyle =>
+    visualStyles?.[idx] ?? defaultVisualStyle(rec, idx);
+
   let visibleIntervals = 0;
   for (let i = 0; i < recombination.length; i++) {
     const rec = recombination[i]!;
@@ -1064,34 +1178,47 @@ export function appendRecombinationTrackNodes(params: {
     });
 
     const placedRecLbls: BBox[] = [];
-    const recFontPt = 4.8;
+    const recFontPt = 4.6;
+    const shouldLabelIntervals =
+      labelMode !== 'off' && (showIntervalLabels || labelMode !== 'auto');
     for (let i = 0; i < recombination.length; i++) {
       const rec = recombination[i]!;
       if (rec.end < winStart1 || rec.start > winEnd1) continue;
+      const vis = getVis(rec, i);
       const x1 = Math.max(stripMinX, mapX(Math.max(winStart1, rec.start)));
       const x2 = Math.min(stripMaxX, mapX(Math.min(winEnd1, rec.end) + 1));
       const w = Math.max(2, x2 - x1);
-      nodes.push({
-        kind: 'rect',
-        id: `${idPrefix}-${i}`,
-        x: x1,
-        y: recombY,
-        width: w,
-        height: recombH,
-        rx: 0.8,
-        fill: '#FCA5A5',
-        stroke: RECOMB_COLOR,
-        strokeWidth: showIntervalLabels ? 0.45 : 0.4,
-        bbox: makeBBox(x1, recombY, x1 + w, recombY + recombH),
-        meta: { role: 'recomb-bar', featureId: rec.id, value: rec.label ?? rec.id, interactive: true },
-      });
+      nodes.push(
+        makeRecombBarNode({
+          id: `${idPrefix}-${i}`,
+          x: x1,
+          y: recombY,
+          w,
+          h: recombH,
+          rx: 0.8,
+          vis,
+          rec,
+          idx: i,
+          strokeWidth: Math.max(vis.strokeWidth, showIntervalLabels ? 0.45 : 0.4),
+        })
+      );
 
-      if (showIntervalLabels) {
-        const fullTag = rec.recombinant ? `${rec.recombinant}` : rec.id;
-        const fullW = measureTextPt(fullTag, recFontPt, 'bold').width;
-        const shortTag = `R${i + 1}`;
+      if (shouldLabelIntervals) {
+        const primaryTag =
+          labelMode === 'event'
+            ? vis.compactId
+            : labelMode === 'donor'
+              ? vis.donorLabel
+              : vis.recombinantLabel;
+        const primaryW = measureTextPt(primaryTag, recFontPt, 'bold').width;
+        const shortTag = vis.compactId;
         const shortW = measureTextPt(shortTag, recFontPt, 'bold').width;
-        const chosenTag = fullW + 2 <= w ? fullTag : shortW + 1.5 <= w ? shortTag : '';
+        const chosenTag =
+          primaryW + 2.0 <= w
+            ? primaryTag
+            : labelMode === 'auto' && shortW + 1.5 <= w
+              ? shortTag
+              : '';
         if (chosenTag) {
           const tm = measureTextPt(chosenTag, recFontPt, 'bold');
           const lbl = makeSimpleText(
@@ -1101,9 +1228,9 @@ export function appendRecombinationTrackNodes(params: {
             recombY + recombH / 2 + (tm.ascent - tm.descent) * 0.36,
             recFontPt,
             'bold',
-            '#991B1B',
+            vis.textColor,
             'middle',
-            { role: 'recomb-bar', featureId: rec.id }
+            { role: 'recomb-bar', featureId: rec.id, recombIndex: i }
           );
           if (!placedRecLbls.some((b) => boxesOverlapPad(b, lbl.bbox, 0.6))) {
             placedRecLbls.push(lbl.bbox);
@@ -1180,47 +1307,210 @@ export function appendRecombinationTrackNodes(params: {
       });
     }
 
-    const laneFontPt = barH >= 4.8 ? 4.2 : 3.7;
+    // Track per-lane occupied x-intervals (all bars + placed flanking labels) for zero-overlap flanking labels
+    const laneOccupied: Array<Array<{ minX: number; maxX: number }>> = Array.from(
+      { length: usedLanes },
+      () => []
+    );
+
+    // Emit all swimlane bars first and register their x-extents in laneOccupied
     for (let i = 0; i < placed.length; i++) {
       const p = placed[i]!;
+      const vis = getVis(p.rec, p.idx);
       const y = recombY + topPad + p.lane * laneStep;
       const w = Math.max(2, p.x2 - p.x1);
-      nodes.push({
-        kind: 'rect',
-        id: `${idPrefix}-lane-${p.lane}-${p.idx}`,
-        x: p.x1,
-        y,
-        width: w,
-        height: barH,
-        rx: 0.85,
-        fill: '#FCA5A5',
-        stroke: RECOMB_COLOR,
-        strokeWidth: 0.4,
-        bbox: makeBBox(p.x1, y, p.x1 + w, y + barH),
-        meta: {
-          role: 'recomb-bar',
-          featureId: p.rec.id,
-          value: p.rec.label ?? p.rec.recombinant ?? p.rec.id,
-          interactive: true,
-        },
-      });
-      if (barH >= 3.4) {
-        const tag = p.rec.recombinant ? p.rec.recombinant : p.rec.id;
-        const tm = measureTextPt(tag, laneFontPt, 'bold');
-        if (tm.width + 3.0 <= w) {
-          nodes.push(
-            makeSimpleText(
-              `${idPrefix}-lane-lbl-${p.idx}`,
-              tag,
-              p.x1 + w / 2,
-              y + barH / 2 + tm.ascent * 0.35,
-              laneFontPt,
-              'bold',
-              '#991B1B',
-              'middle',
-              { role: 'recomb-bar', featureId: p.rec.id }
-            )
-          );
+      laneOccupied[p.lane]!.push({ minX: p.x1, maxX: p.x1 + w });
+      nodes.push(
+        makeRecombBarNode({
+          id: `${idPrefix}-lane-${p.lane}-${p.idx}`,
+          x: p.x1,
+          y,
+          w,
+          h: barH,
+          rx: 0.85,
+          vis,
+          rec: p.rec,
+          idx: p.idx,
+          strokeWidth: vis.strokeWidth,
+        })
+      );
+    }
+
+    // Adaptive 3-stage label placement across swimlanes (zero overlap, zero clipping!)
+    if (labelMode !== 'off' && barH >= 3.4) {
+      const baseFontPt = barH >= 4.8 ? 4.2 : 3.7;
+      const tightFontPt = Math.max(3.5, baseFontPt - 0.6);
+      const flankFontPt = barH >= 4.8 ? 4.0 : 3.6;
+      const flankGap = 2.0;
+
+      const getRightCorridor = (lane: number, barRight: number): number => {
+        const occ = laneOccupied[lane]!;
+        let limit = stripMaxX;
+        for (let k = 0; k < occ.length; k++) {
+          const o = occ[k]!;
+          if (o.minX >= barRight - 0.1 && o.minX < limit) {
+            limit = o.minX;
+          }
+        }
+        return Math.max(0, limit - (barRight + flankGap) - 1.2);
+      };
+
+      const getLeftCorridor = (lane: number, barLeft: number): number => {
+        const occ = laneOccupied[lane]!;
+        let limit = stripMinX;
+        for (let k = 0; k < occ.length; k++) {
+          const o = occ[k]!;
+          if (o.maxX <= barLeft + 0.1 && o.maxX > limit) {
+            limit = o.maxX;
+          }
+        }
+        return Math.max(0, barLeft - flankGap - (limit + 1.2));
+      };
+
+      const placeInside = (
+        p: (typeof placed)[number],
+        y: number,
+        w: number,
+        text: string,
+        fontPt: number,
+        vis: RecombinationEventVisualStyle
+      ): void => {
+        const tm = measureTextPt(text, fontPt, 'bold');
+        nodes.push(
+          makeSimpleText(
+            `${idPrefix}-lane-lbl-${p.idx}`,
+            text,
+            p.x1 + w / 2,
+            y + barH / 2 + tm.ascent * 0.35,
+            fontPt,
+            'bold',
+            vis.textColor,
+            'middle',
+            { role: 'recomb-bar', featureId: p.rec.id, recombIndex: p.idx }
+          )
+        );
+      };
+
+      const placeFlank = (
+        p: (typeof placed)[number],
+        y: number,
+        w: number,
+        side: 'right' | 'left',
+        text: string,
+        fontPt: number,
+        vis: RecombinationEventVisualStyle
+      ): void => {
+        const tm = measureTextPt(text, fontPt, 'bold');
+        const anchorX = side === 'right' ? p.x1 + w + flankGap : p.x1 - flankGap;
+        const lblMinX = side === 'right' ? anchorX : anchorX - tm.width;
+        const lblMaxX = side === 'right' ? anchorX + tm.width : anchorX;
+        laneOccupied[p.lane]!.push({ minX: lblMinX - 0.5, maxX: lblMaxX + 0.5 });
+        nodes.push(
+          makeSimpleText(
+            `${idPrefix}-lane-lbl-${p.idx}`,
+            text,
+            anchorX,
+            y + barH / 2 + tm.ascent * 0.35,
+            fontPt,
+            'bold',
+            vis.textColor,
+            side === 'right' ? 'start' : 'end',
+            {
+              role: 'recomb-bar',
+              featureId: p.rec.id,
+              recombIndex: p.idx,
+              value: p.rec.label ?? p.rec.recombinant ?? p.rec.id,
+              interactive: true,
+            }
+          )
+        );
+      };
+
+      for (let i = 0; i < placed.length; i++) {
+        const p = placed[i]!;
+        const vis = getVis(p.rec, p.idx);
+        const y = recombY + topPad + p.lane * laneStep;
+        const w = Math.max(2, p.x2 - p.x1);
+
+        const primary =
+          labelMode === 'event'
+            ? vis.compactId
+            : labelMode === 'donor'
+              ? vis.donorLabel
+              : vis.recombinantLabel;
+        if (!primary) continue;
+
+        // Stage 1: Centered inside bar at baseFontPt, then tightFontPt
+        const mBase = measureTextPt(primary, baseFontPt, 'bold');
+        if (mBase.width + 2.4 <= w) {
+          placeInside(p, y, w, primary, baseFontPt, vis);
+          continue;
+        }
+        const mTight = measureTextPt(primary, tightFontPt, 'bold');
+        if (mTight.width + 2.0 <= w) {
+          placeInside(p, y, w, primary, tightFontPt, vis);
+          continue;
+        }
+
+        // Stage 2: Open same-lane flanking corridor (right preferred for L->R reading, else left)
+        const rightAvail = getRightCorridor(p.lane, p.x1 + w);
+        const leftAvail = getLeftCorridor(p.lane, p.x1);
+        const mFlank = measureTextPt(primary, flankFontPt, 'bold');
+        const mFlankTight = measureTextPt(primary, tightFontPt, 'bold');
+
+        if (mFlank.width <= rightAvail) {
+          placeFlank(p, y, w, 'right', primary, flankFontPt, vis);
+          continue;
+        }
+        if (mFlank.width <= leftAvail) {
+          placeFlank(p, y, w, 'left', primary, flankFontPt, vis);
+          continue;
+        }
+        if (mFlankTight.width <= rightAvail) {
+          placeFlank(p, y, w, 'right', primary, tightFontPt, vis);
+          continue;
+        }
+        if (mFlankTight.width <= leftAvail) {
+          placeFlank(p, y, w, 'left', primary, tightFontPt, vis);
+          continue;
+        }
+
+        // Stage 3: Sandwiched narrow bar fallback
+        if (labelMode === 'auto') {
+          const evId = vis.compactId;
+          const mEv = measureTextPt(evId, flankFontPt, 'bold');
+          const mEvTight = measureTextPt(evId, 3.4, 'bold');
+          if (mEv.width + 2.0 <= w) {
+            placeInside(p, y, w, evId, flankFontPt, vis);
+          } else if (mEvTight.width + 1.6 <= w) {
+            placeInside(p, y, w, evId, 3.4, vis);
+          } else if (mEvTight.width <= rightAvail) {
+            placeFlank(p, y, w, 'right', evId, 3.4, vis);
+          } else if (mEvTight.width <= leftAvail) {
+            placeFlank(p, y, w, 'left', evId, 3.4, vis);
+          }
+        } else if (labelMode === 'recombinant' || labelMode === 'donor') {
+          // Graceful ellipsis inside bar (if >= 16 pt) or larger flank corridor (if >= 18 pt)
+          if (w >= 16) {
+            const fitted = fitTextToWidth(primary, w - 2.0, tightFontPt, 'bold');
+            if (fitted.text && fitted.text.length >= 4) {
+              placeInside(p, y, w, fitted.text, tightFontPt, vis);
+              continue;
+            }
+          }
+          const bestSide: 'right' | 'left' | null =
+            rightAvail >= leftAvail && rightAvail >= 18
+              ? 'right'
+              : leftAvail >= 18
+                ? 'left'
+                : null;
+          if (bestSide) {
+            const avail = bestSide === 'right' ? rightAvail : leftAvail;
+            const fitted = fitTextToWidth(primary, avail, tightFontPt, 'bold');
+            if (fitted.text && fitted.text.length >= 4) {
+              placeFlank(p, y, w, bestSide, fitted.text, tightFontPt, vis);
+            }
+          }
         }
       }
     }
@@ -1333,6 +1623,7 @@ export function appendRecombinationTrackNodes(params: {
 
     for (let i = 0; i < placements.length; i++) {
       const p = placements[i]!;
+      const vis = getVis(p.bp.rec, p.bp.intervalIndex);
       nodes.push({
         kind: 'line',
         id: `${idPrefix}-bp-stem-${i}`,
@@ -1340,32 +1631,41 @@ export function appendRecombinationTrackNodes(params: {
         y1: baseY,
         x2: p.x,
         y2: p.cy + r * 0.7,
-        stroke: '#FCA5A5',
+        stroke: vis.stemStroke,
         strokeWidth: 0.35,
-        opacity: 0.72,
+        opacity: 0.75,
         bbox: makeBBox(p.x, p.cy + r * 0.7, p.x, baseY),
-        meta: { role: 'recomb-bar', featureId: p.bp.rec.id, genomeSite: p.bp.site },
+        meta: {
+          role: 'recomb-bar',
+          featureId: p.bp.rec.id,
+          recombIndex: p.bp.intervalIndex,
+          genomeSite: p.bp.site,
+        },
       });
     }
 
     for (let i = 0; i < placements.length; i++) {
       const p = placements[i]!;
+      const vis = getVis(p.bp.rec, p.bp.intervalIndex);
       const baseTag = p.bp.rec.label ?? p.bp.rec.recombinant ?? p.bp.rec.id;
-      const endTag = p.bp.endKind === 'point' ? 'breakpoint' : `${p.bp.endKind} breakpoint`;
+      const endKindNorm = p.bp.endKind === "5'" ? '5′' : p.bp.endKind === "3'" ? '3′' : 'point';
+      const endTag = p.bp.endKind === 'point' ? 'breakpoint' : `${endKindNorm} breakpoint`;
       nodes.push({
         kind: 'circle',
         id: `${idPrefix}-bp-dot-${i}`,
         cx: p.x,
         cy: p.cy,
         r,
-        fill: RECOMB_COLOR,
+        fill: vis.dotFill,
         stroke: '#FFFFFF',
         strokeWidth: 0.4,
-        opacity: p.overflowed ? 0.75 : 0.94,
+        opacity: p.overflowed ? 0.78 : 0.96,
         bbox: makeBBox(p.x - r, p.cy - r, p.x + r, p.cy + r),
         meta: {
           role: 'recomb-bar',
           featureId: p.bp.rec.id,
+          recombIndex: p.bp.intervalIndex,
+          recombEndKind: endKindNorm,
           genomeSite: p.bp.site,
           value: `${baseTag} (${endTag})`,
           interactive: true,
@@ -1473,9 +1773,11 @@ export function appendRecombinationTrackNodes(params: {
 
   for (let i = 0; i < breakpoints.length; i++) {
     const bp = breakpoints[i]!;
+    const vis = getVis(bp.rec, bp.intervalIndex);
     const x = Math.max(stripMinX + 0.5, Math.min(stripMaxX - 0.5, mapX(bp.site)));
     const baseTag = bp.rec.label ?? bp.rec.recombinant ?? bp.rec.id;
-    const endTag = bp.endKind === 'point' ? 'breakpoint' : `${bp.endKind} breakpoint`;
+    const endKindNorm = bp.endKind === "5'" ? '5′' : bp.endKind === "3'" ? '3′' : 'point';
+    const endTag = bp.endKind === 'point' ? 'breakpoint' : `${endKindNorm} breakpoint`;
     nodes.push({
       kind: 'line',
       id: `${idPrefix}-dens-rug-${i}`,
@@ -1483,13 +1785,15 @@ export function appendRecombinationTrackNodes(params: {
       y1: curveBaseY,
       x2: x,
       y2: curveBaseY + rugH,
-      stroke: '#B91C1C',
-      strokeWidth: 0.55,
-      opacity: 0.72,
+      stroke: vis.rugStroke,
+      strokeWidth: 0.6,
+      opacity: 0.82,
       bbox: makeBBox(x - 0.5, curveBaseY, x + 0.5, curveBaseY + rugH),
       meta: {
         role: 'recomb-bar',
         featureId: bp.rec.id,
+        recombIndex: bp.intervalIndex,
+        recombEndKind: endKindNorm,
         genomeSite: bp.site,
         value: `${baseTag} (${endTag})`,
         interactive: true,
@@ -1813,9 +2117,8 @@ export function estimateGenomeStripHeight(opts: {
     swimlaneCount = 1,
   } = opts;
 
-  const recombSubHeaderH = showRecombination && (showOrfs || showMutations) ? 8.5 : 0;
   const recombExtra = showRecombination
-    ? getRecombinationBandHeightPt(recombinationStyle, 'lollipop', swimlaneCount) + recombSubHeaderH + 3.0
+    ? getRecombinationBandHeightPt(recombinationStyle, 'lollipop', swimlaneCount) + 4.0
     : 0;
   const orfCalloutExtra = showOrfs && shortOrfCalloutH > 0 ? shortOrfCalloutH + 1.0 : 0;
 
@@ -1859,7 +2162,7 @@ function joinNaturalParts(parts: readonly string[]): string {
  * Render the decoupled horizontal Genome Strip supporting any independent combination of:
  * - Mutations / SNPs (`lollipops` stratified across full genome | `dots` beeswarm | `density` histogram+KDE)
  * - GFF3 ORF schematic (with staggered callout labels for short accessory ORFs) or Protein alignment bar
- * - Recombination track (`intervals` | `swimlanes` | `breakpoints` | `density`) with dedicated sub-header when stacked
+ * - Recombination track (`intervals` | `swimlanes` | `breakpoints` | `density`) with adaptive labeling & donor coloring
  * - Genome / Protein coordinate axis
  */
 export function layoutGenomeLollipopStrip(params: {
@@ -1873,6 +2176,8 @@ export function layoutGenomeLollipopStrip(params: {
   readonly mutationGeneFilter?: string | null;
   readonly showRecombination: boolean;
   readonly recombinationStyle?: RecombinationDisplayStyle;
+  readonly recombinationLabelMode?: RecombinationLabelMode;
+  readonly recombinationVisualStyles?: readonly RecombinationEventVisualStyle[];
   readonly genomeWindow?: readonly [number, number] | null;
   readonly mutations: readonly DisplayedMutationRecord[];
   readonly palSpec: EditorialPaletteSpec;
@@ -1890,6 +2195,8 @@ export function layoutGenomeLollipopStrip(params: {
     mutationGeneFilter = null,
     showRecombination,
     recombinationStyle = 'intervals',
+    recombinationLabelMode = 'auto',
+    recombinationVisualStyles,
     genomeWindow,
     mutations,
     palSpec,
@@ -1973,7 +2280,6 @@ export function layoutGenomeLollipopStrip(params: {
     showOrfs && (features.length > 0 || (isProtein && showMutations))
   );
   const hasNamedOrfMap = Boolean(hasOrfBand && !isProtein && features.length > 0);
-  const hasRecombSubHeader = Boolean(hasRecombBand && (hasOrfBand || showMutations));
   const shortOrfCalloutH =
     hasNamedOrfMap
       ? estimateShortOrfCalloutHeightPt(features, stripW, winStart1, winEnd1)
@@ -1998,9 +2304,8 @@ export function layoutGenomeLollipopStrip(params: {
     ? getRecombinationBandHeightPt(recombinationStyle, 'lollipop', swimlaneCount)
     : 0;
   const recombY = cursorY - recombH;
-  const recombSubHeaderH = hasRecombSubHeader ? 8.5 : 0;
   if (hasRecombBand) {
-    cursorY = recombY - recombSubHeaderH - 3.0;
+    cursorY = recombY - 4.0;
   }
 
   const orfH = hasOrfBand ? 11.0 : 0;
@@ -2029,7 +2334,7 @@ export function layoutGenomeLollipopStrip(params: {
   }
 
   // Render recombination band first into a local list so its exact shown/lane/overflow/breakpoint
-  // summary feeds both the stacked Recombination band sub-header and the additive top subtitle!
+  // summary feeds the single non-redundant top strip subtitle!
   const recombNodes: SceneNode[] = [];
   let recombSummary: RecombinationTrackRenderSummary | null = null;
   if (hasRecombBand && recombination) {
@@ -2037,6 +2342,8 @@ export function layoutGenomeLollipopStrip(params: {
       nodes: recombNodes,
       recombination,
       style: recombinationStyle,
+      labelMode: recombinationLabelMode,
+      visualStyles: recombinationVisualStyles,
       stripMinX,
       stripMaxX,
       recombY,
@@ -2053,11 +2360,11 @@ export function layoutGenomeLollipopStrip(params: {
   const recombDetailStr = (() => {
     if (!hasRecombBand || !recombination || !recombSummary) return '';
     const evCount = recombination.length;
-    const evWord = `${evCount} event${evCount === 1 ? '' : 's'}`;
+    const evWord = `${evCount} recomb event${evCount === 1 ? '' : 's'}`;
     if (recombinationStyle === 'swimlanes') {
       const laneWord = `${recombSummary.usedLanes} lane${recombSummary.usedLanes === 1 ? '' : 's'}`;
       return recombSummary.overflowCount > 0
-        ? `${evWord} · ${recombSummary.shownIntervals} in ${laneWord} (+${recombSummary.overflowCount} more)`
+        ? `${recombSummary.shownIntervals}/${evCount} recomb (${laneWord})`
         : `${evWord} · ${laneWord}`;
     }
     if (recombinationStyle === 'breakpoints') {
@@ -2066,10 +2373,10 @@ export function layoutGenomeLollipopStrip(params: {
     if (recombinationStyle === 'density') {
       return `${evWord} · ${recombSummary.breakpointCount} breakpoints (KDE)`;
     }
-    return `${evCount} interval${evCount === 1 ? '' : 's'}`;
+    return evWord;
   })();
 
-  // 1. Additive, stacked editorial strip header — EVERY active layer contributes to both title & subtitle!
+  // 1. Single additive editorial strip header — EVERY active layer contributes ONCE (zero sub-header duplication!)
   const titleParts: string[] = [];
   if (hasNamedOrfMap) {
     titleParts.push('Genome Map');
@@ -2119,13 +2426,19 @@ export function layoutGenomeLollipopStrip(params: {
     : '';
 
   const recombFullPart =
-    hasRecombBand && recombination
+    hasRecombBand && recombination && recombSummary
       ? !hasNamedOrfMap && !showMutations
         ? recombDetailStr
-        : `${recombination.length} recomb event${recombination.length === 1 ? '' : 's'}`
+        : recombinationStyle === 'swimlanes' && recombSummary.overflowCount > 0
+          ? `${recombSummary.shownIntervals}/${recombination.length} recomb (${recombSummary.usedLanes} lanes)`
+          : `${recombination.length} recomb event${recombination.length === 1 ? '' : 's'}`
       : '';
   const recombShortPart =
-    hasRecombBand && recombination ? `${recombination.length} recomb` : '';
+    hasRecombBand && recombination && recombSummary
+      ? recombinationStyle === 'swimlanes' && recombSummary.overflowCount > 0
+        ? `${recombSummary.shownIntervals}/${recombination.length} recomb`
+        : `${recombination.length} recomb`
+      : '';
 
   // Try full additive summary first, then progressively tighten verbose words on narrow 85 mm layouts
   // so active ORF / Mutation / Recombination counts all remain visible instead of dropping a layer!
@@ -2244,49 +2557,8 @@ export function layoutGenomeLollipopStrip(params: {
     }
   }
 
-  // Dedicated crisp Recombination sub-header whenever stacked beneath ORFs or Mutations,
-  // followed by the recombination primitives themselves
+  // Recombination primitives directly beneath the ORF band (no redundant sub-header!)
   if (hasRecombBand && recombination) {
-    if (hasRecombSubHeader) {
-      const subTitleFontPt = 4.8;
-      const subDetailFontPt = 4.6;
-      const subMetric = measureTextPt('Ag', subTitleFontPt, 'bold');
-      const subBaseY = recombY - 2.0 - subMetric.descent;
-      const recombTitleNode = makeSimpleText(
-        'lollipop-recomb-title',
-        'Recombination',
-        stripMinX,
-        subBaseY,
-        subTitleFontPt,
-        'bold',
-        INK_SECONDARY,
-        'start',
-        { role: 'recomb-bar' }
-      );
-      nodes.push(recombTitleNode);
-      visibleAxisTexts.push('Recombination');
-
-      const recombRightAvail = Math.max(0, stripW - recombTitleNode.measuredWidth - 8);
-      if (recombDetailStr && recombRightAvail >= 24) {
-        const fittedRecSub = fitTextToWidth(recombDetailStr, recombRightAvail, subDetailFontPt, 'normal');
-        if (fittedRecSub.text) {
-          nodes.push(
-            makeSimpleText(
-              'lollipop-recomb-sub',
-              fittedRecSub.text,
-              stripMaxX,
-              subBaseY,
-              subDetailFontPt,
-              'normal',
-              INK_MUTED,
-              'end',
-              { role: 'recomb-bar' }
-            )
-          );
-          visibleAxisTexts.push(fittedRecSub.text);
-        }
-      }
-    }
     nodes.push(...recombNodes);
   }
 

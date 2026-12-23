@@ -3534,13 +3534,12 @@ with zipfile.ZipFile(sys.argv[1], 'r') as zf:
     }
     const decStripTitle = decGenome.nodes.find((n) => n.kind === 'text' && n.id === 'lollipop-strip-title');
     const decStripSub = decGenome.nodes.find((n) => n.kind === 'text' && n.id === 'lollipop-strip-sub');
-    const decRecombTitle = decGenome.nodes.find((n) => n.kind === 'text' && n.id === 'lollipop-recomb-title');
-    const decRecombSub = decGenome.nodes.find((n) => n.kind === 'text' && n.id === 'lollipop-recomb-sub');
     expect(decStripTitle?.kind === 'text' ? decStripTitle.text : '').toBe('Genome Map & Recombination');
     expect(decStripSub?.kind === 'text' ? decStripSub.text : '').toContain('11 ORFs');
     expect(decStripSub?.kind === 'text' ? decStripSub.text : '').toContain('7 recomb');
-    expect(decRecombTitle?.kind === 'text' ? decRecombTitle.text : '').toBe('Recombination');
-    expect(decRecombSub?.kind === 'text' ? decRecombSub.text : '').toContain('7 events');
+    // No redundant second 'Recombination' sub-header when top header already carries the layer name & count!
+    expect(decGenome.nodes.some((n) => n.kind === 'text' && n.id === 'lollipop-recomb-title')).toBe(false);
+    expect(decGenome.nodes.some((n) => n.kind === 'text' && n.id === 'lollipop-recomb-sub')).toBe(false);
 
     const distinctLaneYs = new Set(laneRects.map((r) => Math.round(r.bbox.minY * 10)));
     expect(distinctLaneYs.size).toBeGreaterThanOrEqual(3);
@@ -3590,7 +3589,7 @@ with zipfile.ZipFile(sys.argv[1], 'r') as zf:
     const stratSub = stratGenome.nodes.find((n) => n.kind === 'text' && n.id === 'lollipop-strip-sub');
     expect(stratTitle?.kind === 'text' ? stratTitle.text : '').toBe('Genome Map, Mutations & Recombination');
     expect(stratSub?.kind === 'text' ? stratSub.text : '').toContain('7 recomb');
-    expect(stratGenome.nodes.some((n) => n.kind === 'text' && n.id === 'lollipop-recomb-title')).toBe(true);
+    expect(stratGenome.nodes.some((n) => n.kind === 'text' && n.id === 'lollipop-recomb-title')).toBe(false);
 
     const stratSites = stratGenome.nodes
       .filter((n) => n.kind === 'circle' && n.id.startsWith('lollipop-dot-') && n.meta?.genomeSite)
@@ -3636,7 +3635,7 @@ with zipfile.ZipFile(sys.argv[1], 'r') as zf:
       'Genome Map, Mutation Density & Recombination'
     );
     expect(densSub?.kind === 'text' ? densSub.text : '').toContain('7 recomb');
-    expect(densGenome.nodes.some((n) => n.kind === 'text' && n.id === 'lollipop-recomb-title')).toBe(true);
+    expect(densGenome.nodes.some((n) => n.kind === 'text' && n.id === 'lollipop-recomb-title')).toBe(false);
     expect(densGenome.nodes.some((n) => n.kind === 'rect' && n.id.startsWith('mut-dens-bin-'))).toBe(true);
     expect(densGenome.nodes.some((n) => n.kind === 'path' && n.id === 'mut-dens-area')).toBe(true);
     expect(densGenome.nodes.some((n) => n.kind === 'path' && n.id === 'mut-dens-curve')).toBe(true);
@@ -3681,7 +3680,7 @@ with zipfile.ZipFile(sys.argv[1], 'r') as zf:
     expect((dotsSpikeScene.geneMutationCounts ?? []).length).toBeGreaterThanOrEqual(4);
     assertGeometryInvariants(extractDebugSceneSnapshot(dotsSpikeScene), 'dense_mutations_dots_spike', ['clade', 'recombinant']);
 
-    // 5. Recombination-only standalone strip (ORFs OFF, Mutations OFF) has top title 'Recombination' and no duplicate sub-header
+    // 5. Recombination-only standalone strip (ORFs OFF, Mutations OFF) has top title 'Recombination' and single detail line
     const recombOnlyScene = buildSceneGraph({
       tree,
       metadata: meta,
@@ -3705,9 +3704,154 @@ with zipfile.ZipFile(sys.argv[1], 'r') as zf:
     const recOnlyTitle = recOnlyGenome.nodes.find((n) => n.kind === 'text' && n.id === 'lollipop-strip-title');
     const recOnlySub = recOnlyGenome.nodes.find((n) => n.kind === 'text' && n.id === 'lollipop-strip-sub');
     expect(recOnlyTitle?.kind === 'text' ? recOnlyTitle.text : '').toBe('Recombination');
-    expect(recOnlySub?.kind === 'text' ? recOnlySub.text : '').toContain('7 events');
+    expect(recOnlySub?.kind === 'text' ? recOnlySub.text : '').toContain('7 recomb events');
     expect(recOnlyGenome.nodes.some((n) => n.kind === 'text' && n.id === 'lollipop-recomb-title')).toBe(false);
     assertGeometryInvariants(extractDebugSceneSnapshot(recombOnlyScene), 'recomb_only_swimlanes', ['clade', 'recombinant']);
+  });
+
+  it('supports adaptive swimlane labels (auto/event/donor/off) and donor-parent tree-matched coloring with dashed proxies and clean PDF parity', async () => {
+    const fixDir = resolve(FIXTURES_DIR, 'recomb_viral_30kb');
+    const tree = parseNewick(readFileSync(resolve(fixDir, 'tree.nwk'), 'utf-8'));
+    const tipNames = tree.names.filter((_, i) => tree.isTip[i]);
+    const meta = parseMetadataTable(readFileSync(resolve(fixDir, 'metadata.tsv'), 'utf-8'), tree);
+    const features = parseGff3(readFileSync(resolve(fixDir, 'genome.gff3'), 'utf-8'));
+
+    // Mirror real-world long compound recombinant headers with narrow 1–4 kb spans + RDP Unknown (proxy) + bare Unknown
+    const t0 = tipNames[0]!;
+    const t1 = tipNames[1]!;
+    const t2 = tipNames[2]!;
+    const t3 = tipNames[3]!;
+    const t4 = tipNames[4]!;
+    const cladeATip = tipNames.find((nm) => meta.rowsByTipName[nm]?.['clade'] === 'Clade_A') ?? t0;
+    const cladeBTip = tipNames.find((nm) => meta.rowsByTipName[nm]?.['clade'] === 'Clade_B') ?? t1;
+    const cladeCTip = tipNames.find((nm) => meta.rowsByTipName[nm]?.['clade'] === 'Clade_C') ?? t2;
+
+    const realisticRecomb: RecombinationInterval[] = [
+      { id: '1', start: 13800, end: 27400, majorParent: cladeATip, minorParent: `SYN_HDR_${cladeCTip}_PV01`, recombinant: `SYN_HDR_${t0}_PV001`, method: 'RDP5', pValue: 1.2e-18 },
+      { id: '2', start: 20400, end: 24600, majorParent: cladeATip, minorParent: `SYN_HDR_${cladeBTip}_PV02`, recombinant: `SYN_HDR_${t1}_PV002`, method: '3SEQ', pValue: 2.4e-14 },
+      { id: '3', start: 20600, end: 22800, majorParent: cladeBTip, minorParent: `Unknown (${cladeCTip})`, recombinant: `SYN_HDR_${t2}_PV003`, method: 'RDP5', pValue: 4.5e-09 },
+      { id: '4', start: 20600, end: 21600, majorParent: cladeATip, minorParent: 'Unknown', recombinant: `SYN_HDR_${t3}_PV004`, method: 'GARD', pValue: 1.8e-06 },
+      { id: '5', start: 27400, end: 29800, majorParent: cladeATip, minorParent: 'Clade_C', recombinant: `SYN_HDR_${t4}_PV005`, method: 'RDP5', pValue: 6.1e-11 },
+    ];
+
+    const baseOpts = {
+      tree,
+      metadata: meta,
+      features,
+      recombination: realisticRecomb,
+      layoutMode: 'rectangular' as const,
+      journalPreset: 'double-column' as const,
+      widthMm: 174,
+      heightMm: 145,
+      genomeTrackMode: 'off' as const,
+      showGenomeMap: true,
+      showGenomeMutations: false,
+      showRecombination: true,
+      recombinationStyle: 'swimlanes' as const,
+      colorBranchesBy: 'clade',
+      showLegends: true,
+    };
+
+    // 1. Auto mode + Donor (minor-parent) coloring: all 5 bars labeled with ZERO overlaps, matched to short tree tip names!
+    const donorAutoScene = buildSceneGraph({
+      ...baseOpts,
+      recombinationLabelMode: 'auto',
+      recombinationColorBy: 'minor-parent',
+    });
+    expect(donorAutoScene.recombinationColorSummary?.resolvedColumn).toBe('clade');
+    expect(donorAutoScene.recombinationColorSummary?.matchedCount).toBe(4);
+    expect(donorAutoScene.recombinationColorSummary?.proxyCount).toBe(1);
+    expect(donorAutoScene.recombinationColorSummary?.unknownCount).toBe(1);
+
+    const gLayer = donorAutoScene.layers.find((l) => l.name === 'genome-map')!;
+    const lblNodes = gLayer.nodes.filter((n) => n.kind === 'text' && n.id.startsWith('lollipop-recomb-lane-lbl-'));
+    // Every single one of the 5 bars receives a clean non-overlapping label (inside OR open same-lane flank OR compact E#)!
+    expect(lblNodes.length).toBe(5);
+    const lblTexts = lblNodes.map((n) => (n.kind === 'text' ? n.text : ''));
+    // Matched short tree tip IDs appear instead of bloated raw compound FASTA strings!
+    expect(lblTexts).toContain(t0);
+    expect(lblTexts).toContain(t1);
+    expect(lblTexts.some((t) => t.startsWith('SYN_HDR_'))).toBe(false);
+    // Zero overlaps among swimlane labels AND within content bounds
+    for (let a = 0; a < lblNodes.length; a++) {
+      const ba = lblNodes[a]!.bbox;
+      expect(ba.minX).toBeGreaterThanOrEqual(donorAutoScene.regions.content.minX - 0.5);
+      expect(ba.maxX).toBeLessThanOrEqual(donorAutoScene.regions.content.maxX + 0.5);
+      for (let b = a + 1; b < lblNodes.length; b++) {
+        const bb = lblNodes[b]!.bbox;
+        const overlaps = ba.minX < bb.maxX && ba.maxX > bb.minX && ba.minY < bb.maxY && ba.maxY > bb.minY;
+        expect(overlaps).toBe(false);
+      }
+    }
+
+    // RDP Unknown (Proxy) event #3 (idx 2) renders as a dashed path border!
+    const proxyPath = gLayer.nodes.find((n) => n.kind === 'path' && n.id.includes('-lane-') && n.meta?.recombIndex === 2);
+    expect(proxyPath?.kind === 'path' && Boolean(proxyPath.dash?.length)).toBe(true);
+
+    // Bare Unknown event #4 (idx 3) renders in honest neutral grey (#F1F5F9 / #94A3B8)!
+    const unkRect = gLayer.nodes.find((n) => n.kind === 'rect' && n.meta?.recombIndex === 3);
+    expect(unkRect?.kind === 'rect' ? unkRect.fill : '').toBe('#F1F5F9');
+    expect(unkRect?.kind === 'rect' ? unkRect.stroke : '').toBe('#94A3B8');
+
+    // Matched donor bar stroke hex matches the tree's exact branch/legend color for Clade_C!
+    const donor0Rect = gLayer.nodes.find((n) => n.kind === 'rect' && n.meta?.recombIndex === 0);
+    const branchLayer = donorAutoScene.layers.find((l) => l.name === 'branches')!;
+    const branchStrokes = new Set(
+      branchLayer.nodes
+        .filter((n) => n.kind === 'line' || n.kind === 'path')
+        .map((n) => (n.kind === 'line' ? n.stroke : n.stroke ?? ''))
+    );
+    expect(donor0Rect?.kind === 'rect' && branchStrokes.has(donor0Rect.stroke ?? '')).toBe(true);
+
+    // Legend mentions Donor · clade + Unmatched without duplicating the clade swatches
+    expect(donorAutoScene.visibleLegendTexts.some((t) => t.includes('Donor') && t.includes('clade'))).toBe(true);
+    expect(donorAutoScene.visibleLegendTexts.some((t) => t.includes('Unmatched'))).toBe(true);
+
+    // Export vector PDF and audit 0 /Image XObjects + embedded TTF
+    const donorPdfBytes = await exportSceneToPdf(donorAutoScene, { title: 'Donor Colored Swimlanes' });
+    const donorPdfPath = resolve(TMP_OUT_DIR, 'v09_donor_colored_swimlanes.pdf');
+    writeFileSync(donorPdfPath, donorPdfBytes);
+    const donorAudit = JSON.parse(execFileSync('python3', [AUDIT_SCRIPT, donorPdfPath], { encoding: 'utf-8' }));
+    expect(donorAudit.passed).toBe(true);
+    expect(donorAudit.imageXObjectCount).toBe(0);
+
+    // 2. Event ID mode: uniform crisp E1..E5 badges on every bar
+    const eventModeScene = buildSceneGraph({
+      ...baseOpts,
+      recombinationLabelMode: 'event',
+      recombinationColorBy: 'minor-parent',
+    });
+    const evLbls = eventModeScene.layers
+      .find((l) => l.name === 'genome-map')!
+      .nodes.filter((n) => n.kind === 'text' && n.id.startsWith('lollipop-recomb-lane-lbl-'))
+      .map((n) => (n.kind === 'text' ? n.text : ''));
+    expect(evLbls.sort()).toEqual(['E1', 'E2', 'E3', 'E4', 'E5']);
+
+    // 3. Donor label mode: displays resolved donor clades (including ~Clade_C proxy and ? unknown)
+    const donorLblScene = buildSceneGraph({
+      ...baseOpts,
+      recombinationLabelMode: 'donor',
+      recombinationColorBy: 'minor-parent',
+    });
+    const donorLbls = donorLblScene.layers
+      .find((l) => l.name === 'genome-map')!
+      .nodes.filter((n) => n.kind === 'text' && n.id.startsWith('lollipop-recomb-lane-lbl-'))
+      .map((n) => (n.kind === 'text' ? n.text : ''));
+    expect(donorLbls).toContain('Clade_C');
+    expect(donorLbls).toContain('Clade_B');
+    expect(donorLbls).toContain('~Clade_C');
+    expect(donorLbls).toContain('?');
+
+    // 4. Off label mode: zero text labels on recombination bars
+    const offLblScene = buildSceneGraph({
+      ...baseOpts,
+      recombinationLabelMode: 'off',
+      recombinationColorBy: 'minor-parent',
+    });
+    const offLbls = offLblScene.layers
+      .find((l) => l.name === 'genome-map')!
+      .nodes.filter((n) => n.kind === 'text' && n.id.startsWith('lollipop-recomb-lane-lbl-'));
+    expect(offLbls.length).toBe(0);
   });
 });
 

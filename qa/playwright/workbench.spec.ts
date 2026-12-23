@@ -2829,23 +2829,23 @@ test.describe('viralphy Milestone 4 & v0.6 Figure Studio Autonomous E2E, Zero-Eg
     writeFileSync(
       denseRecombTsv,
       [
-        'id\tstart\tend\trecombinant\tmethod',
-        'R01\t14100\t21400\tSynRec_01\tRDP5',
-        'R02\t14350\t25300\tSynRec_02\tRDP5',
-        'R03\t14600\t29200\tSynRec_03\tGARD',
-        'R04\t15200\t21520\tSynRec_04\tRDP5',
-        'R05\t17800\t25450\tSynRec_05\tRDP5',
-        'R06\t20600\t25200\tSynRec_06\tGARD',
-        'R07\t20850\t25550\tSynRec_07\tRDP5',
-        'R08\t21100\t28900\tSynRec_08\tRDP5',
-        'R09\t21250\t25380\tSynRec_09\tRDP5',
-        'R10\t21480\t26100\tSynRec_10\tRDP5',
-        'R11\t21560\t25420\tSynRec_11\tGARD',
-        'R12\t22900\t27900\tSynRec_12\tRDP5',
-        'R13\t23100\t29400\tSynRec_13\tRDP5',
-        'R14\t24900\t28850\tSynRec_14\tRDP5',
-        'R15\t25310\t29150\tSynRec_15\tRDP5',
-        'R16\t25460\t29500\tSynRec_16\tGARD',
+        'id\tstart\tend\tmajor_parent\tminor_parent\trecombinant\tpvalue\tmethod',
+        'R01\t14100\t21400\tClade_A\tClade_C\tSynRec_01\t1.2e-18\tRDP5',
+        'R02\t14350\t25300\tClade_A\tClade_B\tSynRec_02\t2.4e-16\tRDP5',
+        'R03\t14600\t29200\tClade_B\tClade_C\tSynRec_03\t5.1e-15\tGARD',
+        'R04\t15200\t21520\tClade_A\tUnknown (Clade_C)\tSynRec_04\t8.8e-12\tRDP5',
+        'R05\t17800\t25450\tClade_A\tClade_B\tSynRec_05\t3.1e-11\tRDP5',
+        'R06\t20600\t25200\tClade_C\tClade_A\tSynRec_06\t4.7e-10\tGARD',
+        'R07\t20850\t25550\tClade_A\tClade_C\tSynRec_07\t9.2e-10\tRDP5',
+        'R08\t21100\t28900\tClade_B\tUnknown\tSynRec_08\t1.5e-08\tRDP5',
+        'R09\t21250\t25380\tClade_A\tClade_C\tSynRec_09\t2.2e-08\tRDP5',
+        'R10\t21480\t26100\tClade_A\tClade_B\tSynRec_10\t3.9e-08\tRDP5',
+        'R11\t21560\t25420\tClade_B\tClade_C\tSynRec_11\t6.4e-08\tGARD',
+        'R12\t22900\t27900\tClade_A\tClade_C\tSynRec_12\t1.1e-07\tRDP5',
+        'R13\t23100\t29400\tClade_C\tClade_B\tSynRec_13\t2.8e-07\tRDP5',
+        'R14\t24900\t28850\tClade_A\tClade_C\tSynRec_14\t4.5e-07\tRDP5',
+        'R15\t25310\t29150\tClade_B\tClade_A\tSynRec_15\t7.3e-07\tRDP5',
+        'R16\t25460\t29500\tClade_A\tClade_B\tSynRec_16\t9.6e-07\tGARD',
       ].join('\n') + '\n',
       'utf-8'
     );
@@ -3068,9 +3068,9 @@ test.describe('viralphy Milestone 4 & v0.6 Figure Studio Autonomous E2E, Zero-Eg
       ((window as unknown as { __DEBUG_SCENE__?: { visibleAxisTexts?: string[] } }).__DEBUG_SCENE__?.visibleAxisTexts ?? [])
     );
     expect(densAxisTexts).toContain('Genome Map, Mutation Density & Recombination');
-    expect(densAxisTexts).toContain('Recombination');
-    expect(densAxisTexts.some((t) => t.includes('16 recomb'))).toBe(true);
-    expect(densAxisTexts.some((t) => t.includes('16 events') && t.includes('8 lanes'))).toBe(true);
+    // No redundant second 'Recombination' sub-header when stacked!
+    expect(densAxisTexts).not.toContain('Recombination');
+    expect(densAxisTexts.some((t) => t.includes('12/16 recomb'))).toBe(true);
 
     await page.screenshot({ path: resolve(OUT_DIR, 'ui_v09_mutations_density_swimlanes.png') });
     exportRecords.push(
@@ -3079,6 +3079,72 @@ test.describe('viralphy Milestone 4 & v0.6 Figure Studio Autonomous E2E, Zero-Eg
         requiredTrackHeaders: ['clade', 'host', 'location', 'recombinant'],
       })
     );
+
+    // 2b. Colour branches by clade + colour Recombination swimlanes by Donor (minor parent) + exercise label modes!
+    await page.selectOption('[data-testid="color-branches-select"]', 'clade');
+    await waitForIdle(page);
+    await page.selectOption('[data-testid="recomb-color-by"]', 'minor-parent');
+    await waitForIdle(page);
+    await expect(page.locator('[data-testid="recomb-color-column"]')).toBeVisible();
+    await expect(page.locator('[data-testid="recomb-color-summary"]')).toContainText(
+      'Matched 15/16 donors → clade (1 proxy dashed) · 1 unmatched grey'
+    );
+
+    // Switch label mode -> Event ID, then Donor, then Auto (smart fit)
+    await page.selectOption('[data-testid="recomb-label-mode"]', 'event');
+    await waitForIdle(page);
+    await page.selectOption('[data-testid="recomb-label-mode"]', 'donor');
+    await waitForIdle(page);
+    await page.selectOption('[data-testid="recomb-label-mode"]', 'auto');
+    await waitForIdle(page);
+
+    const donorCaption = await page.evaluate(() =>
+      (window as unknown as { __VIRALPHY_QA__: { getGeneratedCaption: () => string } })
+        .__VIRALPHY_QA__.getGeneratedCaption()
+    );
+    expect(donorCaption).toContain('coloured by minor (donor) parent clade matching the phylogeny');
+
+    // Export donor-colored swimlane proof (300 DPI PDF + SVG audit!)
+    exportRecords.push(
+      await captureAndExportPdf(page, 'v09_recomb_donor_colored_lanes_174mm', {
+        exportSvg: true,
+        requiredTrackHeaders: ['clade', 'host', 'location', 'recombinant'],
+      })
+    );
+
+    // Verify rich interactive hover bubble appears when hovering a recombination swimlane bar
+    const recombBarScreenPt = await page.evaluate(() => {
+      const sc = (
+        window as unknown as {
+          __DEBUG_SCENE__?: {
+            widthPt: number;
+            heightPt: number;
+            treeAndTrackBoxes?: Array<{ id: string; bbox: { minX: number; minY: number; maxX: number; maxY: number } }>;
+          };
+        }
+      ).__DEBUG_SCENE__;
+      const canvas = document.querySelector('canvas');
+      if (!sc || !canvas || !sc.treeAndTrackBoxes) return null;
+      const bar = sc.treeAndTrackBoxes.find((b) => b.id.startsWith('lollipop-recomb-lane-0-'));
+      if (!bar) return null;
+      const rect = canvas.getBoundingClientRect();
+      const pad = 24;
+      const scale = Math.min((rect.width - pad * 2) / sc.widthPt, (rect.height - pad * 2) / sc.heightPt);
+      const offsetX = (rect.width - sc.widthPt * scale) / 2;
+      const offsetY = (rect.height - sc.heightPt * scale) / 2;
+      const cx = (bar.bbox.minX + bar.bbox.maxX) / 2;
+      const cy = (bar.bbox.minY + bar.bbox.maxY) / 2;
+      return { x: rect.left + offsetX + cx * scale, y: rect.top + offsetY + cy * scale };
+    });
+    if (recombBarScreenPt) {
+      await page.mouse.move(recombBarScreenPt.x, recombBarScreenPt.y);
+      await expect(page.locator('[data-testid="hover-tooltip"]')).toBeVisible({ timeout: 4000 });
+      const tipText = await page.locator('[data-testid="hover-tooltip"]').innerText();
+      expect(tipText).toContain('Region:');
+      expect(tipText).toContain('Donor (minor):');
+      expect(tipText).toContain('Major parent:');
+      await page.mouse.move(5, 5);
+    }
 
     // 3. Click gene-summary chip 'S' -> verify filter & caption, then reset to 'All'
     await page.click('[data-testid="gene-filter-chip-S"]');

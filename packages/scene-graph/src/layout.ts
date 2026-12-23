@@ -14,6 +14,7 @@ import {
   getSubtreeTips,
   reconstructBranchTraitStates,
   resolveNodeSupport,
+  resolveRecombinationEvents,
   safeBranchLength,
   supportTypeDisplayLabel,
   translateCodon,
@@ -33,8 +34,10 @@ import {
   type MetadataColumn,
   type MetadataTable,
   type PhyloTree,
+  type RecombinationColorBy,
   type RecombinationDisplayStyle,
   type RecombinationInterval,
+  type RecombinationLabelMode,
   type ResolvedSupportScale,
   type SpotlightTrackLayout,
   type SupportDisplayMode,
@@ -67,6 +70,7 @@ import {
   selectQualifyingBranchMutations,
   type BranchSegmentObstacle,
   type DisplayedMutationRecord,
+  type RecombinationEventVisualStyle,
 } from './mutations.js';
 import {
   AA_BIOCHEM_COLORS,
@@ -74,9 +78,11 @@ import {
   BINARY_NEGATIVE_FILL,
   buildCategoryColorMap,
   CONTINUOUS_PALETTES,
+  darkenHexForText,
   getEditorialPalette,
   isBinaryFlagColumn,
   JOURNAL_PRESETS,
+  mixHexWithWhite,
   NA_CELL_FILL,
   NA_CELL_STROKE,
   sampleContinuousPalette,
@@ -110,6 +116,7 @@ import {
   type LegendOverflowItem,
   type PanelIdMetrics,
   type Point2D,
+  type RecombinationColorSummary,
   type ResolvedTipLabelMode,
   type SceneGraph,
   type SceneLayer,
@@ -1710,6 +1717,12 @@ function buildSinglePanelSceneGraph(
       input.recombination.length > 0
   );
   const recombinationStyle: RecombinationDisplayStyle = input.recombinationStyle ?? 'intervals';
+  const recombinationLabelMode: RecombinationLabelMode = input.recombinationLabelMode ?? 'auto';
+  const recombinationColorBy: RecombinationColorBy = input.recombinationColorBy ?? 'fixed';
+  const requestedRecombColorCol =
+    input.recombinationColorColumn && input.recombinationColorColumn.trim()
+      ? input.recombinationColorColumn.trim()
+      : null;
 
   // Decoupled horizontal Genome Strip layers:
   // Users can independently toggle GFF3 Gene Map, Genome Mutations/SNPs, and Recombination
@@ -2381,6 +2394,180 @@ function buildSinglePanelSceneGraph(
 
   const hasTipMarkers = tipColorCol !== null || tipShapeCol !== null;
 
+  // Resolve recombination event display labels & donor/recombinant/major-parent category colors
+  // reusing the EXACT category color map of the phylogeny so box hues match tree branches/tracks 1:1.
+  let recombColorCol: string | null = null;
+  let recombCategoryColors: Record<string, string> | null = null;
+  let recombVisualStyles: RecombinationEventVisualStyle[] | undefined;
+  let recombinationColorSummary: RecombinationColorSummary | null = null;
+  const recombMatchedCategories = new Set<string>();
+
+  if (showRecombination && input.recombination && input.recombination.length > 0) {
+    const needCategoryLookup =
+      recombinationColorBy !== 'fixed' || recombinationLabelMode === 'donor';
+
+    if (needCategoryLookup) {
+      const firstCatTrack = resolvedTracks.find(
+        (t) => t.config.kind === 'categorical' && t.categoryColors
+      );
+      const autoCol =
+        branchColorCol ??
+        (tipColorKind === 'categorical' ? tipColorCol : null) ??
+        (showCladeWashes && bracketColumnName ? bracketColumnName : null) ??
+        firstCatTrack?.config.column ??
+        null;
+      const candidateCol = requestedRecombColorCol ?? autoCol;
+
+      if (candidateCol) {
+        if (branchColorCol === candidateCol && branchCategoryColors) {
+          recombColorCol = candidateCol;
+          recombCategoryColors = branchCategoryColors;
+        } else if (tipColorCol === candidateCol && tipCategoryColors) {
+          recombColorCol = candidateCol;
+          recombCategoryColors = tipCategoryColors;
+        } else {
+          const matchingTrack = resolvedTracks.find(
+            (t) => t.config.column === candidateCol && t.categoryColors
+          );
+          if (matchingTrack?.categoryColors) {
+            recombColorCol = candidateCol;
+            recombCategoryColors = matchingTrack.categoryColors;
+          } else {
+            const uniq = new Set<string>();
+            if (metaTable) {
+              const colMeta = metaTable.columns.find((c) => c.name === candidateCol);
+              if (colMeta?.uniqueValues) {
+                for (const v of colMeta.uniqueValues) uniq.add(v);
+              }
+            }
+            for (let u = 0; u < n; u++) {
+              const tv = tree.annotations[u]?.traits[candidateCol];
+              if (typeof tv === 'string' && tv.trim()) uniq.add(tv.trim());
+            }
+            if (uniq.size > 0) {
+              recombColorCol = candidateCol;
+              recombCategoryColors = buildCategoryColorMap(
+                Array.from(uniq).sort(),
+                getColumnColorOverrides(candidateCol),
+                0,
+                candidateCol,
+                paletteId
+              );
+            }
+          }
+        }
+      }
+    }
+
+    const displayLabelByTipId = new Map<string, string>();
+    for (let u = 0; u < n; u++) {
+      if (!tree.isTip[u]) continue;
+      const rawName = tree.names[u];
+      if (!rawName) continue;
+      displayLabelByTipId.set(
+        rawName,
+        formatTipDisplayLabel(rawName, tipLabelFormat, metaTable)
+      );
+    }
+    if (metaTable) {
+      for (const rawTipId of Object.keys(metaTable.rowsByTipName)) {
+        if (!displayLabelByTipId.has(rawTipId)) {
+          displayLabelByTipId.set(
+            rawTipId,
+            formatTipDisplayLabel(rawTipId, tipLabelFormat, metaTable)
+          );
+        }
+      }
+    }
+
+    const batch = resolveRecombinationEvents(input.recombination, recombinationColorBy, {
+      tree,
+      metadata: metaTable,
+      column: recombColorCol,
+      validCategories: recombCategoryColors ? Object.keys(recombCategoryColors) : undefined,
+      displayLabelByTipId,
+    });
+
+    const useCategoryPalette =
+      recombinationColorBy !== 'fixed' && recombColorCol !== null && recombCategoryColors !== null;
+
+    recombVisualStyles = batch.events.map((ev) => {
+      const donorM = ev.minorParentMatch;
+      const donorLabel = donorM.category
+        ? `${donorM.isProxyUnknown ? '~' : ''}${donorM.category}`
+        : donorM.matchedTipDisplay
+          ? `${donorM.isProxyUnknown ? '~' : ''}${donorM.matchedTipDisplay}`
+          : donorM.status === 'unknown'
+            ? '?'
+            : donorM.cleaned || '?';
+
+      if (!useCategoryPalette || !recombCategoryColors) {
+        return {
+          fill: '#FCA5A5',
+          stroke: RECOMB_COLOR,
+          textColor: '#991B1B',
+          dotFill: RECOMB_COLOR,
+          stemStroke: '#FCA5A5',
+          rugStroke: '#B91C1C',
+          strokeWidth: 0.45,
+          isProxyUnknown: false,
+          compactId: ev.compactId,
+          recombinantLabel: ev.recombinantDisplay,
+          donorLabel,
+          resolvedCategory: null,
+        };
+      }
+
+      const activeM = ev.activeColorMatch;
+      const cat = activeM?.category ?? null;
+      const baseHex = cat ? recombCategoryColors[cat] ?? null : null;
+      if (cat && baseHex) {
+        recombMatchedCategories.add(cat);
+        return {
+          fill: mixHexWithWhite(baseHex, 0.3),
+          stroke: baseHex,
+          textColor: darkenHexForText(baseHex, 0.44),
+          dotFill: baseHex,
+          stemStroke: mixHexWithWhite(baseHex, 0.5),
+          rugStroke: baseHex,
+          strokeWidth: 0.55,
+          isProxyUnknown: Boolean(activeM?.isProxyUnknown),
+          compactId: ev.compactId,
+          recombinantLabel: ev.recombinantDisplay,
+          donorLabel,
+          resolvedCategory: cat,
+        };
+      }
+
+      // Honest neutral slate for unknown / unmatched / ambiguous parent references
+      return {
+        fill: '#F1F5F9',
+        stroke: '#94A3B8',
+        textColor: '#475569',
+        dotFill: '#94A3B8',
+        stemStroke: '#CBD5E1',
+        rugStroke: '#94A3B8',
+        strokeWidth: 0.45,
+        isProxyUnknown: false,
+        compactId: ev.compactId,
+        recombinantLabel: ev.recombinantDisplay,
+        donorLabel,
+        resolvedCategory: null,
+      };
+    });
+
+    recombinationColorSummary = {
+      colorBy: recombinationColorBy,
+      resolvedColumn: recombColorCol,
+      matchedCount: batch.matchedCount,
+      proxyCount: batch.proxyCount,
+      unknownCount: batch.unknownCount,
+      ambiguousCount: batch.ambiguousCount,
+      unmatchedCount: batch.unmatchedCount,
+      totalCount: batch.totalCount,
+    };
+  }
+
   // Build legend blocks BEFORE finalizing page height so legends NEVER overlap tree or tracks!
   const legendBlocks: LegendBlock[] = [];
   const legendColumnsAdded = new Set<string>();
@@ -2662,19 +2849,109 @@ function buildSinglePanelSceneGraph(
       });
     }
     if (showRecombination && (showSnpTrack || showStripRecomb)) {
-      const recombLegendItem: LegendItemSpec =
-        recombinationStyle === 'density'
-          ? { label: 'Breakpoint density', color: RECOMB_COLOR, symbol: 'density-curve' }
-          : recombinationStyle === 'breakpoints'
-            ? { label: 'Breakpoint', color: RECOMB_COLOR, symbol: 'circle-filled' }
-            : recombinationStyle === 'swimlanes'
-              ? { label: 'Event lanes', color: RECOMB_COLOR }
-              : { label: 'Breakpoint', color: RECOMB_COLOR };
-      legendBlocks.push({
-        title: 'Recomb',
-        kind: 'symbol',
-        items: [recombLegendItem],
-      });
+      if (
+        recombinationColorBy !== 'fixed' &&
+        recombColorCol &&
+        recombCategoryColors &&
+        recombinationColorSummary
+      ) {
+        // Ensure the category palette key appears in the legend (and includes any cropped-outgroup donor categories!)
+        if (!legendColumnsAdded.has(recombColorCol)) {
+          const allItems = Object.entries(recombCategoryColors).map(([label, color]) => ({
+            label,
+            color,
+          }));
+          const activeFiltered = filterLegendEntriesToActiveTree(recombColorCol, allItems);
+          const included = new Set(activeFiltered.map((it) => it.label));
+          const mergedItems = [...activeFiltered];
+          for (const it of allItems) {
+            if (!included.has(it.label) && recombMatchedCategories.has(it.label)) {
+              mergedItems.push(it);
+              included.add(it.label);
+            }
+          }
+          if (mergedItems.length > 0) {
+            legendBlocks.push({
+              title: recombColorCol,
+              column: recombColorCol,
+              kind: 'categorical',
+              items: mergedItems,
+            });
+            legendColumnsAdded.add(recombColorCol);
+          }
+        } else if (recombMatchedCategories.size > 0) {
+          const existingIdx = legendBlocks.findIndex(
+            (b) => b.kind === 'categorical' && b.column === recombColorCol && b.items
+          );
+          if (existingIdx >= 0) {
+            const existing = legendBlocks[existingIdx]!;
+            const have = new Set((existing.items ?? []).map((it) => it.label));
+            const extras: LegendItemSpec[] = [];
+            for (const [label, color] of Object.entries(recombCategoryColors)) {
+              if (recombMatchedCategories.has(label) && !have.has(label)) {
+                extras.push({ label, color });
+              }
+            }
+            if (extras.length > 0) {
+              legendBlocks[existingIdx] = {
+                ...existing,
+                items: [...(existing.items ?? []), ...extras],
+              };
+            }
+          }
+        }
+
+        const roleLabel =
+          recombinationColorBy === 'minor-parent'
+            ? 'Donor'
+            : recombinationColorBy === 'recombinant'
+              ? 'Recombinant'
+              : 'Major parent';
+        const hasUnmatched =
+          recombinationColorSummary.matchedCount < recombinationColorSummary.totalCount;
+        const proxyNote =
+          recombinationColorSummary.proxyCount > 0 ? ', dashed = proxy' : '';
+
+        if (recombinationStyle === 'density') {
+          legendBlocks.push({
+            title: 'Recomb',
+            kind: 'symbol',
+            items: [
+              {
+                label: `Breakpoint density (rug = ${roleLabel}: ${recombColorCol})`,
+                color: RECOMB_COLOR,
+                symbol: 'density-curve',
+              },
+            ],
+          });
+        } else if (hasUnmatched) {
+          legendBlocks.push({
+            title: `Recomb (${roleLabel} · ${recombColorCol}${proxyNote})`,
+            kind: 'symbol',
+            items: [{ label: 'Unmatched', color: '#CBD5E1' }],
+          });
+        } else {
+          legendBlocks.push({
+            title: 'Recomb',
+            kind: 'note',
+            noteText: `${roleLabel} (${recombColorCol}${proxyNote})`,
+          });
+        }
+      } else {
+        const recombLegendItem: LegendItemSpec =
+          recombinationStyle === 'density'
+            ? { label: 'Breakpoint density', color: RECOMB_COLOR, symbol: 'density-curve' }
+            : recombinationStyle === 'breakpoints'
+              ? { label: 'Breakpoint', color: RECOMB_COLOR, symbol: 'circle-filled' }
+              : recombinationStyle === 'swimlanes'
+                ? { label: 'Event lanes', color: RECOMB_COLOR }
+                : { label: 'Breakpoint', color: RECOMB_COLOR };
+        legendBlocks.push({
+          title: 'Recomb',
+          kind: 'symbol',
+          items: [recombLegendItem],
+        });
+      }
     }
     if ((branchMutationMode !== 'off' || showStripMutations) && input.parsimony) {
       const baseMutNote = isProteinAlignment
@@ -6600,6 +6877,9 @@ function buildSinglePanelSceneGraph(
           const rx1 = Math.max(snpMinX, mapGenomeX(Math.max(winStart1, rec.start)));
           const rx2 = Math.min(snpMaxX, mapGenomeX(Math.min(winEnd1, rec.end) + 1));
           if (rx2 - rx1 > 0.5) {
+            const vis = recombVisualStyles?.[i];
+            const bandFill =
+              vis && vis.resolvedCategory ? mixHexWithWhite(vis.stroke, 0.22) : RECOMB_BG;
             layerMap['snp-highlighter'].push({
               kind: 'rect',
               id: `snp-recomb-band-${i}`,
@@ -6607,10 +6887,10 @@ function buildSinglePanelSceneGraph(
               y: snpSpanTop,
               width: rx2 - rx1,
               height: snpSpanH,
-              fill: RECOMB_BG,
+              fill: bandFill,
               opacity: 0.42,
               bbox: makeBBox(rx1, snpSpanTop, rx2, snpSpanBot),
-              meta: { role: 'recomb-bar', featureId: rec.id },
+              meta: { role: 'recomb-bar', featureId: rec.id, recombIndex: i },
             });
           }
         }
@@ -6623,6 +6903,7 @@ function buildSinglePanelSceneGraph(
           const bucket = Math.round(rx * 2);
           if (seenPx.has(bucket)) continue;
           seenPx.add(bucket);
+          const vis = recombVisualStyles?.[bp.intervalIndex];
           layerMap['snp-highlighter'].push({
             kind: 'line',
             id: `snp-recomb-bp-${i}`,
@@ -6630,12 +6911,17 @@ function buildSinglePanelSceneGraph(
             y1: snpSpanTop,
             x2: rx,
             y2: snpSpanBot,
-            stroke: RECOMB_COLOR,
+            stroke: vis?.dotFill ?? RECOMB_COLOR,
             strokeWidth: 0.4,
             dash: [2, 2],
             opacity: 0.4,
             bbox: makeBBox(rx, snpSpanTop, rx, snpSpanBot),
-            meta: { role: 'recomb-bar', featureId: bp.rec.id, genomeSite: bp.site },
+            meta: {
+              role: 'recomb-bar',
+              featureId: bp.rec.id,
+              recombIndex: bp.intervalIndex,
+              genomeSite: bp.site,
+            },
           });
         }
       }
@@ -7129,6 +7415,8 @@ function buildSinglePanelSceneGraph(
           nodes: layerMap['genome-map'],
           recombination: input.recombination,
           style: recombinationStyle,
+          labelMode: recombinationLabelMode,
+          visualStyles: recombVisualStyles,
           stripMinX: snpMinX,
           stripMaxX: snpMaxX,
           recombY: recY,
@@ -7304,6 +7592,8 @@ function buildSinglePanelSceneGraph(
       mutationGeneFilter,
       showRecombination: showStripRecomb,
       recombinationStyle,
+      recombinationLabelMode,
+      recombinationVisualStyles: recombVisualStyles,
       genomeWindow: input.genomeWindow ?? null,
       mutations: allQualifyingStripMutations,
       palSpec,
@@ -7464,6 +7754,7 @@ function buildSinglePanelSceneGraph(
     geneMutationCounts,
     totalQualifyingStripMutations: allQualifyingStripMutations.length,
     displayedStripMutations: renderedLollipopCount,
+    recombinationColorSummary,
     stats: {
       totalNodes: n,
       renderedTips: displayedRows.length,

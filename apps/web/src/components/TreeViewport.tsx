@@ -1,6 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ZoomIn, ZoomOut, Maximize, MoveHorizontal, X, ArrowLeft, Eye, Layers, AlertTriangle } from 'lucide-react';
-import { resolveNodeSupport, supportTypeDisplayLabel, type ProofingMode } from '@viralphy/core';
+import {
+  formatCompactRecombEventId,
+  formatTipDisplayLabel,
+  resolveNodeSupport,
+  resolveRecombinationTaxonToCategory,
+  supportTypeDisplayLabel,
+  type ProofingMode,
+} from '@viralphy/core';
 import { PANEL_B_NODE_OFFSET, type BBox } from '@viralphy/scene-graph';
 import {
   computeActualSizeCamera,
@@ -68,6 +75,7 @@ export const TreeViewport: React.FC = () => {
   const metadata = useWorkbenchStore((s) => s.metadata);
   const alignment = useWorkbenchStore((s) => s.alignment);
   const features = useWorkbenchStore((s) => s.features);
+  const recombination = useWorkbenchStore((s) => s.recombination);
   const parsimony = useWorkbenchStore((s) => s.parsimony);
   const fullTreeSnapshot = useWorkbenchStore((s) => s.fullTreeSnapshot);
   const scopedCounts = useWorkbenchStore((s) => s.scopedCounts);
@@ -104,6 +112,26 @@ export const TreeViewport: React.FC = () => {
     }
     return map;
   }, [tree]);
+
+  const displayLabelByTipId = useMemo(() => {
+    const map = new Map<string, string>();
+    const fmt = viewState.tipLabelFormat ?? null;
+    if (tree) {
+      for (let u = 0; u < tree.nodeCount; u++) {
+        if (!tree.isTip[u]) continue;
+        const nm = tree.names[u];
+        if (nm) map.set(nm, formatTipDisplayLabel(nm, fmt, metadata));
+      }
+    }
+    if (metadata) {
+      for (const rawTipId of Object.keys(metadata.rowsByTipName)) {
+        if (!map.has(rawTipId)) {
+          map.set(rawTipId, formatTipDisplayLabel(rawTipId, fmt, metadata));
+        }
+      }
+    }
+    return map;
+  }, [tree, metadata, viewState.tipLabelFormat]);
 
   const resolveHitTreeNodeIndex = useCallback(
     (meta?: { readonly nodeIndex?: number; readonly tipName?: string; readonly panelId?: 'A' | 'B' }): number | undefined => {
@@ -358,9 +386,102 @@ export const TreeViewport: React.FC = () => {
       return lines;
     }
     if (meta.role === 'recomb-bar') {
-      lines.push(`Recombination: ${String(meta.value ?? meta.featureId ?? '')}`);
+      const recIdx =
+        meta.recombIndex !== undefined &&
+        meta.recombIndex >= 0 &&
+        meta.recombIndex < recombination.length
+          ? meta.recombIndex
+          : meta.featureId
+            ? recombination.findIndex((r) => r.id === meta.featureId)
+            : -1;
+      const rec = recIdx >= 0 ? recombination[recIdx] : undefined;
+      if (!rec) {
+        lines.push(`Recombination: ${String(meta.value ?? meta.featureId ?? '')}`);
+        if (meta.genomeSite) {
+          lines.push(`Breakpoint: ${meta.genomeSite.toLocaleString()} bp`);
+        }
+        return lines;
+      }
+
+      const compactId = formatCompactRecombEventId(rec, recIdx);
+      const idPart =
+        compactId !== rec.id ? `Event ${compactId} (${rec.id})` : `Event ${rec.id}`;
+      const methodPart = rec.method ? ` · ${rec.method}` : '';
+      const pvalPart =
+        rec.pValue !== undefined
+          ? ` · p = ${rec.pValue < 1e-3 ? rec.pValue.toExponential(1) : rec.pValue.toPrecision(3)}`
+          : '';
+      lines.push(`${idPart}${methodPart}${pvalPart}`);
+
+      const spanBp = Math.max(1, rec.end - rec.start + 1);
+      const spanStr = spanBp >= 1000 ? `${(spanBp / 1000).toFixed(1)} kb` : `${spanBp} bp`;
+      const hitOrfs = features
+        .filter((f) => f.start <= rec.end && f.end >= rec.start)
+        .map((f) => f.name);
+      const orfSummary =
+        hitOrfs.length > 5
+          ? `${hitOrfs.slice(0, 5).join(', ')} +${hitOrfs.length - 5}`
+          : hitOrfs.join(', ');
+      lines.push(
+        `Region: ${rec.start.toLocaleString()}–${rec.end.toLocaleString()} bp (${spanStr})${orfSummary ? ` · ${orfSummary}` : ''}`
+      );
+
       if (meta.genomeSite) {
-        lines.push(`Breakpoint: ${meta.genomeSite.toLocaleString()} bp`);
+        const bpLabel =
+          meta.recombEndKind === 'point'
+            ? 'Breakpoint'
+            : `${meta.recombEndKind ?? ''} breakpoint`.trim();
+        lines.push(`${bpLabel}: ${meta.genomeSite.toLocaleString()} bp`);
+      }
+
+      const activeColorCol =
+        scene?.recombinationColorSummary?.resolvedColumn ??
+        viewState.recombinationColorColumn ??
+        viewState.colorBranchesBy ??
+        viewState.tipNodeColorBy ??
+        null;
+      const lookupCtx = {
+        tree,
+        metadata,
+        column: activeColorCol,
+        displayLabelByTipId,
+      };
+
+      if (rec.recombinant) {
+        const res = resolveRecombinationTaxonToCategory(rec.recombinant, lookupCtx);
+        const notes: string[] = [];
+        if (res.matchedTipDisplay && res.matchedTipDisplay !== rec.recombinant) {
+          notes.push(`tip ${res.matchedTipDisplay}`);
+        }
+        if (res.category && activeColorCol) {
+          notes.push(`${activeColorCol}: ${res.category}`);
+        }
+        lines.push(`Recombinant: ${rec.recombinant}${notes.length > 0 ? ` (${notes.join(' · ')})` : ''}`);
+      }
+      if (rec.minorParent) {
+        const res = resolveRecombinationTaxonToCategory(rec.minorParent, lookupCtx);
+        const suffix = res.detail && res.detail !== rec.minorParent ? ` (${res.detail})` : '';
+        lines.push(`Donor (minor): ${rec.minorParent}${suffix}`);
+      }
+      if (rec.majorParent) {
+        const res = resolveRecombinationTaxonToCategory(rec.majorParent, lookupCtx);
+        const suffix = res.detail && res.detail !== rec.majorParent ? ` (${res.detail})` : '';
+        lines.push(`Major parent: ${rec.majorParent}${suffix}`);
+      }
+      if (rec.affectedTips && rec.affectedTips.length > 0) {
+        const preview =
+          rec.affectedTips.length > 3
+            ? `${rec.affectedTips.slice(0, 3).join(', ')} +${rec.affectedTips.length - 3}`
+            : rec.affectedTips.join(', ');
+        lines.push(`Affected tips (${rec.affectedTips.length}): ${preview}`);
+      }
+      if (
+        rec.label &&
+        rec.label.trim() &&
+        rec.label.trim() !== rec.id &&
+        rec.label.trim() !== rec.recombinant
+      ) {
+        lines.push(`Note: ${rec.label.trim()}`);
       }
       return lines;
     }
@@ -478,7 +599,10 @@ export const TreeViewport: React.FC = () => {
     if (hit) {
       const lines = describeHit(hit);
       if (lines.length > 0) {
-        setTooltip({ x: Math.min(rect.width - 220, x + 12), y: Math.max(8, y - 10), lines });
+        const estH = Math.min(240, lines.length * 16 + 18);
+        const clampedX = Math.max(8, Math.min(rect.width - 332, x + 12));
+        const clampedY = Math.max(8, Math.min(rect.height - estH - 8, y - 10));
+        setTooltip({ x: clampedX, y: clampedY, lines });
         return;
       }
     }
@@ -734,7 +858,11 @@ export const TreeViewport: React.FC = () => {
       )}
 
       {tooltip && (
-        <div className="hover-tooltip" style={{ left: tooltip.x, top: tooltip.y }}>
+        <div
+          className="hover-tooltip"
+          data-testid="hover-tooltip"
+          style={{ left: tooltip.x, top: tooltip.y }}
+        >
           {tooltip.lines.map((line, i) => (
             <div key={i} style={{ fontWeight: i === 0 ? 700 : 400 }}>
               {line}

@@ -57,8 +57,10 @@ import {
   type ParsimonyResult,
   type PhyloTree,
   type ProofingMode,
+  type RecombinationColorBy,
   type RecombinationDisplayStyle,
   type RecombinationInterval,
+  type RecombinationLabelMode,
   type RootOptimizationObjective,
   type ScienceLayoutSourceId,
   type ScopedViewCounts,
@@ -99,6 +101,7 @@ import {
   type LayoutInput,
   type PreflightQuickActionId,
   type RasterExportMetrics,
+  type RecombinationColorSummary,
   type SceneGraph,
 } from '@viralphy/scene-graph';
 import { createCanvasStripRasterizer, renderSceneExactPage } from '@viralphy/renderer-canvas';
@@ -392,6 +395,9 @@ const DEFAULT_VIEW_STATE: VphyViewState = {
   mutationGeneFilter: null,
   showRecombination: false,
   recombinationStyle: 'intervals',
+  recombinationLabelMode: 'auto',
+  recombinationColorBy: 'fixed',
+  recombinationColorColumn: null,
   tracks: [],
   colorBranchesBy: null,
   dateColumn: null,
@@ -550,6 +556,10 @@ declare global {
         mutationGeneFilter: string | null;
         showRecombination: boolean;
         recombinationStyle: RecombinationDisplayStyle;
+        recombinationLabelMode: RecombinationLabelMode;
+        recombinationColorBy: RecombinationColorBy;
+        recombinationColorColumn: string | null;
+        recombinationColorSummary: RecombinationColorSummary | null;
         geneMutationCounts: readonly { readonly gene: string; readonly count: number }[];
         totalQualifyingStripMutations: number;
         displayedStripMutations: number;
@@ -770,6 +780,8 @@ function buildCaptionInputFromState(
     hasGff3Features: state.features.length > 0,
     recombinationCount: vs.showRecombination ? state.recombination.length : 0,
     recombinationStyle: vs.recombinationStyle ?? 'intervals',
+    recombinationColorBy: vs.recombinationColorBy ?? 'fixed',
+    recombinationColorColumn: sc.recombinationColorSummary?.resolvedColumn ?? vs.recombinationColorColumn ?? null,
     alignmentAlphabet: state.alignment?.alphabet,
     compressLongBranches: Boolean(vs.compressLongBranches),
     truncatedBranchCount: sc.truncatedBranchCount,
@@ -922,6 +934,9 @@ function buildLayoutInputForState(
     mutationGeneFilter: vs.mutationGeneFilter ?? null,
     showRecombination: vs.showRecombination,
     recombinationStyle: vs.recombinationStyle ?? 'intervals',
+    recombinationLabelMode: vs.recombinationLabelMode ?? 'auto',
+    recombinationColorBy: vs.recombinationColorBy ?? 'fixed',
+    recombinationColorColumn: vs.recombinationColorColumn ?? null,
     colorBranchesBy: vs.colorBranchesBy,
     selectedNodeId,
     highlightedTipIds,
@@ -1084,6 +1099,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           mutationGeneFilter: s.viewState.mutationGeneFilter ?? null,
           showRecombination: s.viewState.showRecombination,
           recombinationStyle: s.viewState.recombinationStyle ?? 'intervals',
+          recombinationLabelMode: s.viewState.recombinationLabelMode ?? 'auto',
+          recombinationColorBy: s.viewState.recombinationColorBy ?? 'fixed',
+          recombinationColorColumn: s.viewState.recombinationColorColumn ?? null,
+          recombinationColorSummary: s.scene?.recombinationColorSummary ?? null,
           geneMutationCounts: s.scene?.geneMutationCounts ?? [],
           totalQualifyingStripMutations: s.scene?.totalQualifyingStripMutations ?? 0,
           displayedStripMutations: s.scene?.displayedStripMutations ?? 0,

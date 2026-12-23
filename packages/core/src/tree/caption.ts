@@ -15,6 +15,7 @@ import type {
   GenomeMutationDisplayStyle,
   GenomeTrackMode,
   MetadataTable,
+  RecombinationColorBy,
   RecombinationDisplayStyle,
   ResolvedSupportScale,
   SnpTrackMode,
@@ -162,6 +163,8 @@ export interface FigureCaptionInput {
   readonly mutationGeneFilter?: string | null;
   readonly recombinationCount?: number;
   readonly recombinationStyle?: RecombinationDisplayStyle;
+  readonly recombinationColorBy?: RecombinationColorBy;
+  readonly recombinationColorColumn?: string | null;
   readonly isOutgroupCropped?: boolean;
   readonly alignmentAlphabet?: AlignmentAlphabet;
   readonly compressLongBranches?: boolean;
@@ -541,15 +544,27 @@ export function generateStructuredCaption(input: FigureCaptionInput): Structured
   const recombCount =
     !isProtein && input.layoutMode !== 'circular' ? (input.recombinationCount ?? 0) : 0;
   const recombStyle = input.recombinationStyle ?? 'intervals';
+  const recombColorRole =
+    input.recombinationColorBy === 'minor-parent'
+      ? 'minor (donor) parent'
+      : input.recombinationColorBy === 'recombinant'
+        ? 'recombinant isolate'
+        : input.recombinationColorBy === 'major-parent'
+          ? 'major (backbone) parent'
+          : null;
+  const recombColorPhrase =
+    recombColorRole && input.recombinationColorColumn
+      ? `, coloured by ${recombColorRole} ${input.recombinationColorColumn} matching the phylogeny`
+      : '';
   const recombSentence =
     recombCount > 0
       ? recombStyle === 'density'
-        ? ` Recombination breakpoint density across ${recombCount.toLocaleString('en-US')} event${recombCount === 1 ? '' : 's'} is plotted beneath the genome schematic as a Gaussian kernel profile with individual breakpoint rug ticks.`
+        ? ` Recombination breakpoint density across ${recombCount.toLocaleString('en-US')} event${recombCount === 1 ? '' : 's'} is plotted beneath the genome schematic as a Gaussian kernel profile with individual breakpoint rug ticks${recombColorPhrase}.`
         : recombStyle === 'breakpoints'
-          ? ` Individual 5′ and 3′ recombination breakpoints across ${recombCount.toLocaleString('en-US')} event${recombCount === 1 ? '' : 's'} are plotted as stacked markers beneath the genome schematic.`
+          ? ` Individual 5′ and 3′ recombination breakpoints across ${recombCount.toLocaleString('en-US')} event${recombCount === 1 ? '' : 's'} are plotted as stacked markers beneath the genome schematic${recombColorPhrase}.`
           : recombStyle === 'swimlanes'
-            ? ` Recombination intervals (n = ${recombCount.toLocaleString('en-US')}) are packed into non-overlapping swimlanes beneath the genome schematic.`
-            : ` Recombination intervals (n = ${recombCount.toLocaleString('en-US')}) are shown beneath the genome schematic.`
+            ? ` Recombination intervals (n = ${recombCount.toLocaleString('en-US')}) are packed into non-overlapping swimlanes beneath the genome schematic${recombColorPhrase}.`
+            : ` Recombination intervals (n = ${recombCount.toLocaleString('en-US')}) are shown beneath the genome schematic${recombColorPhrase}.`
       : '';
   const cropPolarizationNote =
     input.isOutgroupCropped

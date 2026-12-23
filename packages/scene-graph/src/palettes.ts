@@ -432,6 +432,32 @@ function rgbToHex(r: number, g: number, b: number): string {
   ).toUpperCase();
 }
 
+function isSixDigitHex(hex: string): boolean {
+  return /^#[0-9a-fA-F]{6}$/.test(hex.trim());
+}
+
+/**
+ * Blend a 6-digit hex color toward pure white (#FFFFFF) by `strength` in [0, 1]
+ * (e.g., strength = 0.30 produces a clean editorial 30% tint over white).
+ */
+export function mixHexWithWhite(hex: string, strength: number): string {
+  if (!isSixDigitHex(hex)) return '#FCA5A5';
+  const s = Math.max(0, Math.min(1, strength));
+  const { r, g, b } = hexToRgb(hex.trim());
+  return rgbToHex(255 * (1 - s) + r * s, 255 * (1 - s) + g * s, 255 * (1 - s) + b * s);
+}
+
+/**
+ * Derive a deep, high-contrast ink shade from a 6-digit category hex color so text centered
+ * inside tinted recombination bars remains crisp and WCAG-readable in print.
+ */
+export function darkenHexForText(hex: string, factor = 0.44): string {
+  if (!isSixDigitHex(hex)) return '#991B1B';
+  const f = Math.max(0.15, Math.min(0.85, factor));
+  const { r, g, b } = hexToRgb(hex.trim());
+  return rgbToHex(r * f, g * f, b * f);
+}
+
 /**
  * Light-ground publication sequential ramps (low values are airy light tints; high values are rich mid-deep hues).
  */

@@ -2824,6 +2824,94 @@ test.describe('viralphy Milestone 4 & v0.6 Figure Studio Autonomous E2E, Zero-Eg
     expect(offlinePageErrors, `Offline page errors: ${offlinePageErrors.join('; ')}`).toEqual([]);
     await offlineCtx.close();
 
+    // 9f. Dense Overlapping Recombination Display Modes (Regions -> Dots -> Density) on synthetic 30kb viral fixture
+    const denseRecombTsv = resolve(OUT_DIR, 'synthetic_dense_recomb_16.tsv');
+    writeFileSync(
+      denseRecombTsv,
+      [
+        'id\tstart\tend\trecombinant\tmethod',
+        'R01\t14100\t21400\tSynRec_01\tRDP5',
+        'R02\t14350\t25300\tSynRec_02\tRDP5',
+        'R03\t14600\t29200\tSynRec_03\tGARD',
+        'R04\t15200\t21520\tSynRec_04\tRDP5',
+        'R05\t17800\t25450\tSynRec_05\tRDP5',
+        'R06\t20600\t25200\tSynRec_06\tGARD',
+        'R07\t20850\t25550\tSynRec_07\tRDP5',
+        'R08\t21100\t28900\tSynRec_08\tRDP5',
+        'R09\t21250\t25380\tSynRec_09\tRDP5',
+        'R10\t21480\t26100\tSynRec_10\tRDP5',
+        'R11\t21560\t25420\tSynRec_11\tGARD',
+        'R12\t22900\t27900\tSynRec_12\tRDP5',
+        'R13\t23100\t29400\tSynRec_13\tRDP5',
+        'R14\t24900\t28850\tSynRec_14\tRDP5',
+        'R15\t25310\t29150\tSynRec_15\tRDP5',
+        'R16\t25460\t29500\tSynRec_16\tGARD',
+      ].join('\n') + '\n',
+      'utf-8'
+    );
+    await page.selectOption('[data-testid="select-journal-profile"]', 'generic');
+    await waitForIdle(page);
+    await page.setInputFiles('[data-testid="file-input"]', [
+      resolve(FIXTURES_DIR, 'recomb_viral_30kb/tree.nwk'),
+      resolve(FIXTURES_DIR, 'recomb_viral_30kb/metadata.tsv'),
+      resolve(FIXTURES_DIR, 'recomb_viral_30kb/alignment.fasta'),
+      resolve(FIXTURES_DIR, 'recomb_viral_30kb/genome.gff3'),
+      denseRecombTsv,
+    ]);
+    await waitForTipCount(page, 40);
+    await page.evaluate(() => {
+      const qa = (
+        window as unknown as {
+          __VIRALPHY_QA__: { updateViewState: (patch: Record<string, unknown>) => void };
+        }
+      ).__VIRALPHY_QA__;
+      qa.updateViewState({
+        journalPreset: 'double-column',
+        widthMm: 174,
+        heightMm: 130,
+        genomeTrackMode: 'lollipop-strip',
+        lollipopPosition: 'top',
+        showRecombination: true,
+        recombinationStyle: 'intervals',
+      });
+    });
+    await waitForIdle(page);
+
+    // Dense overlap hint MUST appear automatically in Regions mode!
+    await expect(page.locator('[data-testid="recomb-overlap-hint"]')).toBeVisible();
+
+    // Switch to Breakpoint Dots mode via real UI button
+    await page.click('[data-testid="recomb-style-breakpoints"]');
+    await waitForIdle(page);
+    await expect(page.locator('[data-testid="recomb-overlap-hint"]')).toHaveCount(0);
+    const bpCaption = await page.evaluate(() =>
+      (window as unknown as { __VIRALPHY_QA__: { getGeneratedCaption: () => string } })
+        .__VIRALPHY_QA__.getGeneratedCaption()
+    );
+    expect(bpCaption).toContain('stacked markers');
+    exportRecords.push(
+      await captureAndExportPdf(page, 'v09_recomb_breakpoints_dots_174mm', {
+        exportSvg: true,
+        requiredTrackHeaders: ['clade', 'host', 'location', 'recombinant'],
+      })
+    );
+
+    // Switch to Breakpoint Density Curve + Rug mode via real UI button
+    await page.click('[data-testid="recomb-style-density"]');
+    await waitForIdle(page);
+    const densCaption = await page.evaluate(() =>
+      (window as unknown as { __VIRALPHY_QA__: { getGeneratedCaption: () => string } })
+        .__VIRALPHY_QA__.getGeneratedCaption()
+    );
+    expect(densCaption).toContain('Gaussian kernel profile');
+    await page.screenshot({ path: resolve(OUT_DIR, 'ui_v09_recomb_density.png') });
+    exportRecords.push(
+      await captureAndExportPdf(page, 'v09_recomb_breakpoint_density_174mm', {
+        exportSvg: true,
+        requiredTrackHeaders: ['clade', 'host', 'location', 'recombinant'],
+      })
+    );
+
     // -----------------------------------------------------------------------
     // Final strict Zero-Egress & Zero-Error Assertions
     // -----------------------------------------------------------------------

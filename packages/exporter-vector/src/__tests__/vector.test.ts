@@ -6,6 +6,7 @@ import {
   extractAnnotationMetadata,
   extractSubtree,
   findNodeByDescendantTipIds,
+  generateStructuredCaption,
   getJournalProfile,
   ladderizeTree,
   parseFasta,
@@ -17,6 +18,7 @@ import {
   reconstructParsimonyMutations,
   resolveTipDates,
   shouldAutoEnableMetadataColumn,
+  type RecombinationInterval,
   type VphyTrackConfig,
 } from '@viralphy/core';
 import {
@@ -30,11 +32,13 @@ import {
   computeContiguousRunBrackets,
   computeEffectiveBitmapPpi,
   computeFitFeasibility,
+  computeMaxRecombinationOverlap,
   computeMonophyleticCladeBrackets,
   computeTextObb,
   estimateEmboCaptionHeightMm,
   evaluateJournalPreflight,
   extractDebugSceneSnapshot,
+  extractRecombinationBreakpoints,
   isObbInsideRect,
   obbsOverlap,
   PANEL_B_NODE_OFFSET,
@@ -3194,6 +3198,196 @@ with zipfile.ZipFile(sys.argv[1], 'r') as zf:
       45
     );
     expect(okabeCollisions).toHaveLength(0);
+  });
+
+  it('Dense recombination display modes: Breakpoint Dots & Gaussian Density + Rug in lollipop-strip and snp-matrix pass vector audits', async () => {
+    const tree = parseNewick(readFixture('recomb_viral_30kb/tree.nwk'));
+    const meta = parseMetadataTable(readFixture('recomb_viral_30kb/metadata.tsv'), tree);
+    const aln = parseFasta(readFixture('recomb_viral_30kb/alignment.fasta'));
+    const features = parseGff3(readFixture('recomb_viral_30kb/genome.gff3'));
+    const parsimony = reconstructParsimonyMutations(tree, aln, features);
+
+    // 16 heavily overlapping synthetic events clustered around 14–15 kb, 21–21.6 kb (Spike 5'), 25.2–25.6 kb (Spike 3'), and 29 kb
+    const denseRecomb: RecombinationInterval[] = [
+      { id: 'R01', start: 14100, end: 21400, recombinant: 'Syn01' },
+      { id: 'R02', start: 14350, end: 25300, recombinant: 'Syn02' },
+      { id: 'R03', start: 14600, end: 29200, recombinant: 'Syn03' },
+      { id: 'R04', start: 15200, end: 21520, recombinant: 'Syn04' },
+      { id: 'R05', start: 17800, end: 25450, recombinant: 'Syn05' },
+      { id: 'R06', start: 20600, end: 25200, recombinant: 'Syn06' },
+      { id: 'R07', start: 20850, end: 25550, recombinant: 'Syn07' },
+      { id: 'R08', start: 21100, end: 28900, recombinant: 'Syn08' },
+      { id: 'R09', start: 21250, end: 25380, recombinant: 'Syn09' },
+      { id: 'R10', start: 21480, end: 26100, recombinant: 'Syn10' },
+      { id: 'R11', start: 21560, end: 25420, recombinant: 'Syn11' },
+      { id: 'R12', start: 22900, end: 27900, recombinant: 'Syn12' },
+      { id: 'R13', start: 23100, end: 29400, recombinant: 'Syn13' },
+      { id: 'R14', start: 24900, end: 28850, recombinant: 'Syn14' },
+      { id: 'R15', start: 25310, end: 29150, recombinant: 'Syn15' },
+      { id: 'R16', start: 25460, end: 29500, recombinant: 'Syn16' },
+    ];
+
+    expect(computeMaxRecombinationOverlap(denseRecomb)).toBeGreaterThanOrEqual(8);
+    const bps = extractRecombinationBreakpoints(denseRecomb, 1, aln.length);
+    expect(bps).toHaveLength(32);
+    // Point-only event (start === end) emits strictly 1 breakpoint (no duplicate)
+    expect(extractRecombinationBreakpoints([{ id: 'P1', start: 10000, end: 10000 }], 1, 30000)).toHaveLength(1);
+
+    const tracks: VphyTrackConfig[] = [
+      { column: 'clade', visible: true, kind: 'categorical' },
+      { column: 'recombinant', visible: true, kind: 'categorical' },
+    ];
+
+    // 1. Lollipop Strip + Breakpoint Dots ('breakpoints')
+    const dotsScene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      alignment: aln,
+      features,
+      recombination: denseRecomb,
+      parsimony,
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      widthMm: 174,
+      heightMm: 130,
+      genomeTrackMode: 'lollipop-strip',
+      lollipopPosition: 'top',
+      showRecombination: true,
+      recombinationStyle: 'breakpoints',
+      tracks,
+      showLegends: true,
+    });
+    const dotsGenomeLayer = dotsScene.layers.find((l) => l.name === 'genome-map')!;
+    const dotCircles = dotsGenomeLayer.nodes.filter(
+      (n) => n.kind === 'circle' && n.id.startsWith('lollipop-recomb-bp-dot-')
+    );
+    expect(dotCircles).toHaveLength(32);
+    assertGeometryInvariants(extractDebugSceneSnapshot(dotsScene), 'dense_recomb_dots', ['clade', 'recombinant']);
+    const dotsPdf = await exportSceneToPdf(dotsScene, { title: 'Dense Recomb Breakpoint Dots' });
+    const dotsPdfPath = resolve(TMP_OUT_DIR, 'v09_dense_recomb_dots.pdf');
+    writeFileSync(dotsPdfPath, dotsPdf);
+    const dotsAudit = JSON.parse(execFileSync('python3', [AUDIT_SCRIPT, dotsPdfPath], { encoding: 'utf-8' }));
+    expect(dotsAudit.passed).toBe(true);
+    expect(dotsAudit.imageXObjectCount).toBe(0);
+
+    // 2. Lollipop Strip + Breakpoint Density Curve + Rug ('density')
+    const densScene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      alignment: aln,
+      features,
+      recombination: denseRecomb,
+      parsimony,
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      widthMm: 174,
+      heightMm: 130,
+      genomeTrackMode: 'lollipop-strip',
+      lollipopPosition: 'top',
+      showRecombination: true,
+      recombinationStyle: 'density',
+      tracks,
+      showLegends: true,
+    });
+    const densGenomeLayer = densScene.layers.find((l) => l.name === 'genome-map')!;
+    expect(densGenomeLayer.nodes.some((n) => n.kind === 'path' && n.id === 'lollipop-recomb-dens-area')).toBe(true);
+    expect(densGenomeLayer.nodes.some((n) => n.kind === 'path' && n.id === 'lollipop-recomb-dens-curve')).toBe(true);
+    expect(
+      densGenomeLayer.nodes.filter((n) => n.kind === 'line' && n.id.startsWith('lollipop-recomb-dens-rug-'))
+    ).toHaveLength(32);
+    // Legend includes mini density curve icon + 'Breakpoint density'
+    const legendLayer = densScene.layers.find((l) => l.name === 'legends')!;
+    expect(legendLayer.nodes.some((n) => n.id.startsWith('legend-density-fill-'))).toBe(true);
+    assertGeometryInvariants(extractDebugSceneSnapshot(densScene), 'dense_recomb_density', ['clade', 'recombinant']);
+    const densPdf = await exportSceneToPdf(densScene, { title: 'Dense Recomb Density' });
+    const densPdfPath = resolve(TMP_OUT_DIR, 'v09_dense_recomb_density.pdf');
+    writeFileSync(densPdfPath, densPdf);
+    const densAudit = JSON.parse(execFileSync('python3', [AUDIT_SCRIPT, densPdfPath], { encoding: 'utf-8' }));
+    expect(densAudit.passed).toBe(true);
+    expect(densAudit.imageXObjectCount).toBe(0);
+
+    // 3. SNP-Matrix mode + Density (vertical dashed breakpoint lines over SNP matrix, zero opaque slab rects)
+    const snpDensScene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      alignment: aln,
+      features,
+      recombination: denseRecomb,
+      parsimony,
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      widthMm: 174,
+      heightMm: 130,
+      genomeTrackMode: 'snp-matrix',
+      showSnpTrack: true,
+      showGenomeMap: true,
+      showRecombination: true,
+      recombinationStyle: 'density',
+      tracks,
+      showLegends: true,
+    });
+    const snpLayer = snpDensScene.layers.find((l) => l.name === 'snp-highlighter')!;
+    expect(snpLayer.nodes.some((n) => n.id.startsWith('snp-recomb-band-'))).toBe(false);
+    expect(snpLayer.nodes.some((n) => n.id.startsWith('snp-recomb-bp-'))).toBe(true);
+    assertGeometryInvariants(extractDebugSceneSnapshot(snpDensScene), 'dense_recomb_snp_density', [
+      'clade',
+      'recombinant',
+    ]);
+
+    // 4. Structured captions reflect the chosen recombination encoding cleanly
+    const capDots = generateStructuredCaption({
+      tipCount: tree.tipCount,
+      collapsedCladeCount: 0,
+      layoutMode: 'rectangular',
+      branchGeometry: 'orthogonal',
+      widthMm: 174,
+      heightMm: 130,
+      branchUnit: 'substitutions',
+      supportDisplayMode: 'node-dots',
+      supportType: 'bootstrap',
+      supportScale: '0-1',
+      supportThreshold: 0.7,
+      hasHpdBars: false,
+      palette: 'nature-editorial',
+      visibleTrackColumns: ['clade'],
+      branchMutationMode: 'off',
+      branchMutationFilter: 'nonsyn-aa',
+      branchMutationSynapomorphiesOnly: true,
+      branchMutationMaxPerBranch: 3,
+      genomeTrackMode: 'lollipop-strip',
+      hasGff3Features: true,
+      recombinationCount: denseRecomb.length,
+      recombinationStyle: 'breakpoints',
+    });
+    expect(capDots.text).toContain('16 events');
+    expect(capDots.text).toContain('stacked markers');
+
+    const capDens = generateStructuredCaption({
+      tipCount: tree.tipCount,
+      collapsedCladeCount: 0,
+      layoutMode: 'rectangular',
+      branchGeometry: 'orthogonal',
+      widthMm: 174,
+      heightMm: 130,
+      branchUnit: 'substitutions',
+      supportDisplayMode: 'node-dots',
+      supportType: 'bootstrap',
+      supportScale: '0-1',
+      supportThreshold: 0.7,
+      hasHpdBars: false,
+      palette: 'nature-editorial',
+      visibleTrackColumns: ['clade'],
+      branchMutationMode: 'off',
+      branchMutationFilter: 'nonsyn-aa',
+      branchMutationSynapomorphiesOnly: true,
+      branchMutationMaxPerBranch: 3,
+      genomeTrackMode: 'lollipop-strip',
+      hasGff3Features: true,
+      recombinationCount: denseRecomb.length,
+      recombinationStyle: 'density',
+    });
+    expect(capDens.text).toContain('Gaussian kernel profile');
+    expect(capDens.text).toContain('rug ticks');
   });
 });
 

@@ -14,6 +14,7 @@ import {
   type GenomeFeature,
   type ParsimonyResult,
   type PhyloTree,
+  type RecombinationDisplayStyle,
   type RecombinationInterval,
 } from '@viralphy/core';
 import { fitTextToWidth, measureTextPt } from './fonts.js';
@@ -657,13 +658,419 @@ export interface LollipopStripResult {
   readonly renderedLollipopCount: number;
 }
 
+export interface RecombinationBreakpointPoint {
+  readonly site: number;
+  readonly endKind: "5'" | "3'" | 'point';
+  readonly intervalIndex: number;
+  readonly rec: RecombinationInterval;
+}
+
+/**
+ * Extract exact 5' (start) and 3' (end) breakpoint coordinates from recombination intervals
+ * falling within [winStart1, winEnd1]. Point-only events (start === end) emit a single point.
+ */
+export function extractRecombinationBreakpoints(
+  recombination: readonly RecombinationInterval[],
+  winStart1: number,
+  winEnd1: number
+): RecombinationBreakpointPoint[] {
+  const pts: RecombinationBreakpointPoint[] = [];
+  for (let i = 0; i < recombination.length; i++) {
+    const rec = recombination[i]!;
+    if (rec.start >= winStart1 && rec.start <= winEnd1) {
+      pts.push({
+        site: rec.start,
+        endKind: rec.start === rec.end ? 'point' : "5'",
+        intervalIndex: i,
+        rec,
+      });
+    }
+    if (rec.end !== rec.start && rec.end >= winStart1 && rec.end <= winEnd1) {
+      pts.push({
+        site: rec.end,
+        endKind: "3'",
+        intervalIndex: i,
+        rec,
+      });
+    }
+  }
+  return pts;
+}
+
+/**
+ * Compute maximum simultaneous overlap depth across recombination intervals.
+ * Used by UI hints to suggest Dots or Density when intervals overlap heavily.
+ */
+export function computeMaxRecombinationOverlap(
+  recombination: readonly RecombinationInterval[]
+): number {
+  if (recombination.length <= 1) return recombination.length;
+  const events: Array<{ coord: number; delta: number }> = [];
+  for (let i = 0; i < recombination.length; i++) {
+    const r = recombination[i]!;
+    const lo = Math.min(r.start, r.end);
+    const hi = Math.max(r.start, r.end);
+    events.push({ coord: lo, delta: 1 });
+    events.push({ coord: hi + 1, delta: -1 });
+  }
+  events.sort((a, b) => a.coord - b.coord || a.delta - b.delta);
+  let cur = 0;
+  let maxDepth = 0;
+  for (let i = 0; i < events.length; i++) {
+    cur += events[i]!.delta;
+    if (cur > maxDepth) maxDepth = cur;
+  }
+  return maxDepth;
+}
+
+/**
+ * Print-point height reserved for the recombination band beneath the ORF schematic.
+ */
+export function getRecombinationBandHeightPt(
+  style: RecombinationDisplayStyle = 'intervals',
+  context: 'lollipop' | 'snp-header' = 'lollipop'
+): number {
+  if (style === 'density') return 14.5;
+  if (style === 'breakpoints') return 12.0;
+  return context === 'snp-header' ? 6.5 : 5.5;
+}
+
+/**
+ * Emit pure-vector SceneGraph primitives for the recombination band beneath the ORF schematic:
+ * - 'intervals': Filled horizontal [start, end] span bars
+ * - 'breakpoints': Beeswarm-stacked breakpoint dots with hairline stems to exact genomic sites
+ * - 'density': Smooth Gaussian kernel breakpoint density curve + discrete breakpoint rug ticks
+ */
+export function appendRecombinationTrackNodes(params: {
+  readonly nodes: SceneNode[];
+  readonly recombination: readonly RecombinationInterval[];
+  readonly style: RecombinationDisplayStyle;
+  readonly stripMinX: number;
+  readonly stripMaxX: number;
+  readonly recombY: number;
+  readonly recombH: number;
+  readonly winStart1: number;
+  readonly winEnd1: number;
+  readonly mapX: (coord1: number) => number;
+  readonly idPrefix: string;
+  readonly showIntervalLabels?: boolean;
+}): void {
+  const {
+    nodes,
+    recombination,
+    style,
+    stripMinX,
+    stripMaxX,
+    recombY,
+    recombH,
+    winStart1,
+    winEnd1,
+    mapX,
+    idPrefix,
+    showIntervalLabels = false,
+  } = params;
+
+  const stripW = Math.max(1, stripMaxX - stripMinX);
+
+  if (style === 'intervals') {
+    const midY = recombY + recombH / 2;
+    nodes.push({
+      kind: 'line',
+      id: `${idPrefix}-axis`,
+      x1: stripMinX,
+      y1: midY,
+      x2: stripMaxX,
+      y2: midY,
+      stroke: '#CBD5E1',
+      strokeWidth: showIntervalLabels ? 0.45 : 0.4,
+      bbox: makeBBox(stripMinX, midY, stripMaxX, midY),
+      meta: { role: 'recomb-bar' },
+    });
+
+    const placedRecLbls: BBox[] = [];
+    const recFontPt = 4.8;
+    for (let i = 0; i < recombination.length; i++) {
+      const rec = recombination[i]!;
+      if (rec.end < winStart1 || rec.start > winEnd1) continue;
+      const x1 = Math.max(stripMinX, mapX(Math.max(winStart1, rec.start)));
+      const x2 = Math.min(stripMaxX, mapX(Math.min(winEnd1, rec.end) + 1));
+      const w = Math.max(2, x2 - x1);
+      nodes.push({
+        kind: 'rect',
+        id: `${idPrefix}-${i}`,
+        x: x1,
+        y: recombY,
+        width: w,
+        height: recombH,
+        rx: 0.8,
+        fill: '#FCA5A5',
+        stroke: RECOMB_COLOR,
+        strokeWidth: showIntervalLabels ? 0.45 : 0.4,
+        bbox: makeBBox(x1, recombY, x1 + w, recombY + recombH),
+        meta: { role: 'recomb-bar', featureId: rec.id, value: rec.label ?? rec.id, interactive: true },
+      });
+
+      if (showIntervalLabels) {
+        const fullTag = rec.recombinant ? `${rec.recombinant}` : rec.id;
+        const fullW = measureTextPt(fullTag, recFontPt, 'bold').width;
+        const shortTag = `R${i + 1}`;
+        const shortW = measureTextPt(shortTag, recFontPt, 'bold').width;
+        const chosenTag = fullW + 2 <= w ? fullTag : shortW + 1.5 <= w ? shortTag : '';
+        if (chosenTag) {
+          const tm = measureTextPt(chosenTag, recFontPt, 'bold');
+          const lbl = makeSimpleText(
+            `${idPrefix}-lbl-${i}`,
+            chosenTag,
+            x1 + w / 2,
+            recombY + recombH / 2 + (tm.ascent - tm.descent) * 0.36,
+            recFontPt,
+            'bold',
+            '#991B1B',
+            'middle',
+            { role: 'recomb-bar', featureId: rec.id }
+          );
+          if (!placedRecLbls.some((b) => boxesOverlapPad(b, lbl.bbox, 0.6))) {
+            placedRecLbls.push(lbl.bbox);
+            nodes.push(lbl);
+          }
+        }
+      }
+    }
+    return;
+  }
+
+  const breakpoints = extractRecombinationBreakpoints(recombination, winStart1, winEnd1);
+
+  if (style === 'breakpoints') {
+    const baseY = recombY + recombH - 1.3;
+    nodes.push({
+      kind: 'line',
+      id: `${idPrefix}-bp-axis`,
+      x1: stripMinX,
+      y1: baseY,
+      x2: stripMaxX,
+      y2: baseY,
+      stroke: '#CBD5E1',
+      strokeWidth: 0.45,
+      bbox: makeBBox(stripMinX, baseY, stripMaxX, baseY),
+      meta: { role: 'recomb-bar' },
+    });
+
+    const r = 1.35;
+    const minSepX = r * 2.15;
+    const maxLanes = 4;
+    const laneStepY = Math.min(2.55, Math.max(1.9, (recombH - 3.2) / maxLanes));
+    const laneLastX = new Array<number>(maxLanes).fill(-Infinity);
+
+    const sorted = breakpoints
+      .map((bp, idx) => ({
+        bp,
+        idx,
+        x: Math.max(stripMinX + r, Math.min(stripMaxX - r, mapX(bp.site))),
+      }))
+      .sort((a, b) => a.x - b.x || a.bp.site - b.bp.site || a.idx - b.idx);
+
+    // Emit faint hairline stems first so crisp white-rimmed breakpoint dots paint cleanly on top
+    const placements: Array<{
+      readonly bp: RecombinationBreakpointPoint;
+      readonly idx: number;
+      readonly x: number;
+      readonly cy: number;
+      readonly overflowed: boolean;
+    }> = [];
+
+    for (let i = 0; i < sorted.length; i++) {
+      const item = sorted[i]!;
+      let chosenLane = -1;
+      for (let l = 0; l < maxLanes; l++) {
+        if (item.x - laneLastX[l]! >= minSepX) {
+          chosenLane = l;
+          break;
+        }
+      }
+      let overflowed = false;
+      if (chosenLane === -1) {
+        overflowed = true;
+        // Pick lane with oldest lastX so dense identical coordinates stay strictly inside band
+        let bestLane = 0;
+        for (let l = 1; l < maxLanes; l++) {
+          if (laneLastX[l]! < laneLastX[bestLane]!) bestLane = l;
+        }
+        chosenLane = bestLane;
+      }
+      laneLastX[chosenLane] = item.x;
+      const cy = Math.max(recombY + r + 0.2, baseY - 1.75 - chosenLane * laneStepY);
+      placements.push({ bp: item.bp, idx: item.idx, x: item.x, cy, overflowed });
+    }
+
+    for (let i = 0; i < placements.length; i++) {
+      const p = placements[i]!;
+      nodes.push({
+        kind: 'line',
+        id: `${idPrefix}-bp-stem-${i}`,
+        x1: p.x,
+        y1: baseY,
+        x2: p.x,
+        y2: p.cy + r * 0.7,
+        stroke: '#FCA5A5',
+        strokeWidth: 0.35,
+        opacity: 0.72,
+        bbox: makeBBox(p.x, p.cy + r * 0.7, p.x, baseY),
+        meta: { role: 'recomb-bar', featureId: p.bp.rec.id, genomeSite: p.bp.site },
+      });
+    }
+
+    for (let i = 0; i < placements.length; i++) {
+      const p = placements[i]!;
+      const baseTag = p.bp.rec.label ?? p.bp.rec.recombinant ?? p.bp.rec.id;
+      const endTag = p.bp.endKind === 'point' ? 'breakpoint' : `${p.bp.endKind} breakpoint`;
+      nodes.push({
+        kind: 'circle',
+        id: `${idPrefix}-bp-dot-${i}`,
+        cx: p.x,
+        cy: p.cy,
+        r,
+        fill: RECOMB_COLOR,
+        stroke: '#FFFFFF',
+        strokeWidth: 0.4,
+        opacity: p.overflowed ? 0.75 : 0.94,
+        bbox: makeBBox(p.x - r, p.cy - r, p.x + r, p.cy + r),
+        meta: {
+          role: 'recomb-bar',
+          featureId: p.bp.rec.id,
+          genomeSite: p.bp.site,
+          value: `${baseTag} (${endTag})`,
+          interactive: true,
+        },
+      });
+    }
+    return;
+  }
+
+  // style === 'density': Smooth Gaussian kernel density curve + discrete breakpoint rug ticks
+  const rugH = 2.5;
+  const curveBaseY = recombY + recombH - rugH - 0.5;
+  const curveTopY = recombY + 0.9;
+  const curveMaxH = Math.max(3, curveBaseY - curveTopY);
+
+  nodes.push({
+    kind: 'line',
+    id: `${idPrefix}-dens-axis`,
+    x1: stripMinX,
+    y1: curveBaseY,
+    x2: stripMaxX,
+    y2: curveBaseY,
+    stroke: '#CBD5E1',
+    strokeWidth: 0.45,
+    bbox: makeBBox(stripMinX, curveBaseY, stripMaxX, curveBaseY),
+    meta: { role: 'recomb-bar' },
+  });
+
+  if (breakpoints.length === 0) return;
+
+  const winSpan = Math.max(1, winEnd1 - winStart1);
+  const sigmaBp = Math.max(20, winSpan * 0.016);
+  const invTwoSigSq = 1 / (2 * sigmaBp * sigmaBp);
+  const sampleCount = Math.max(64, Math.min(180, Math.round(stripW * 0.65)));
+
+  const xs = new Float64Array(sampleCount);
+  const vals = new Float64Array(sampleCount);
+  let maxVal = 0;
+
+  for (let s = 0; s < sampleCount; s++) {
+    const frac = sampleCount === 1 ? 0 : s / (sampleCount - 1);
+    const coord = winStart1 + frac * winSpan;
+    xs[s] = stripMinX + frac * stripW;
+    let sum = 0;
+    for (let j = 0; j < breakpoints.length; j++) {
+      const diff = coord - breakpoints[j]!.site;
+      const z = diff * diff * invTwoSigSq;
+      if (z < 18) sum += Math.exp(-z);
+    }
+    vals[s] = sum;
+    if (sum > maxVal) maxVal = sum;
+  }
+
+  if (maxVal > 1e-9) {
+    const fmt = (n: number) => n.toFixed(2);
+    const curveSegs: string[] = [];
+    for (let s = 0; s < sampleCount; s++) {
+      const y = curveBaseY - (vals[s]! / maxVal) * curveMaxH;
+      curveSegs.push(`${s === 0 ? 'M' : 'L'} ${fmt(xs[s]!)} ${fmt(y)}`);
+    }
+    const lineD = curveSegs.join(' ');
+    const areaD = `M ${fmt(xs[0]!)} ${fmt(curveBaseY)} ${curveSegs.join(' ').replace(/^M/, 'L')} L ${fmt(xs[sampleCount - 1]!)} ${fmt(curveBaseY)} Z`;
+    const curveBBox = makeBBox(stripMinX, curveTopY, stripMaxX, curveBaseY);
+
+    // Emit translucent area fill and crisp solid stroke as separate Path nodes for 100% Canvas/SVG/PDFKit parity
+    nodes.push({
+      kind: 'path',
+      id: `${idPrefix}-dens-area`,
+      d: areaD,
+      fill: RECOMB_COLOR,
+      opacity: 0.22,
+      bbox: curveBBox,
+      meta: {
+        role: 'recomb-bar',
+        value: `Breakpoint density (${recombination.length} events, ${breakpoints.length} breakpoints)`,
+        interactive: true,
+      },
+    });
+    nodes.push({
+      kind: 'path',
+      id: `${idPrefix}-dens-curve`,
+      d: lineD,
+      stroke: RECOMB_COLOR,
+      strokeWidth: 0.85,
+      lineJoin: 'round',
+      lineCap: 'round',
+      opacity: 0.95,
+      bbox: curveBBox,
+      meta: { role: 'recomb-bar' },
+    });
+  }
+
+  // Discrete breakpoint rug ticks underneath baseline so exact sites stay pinpoint-readable
+  for (let i = 0; i < breakpoints.length; i++) {
+    const bp = breakpoints[i]!;
+    const x = Math.max(stripMinX + 0.5, Math.min(stripMaxX - 0.5, mapX(bp.site)));
+    const baseTag = bp.rec.label ?? bp.rec.recombinant ?? bp.rec.id;
+    const endTag = bp.endKind === 'point' ? 'breakpoint' : `${bp.endKind} breakpoint`;
+    nodes.push({
+      kind: 'line',
+      id: `${idPrefix}-dens-rug-${i}`,
+      x1: x,
+      y1: curveBaseY,
+      x2: x,
+      y2: curveBaseY + rugH,
+      stroke: '#B91C1C',
+      strokeWidth: 0.55,
+      opacity: 0.72,
+      bbox: makeBBox(x - 0.5, curveBaseY, x + 0.5, curveBaseY + rugH),
+      meta: {
+        role: 'recomb-bar',
+        featureId: bp.rec.id,
+        genomeSite: bp.site,
+        value: `${baseTag} (${endTag})`,
+        interactive: true,
+      },
+    });
+  }
+}
+
 /**
  * Compute recommended height (in print pt) for the Genome / Protein Lollipop Strip.
  * Reserves crisp vertical breathing room for up to 3 staggered label tiers so clustered
  * hotspots (e.g. multiple substitutions inside one ORF) stay directly above their true sites.
  */
-export function estimateLollipopStripHeight(showRecombination: boolean): number {
-  return showRecombination ? 84 : 76;
+export function estimateLollipopStripHeight(
+  showRecombination: boolean,
+  recombinationStyle: RecombinationDisplayStyle = 'intervals'
+): number {
+  if (!showRecombination) return 76;
+  if (recombinationStyle === 'density') return 94;
+  if (recombinationStyle === 'breakpoints') return 91;
+  return 84;
 }
 
 /**
@@ -676,6 +1083,7 @@ export function layoutGenomeLollipopStrip(params: {
   readonly features: readonly GenomeFeature[];
   readonly recombination?: readonly RecombinationInterval[];
   readonly showRecombination: boolean;
+  readonly recombinationStyle?: RecombinationDisplayStyle;
   readonly genomeWindow?: readonly [number, number] | null;
   readonly mutations: readonly DisplayedMutationRecord[];
   readonly palSpec: EditorialPaletteSpec;
@@ -688,6 +1096,7 @@ export function layoutGenomeLollipopStrip(params: {
     features,
     recombination,
     showRecombination,
+    recombinationStyle = 'intervals',
     genomeWindow,
     mutations,
     palSpec,
@@ -797,7 +1206,7 @@ export function layoutGenomeLollipopStrip(params: {
   const axisFontPt = 5.0;
   const axisMetric = measureTextPt('0', axisFontPt, 'normal');
   const axisY = region.maxY - (axisMetric.ascent + axisMetric.descent + 3.2);
-  const recombH = 5.5;
+  const recombH = getRecombinationBandHeightPt(recombinationStyle, 'lollipop');
   const recombY = axisY - 3.0 - recombH;
   const orfH = 11.0;
   const orfTopY = (hasRecombBand ? recombY - 2.5 : axisY - 3.0) - orfH;
@@ -917,41 +1326,22 @@ export function layoutGenomeLollipopStrip(params: {
     }
   }
 
-  // Optional recombination intervals band
+  // Optional recombination band (Intervals / Breakpoint Dots / Breakpoint Density + Rug)
   if (hasRecombBand && recombination) {
-    nodes.push({
-      kind: 'line',
-      id: 'lollipop-recomb-axis',
-      x1: stripMinX,
-      y1: recombY + recombH / 2,
-      x2: stripMaxX,
-      y2: recombY + recombH / 2,
-      stroke: '#CBD5E1',
-      strokeWidth: 0.4,
-      bbox: makeBBox(stripMinX, recombY + recombH / 2, stripMaxX, recombY + recombH / 2),
-      meta: { role: 'recomb-bar' },
+    appendRecombinationTrackNodes({
+      nodes,
+      recombination,
+      style: recombinationStyle,
+      stripMinX,
+      stripMaxX,
+      recombY,
+      recombH,
+      winStart1,
+      winEnd1,
+      mapX,
+      idPrefix: 'lollipop-recomb',
+      showIntervalLabels: false,
     });
-    for (let i = 0; i < recombination.length; i++) {
-      const rec = recombination[i]!;
-      if (rec.end < winStart1 || rec.start > winEnd1) continue;
-      const x1 = Math.max(stripMinX, mapX(Math.max(winStart1, rec.start)));
-      const x2 = Math.min(stripMaxX, mapX(Math.min(winEnd1, rec.end) + 1));
-      const w = Math.max(2, x2 - x1);
-      nodes.push({
-        kind: 'rect',
-        id: `lollipop-recomb-${i}`,
-        x: x1,
-        y: recombY,
-        width: w,
-        height: recombH,
-        rx: 0.8,
-        fill: '#FCA5A5',
-        stroke: RECOMB_COLOR,
-        strokeWidth: 0.4,
-        bbox: makeBBox(x1, recombY, x1 + w, recombY + recombH),
-        meta: { role: 'recomb-bar', featureId: rec.id, value: rec.label ?? rec.id, interactive: true },
-      });
-    }
   }
 
   // 3. Stems + Dots for ALL active mutations (staggered slightly across 2 dot heights if close in X)

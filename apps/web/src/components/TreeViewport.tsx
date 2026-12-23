@@ -358,6 +358,9 @@ export const TreeViewport: React.FC = () => {
     }
     if (meta.role === 'recomb-bar') {
       lines.push(`Recombination: ${String(meta.value ?? meta.featureId ?? '')}`);
+      if (meta.genomeSite) {
+        lines.push(`Breakpoint: ${meta.genomeSite.toLocaleString()} bp`);
+      }
       return lines;
     }
     if (meta.tipName) {

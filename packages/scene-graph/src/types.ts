@@ -24,6 +24,7 @@ import type {
   MultiPanelOrientation,
   ParsimonyResult,
   PhyloTree,
+  RecombinationDisplayStyle,
   RecombinationInterval,
   ResolvedSupportScale,
   SnpTrackMode,
@@ -585,6 +586,7 @@ export interface LayoutInput {
   readonly genomeWindow?: readonly [number, number] | null;
   readonly showGenomeMap?: boolean;
   readonly showRecombination?: boolean;
+  readonly recombinationStyle?: RecombinationDisplayStyle;
   readonly colorBranchesBy?: string | null;
   readonly selectedNodeId?: number | null;
   readonly highlightedTipIds?: ReadonlySet<number>;

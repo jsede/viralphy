@@ -16,10 +16,10 @@
       "v09_eid_separate_panels.zip"
     ],
     "benchmark5000Tips": {
-      "workerParseMs": 124.4,
-      "layoutMs": 54.1,
-      "panZoomMedianFrameMs": 16.6,
-      "panZoomP95FrameMs": 17
+      "workerParseMs": 105.4,
+      "layoutMs": 49,
+      "panZoomMedianFrameMs": 16.7,
+      "panZoomP95FrameMs": 16.9
     },
     "exports": [
       {
@@ -696,6 +696,60 @@
         "visibleAxisLabels": 1,
         "visibleTrackHeaders": 2,
         "visibleLegendTexts": 16
+      },
+      {
+        "slug": "v09_recomb_breakpoints_dots_174mm",
+        "geometry": {
+          "tipLabelOverlaps": 0,
+          "trackHeaderOverlaps": 0,
+          "clippedTrackHeaders": 0,
+          "clippedHpds": 0,
+          "clippedLabels": 0,
+          "maxTrackYErrorPt": 0,
+          "legendOverlaps": 0,
+          "mutationPillOverlaps": 0,
+          "clippedMutationPills": 0,
+          "lollipopOverlaps": 0,
+          "clippedLollipops": 0
+        },
+        "widthMm": 174,
+        "heightMm": 130,
+        "layoutMode": "rectangular",
+        "resolvedTipLabelMode": "all",
+        "effectiveBranchStrokePt": 0.65,
+        "treeWidthPt": 306.24,
+        "visibleTipLabels": 20,
+        "visibleCladeBrackets": 0,
+        "visibleAxisLabels": 10,
+        "visibleTrackHeaders": 4,
+        "visibleLegendTexts": 24
+      },
+      {
+        "slug": "v09_recomb_breakpoint_density_174mm",
+        "geometry": {
+          "tipLabelOverlaps": 0,
+          "trackHeaderOverlaps": 0,
+          "clippedTrackHeaders": 0,
+          "clippedHpds": 0,
+          "clippedLabels": 0,
+          "maxTrackYErrorPt": 0,
+          "legendOverlaps": 0,
+          "mutationPillOverlaps": 0,
+          "clippedMutationPills": 0,
+          "lollipopOverlaps": 0,
+          "clippedLollipops": 0
+        },
+        "widthMm": 174,
+        "heightMm": 130,
+        "layoutMode": "rectangular",
+        "resolvedTipLabelMode": "all",
+        "effectiveBranchStrokePt": 0.65,
+        "treeWidthPt": 306.24,
+        "visibleTipLabels": 20,
+        "visibleCladeBrackets": 0,
+        "visibleAxisLabels": 10,
+        "visibleTrackHeaders": 4,
+        "visibleLegendTexts": 24
       }
     ]
   },
@@ -1823,6 +1877,94 @@
       ],
       "renderedPng": "qa/reports/render_300dpi_v09_plos_300dpi_rgb.png",
       "errors": []
+    },
+    {
+      "slug": "v09_recomb_breakpoint_density_174mm",
+      "passed": true,
+      "widthMm": 174,
+      "heightMm": 130,
+      "layoutMode": "rectangular",
+      "journalPreset": "double-column",
+      "resolvedTipLabelMode": "all",
+      "effectiveBranchStrokePt": 0.65,
+      "treeWidthPt": 306.24,
+      "pdfBytes": 44701,
+      "fonts": [
+        {
+          "name": "BZZZZZ+LiberationSans",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        },
+        {
+          "name": "CZZZZZ+LiberationSans-Bold",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        }
+      ],
+      "imageXObjectCount": 0,
+      "expectedTextCount": 83,
+      "missingTextCount": 0,
+      "requiredTrackHeaderCount": 4,
+      "missingTrackHeaders": [],
+      "ssim": 0.97687,
+      "ssimPassed": true,
+      "meanAbsDiffRgb": 1.882,
+      "resolutionPx": [
+        2056,
+        1536
+      ],
+      "renderedPng": "qa/reports/render_300dpi_v09_recomb_breakpoint_density_174mm.png",
+      "errors": []
+    },
+    {
+      "slug": "v09_recomb_breakpoints_dots_174mm",
+      "passed": true,
+      "widthMm": 174,
+      "heightMm": 130,
+      "layoutMode": "rectangular",
+      "journalPreset": "double-column",
+      "resolvedTipLabelMode": "all",
+      "effectiveBranchStrokePt": 0.65,
+      "treeWidthPt": 306.24,
+      "pdfBytes": 45585,
+      "fonts": [
+        {
+          "name": "BZZZZZ+LiberationSans",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        },
+        {
+          "name": "CZZZZZ+LiberationSans-Bold",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        }
+      ],
+      "imageXObjectCount": 0,
+      "expectedTextCount": 83,
+      "missingTextCount": 0,
+      "requiredTrackHeaderCount": 4,
+      "missingTrackHeaders": [],
+      "ssim": 0.9758,
+      "ssimPassed": true,
+      "meanAbsDiffRgb": 1.922,
+      "resolutionPx": [
+        2056,
+        1536
+      ],
+      "renderedPng": "qa/reports/render_300dpi_v09_recomb_breakpoints_dots_174mm.png",
+      "errors": []
     }
   ],
   "tiffAudits": [
@@ -2164,6 +2306,22 @@
     {
       "file": "qa/reports/proofs/v09_eid_separate_panels.zip",
       "bytes": 62765
+    },
+    {
+      "file": "qa/reports/proofs/v09_recomb_breakpoints_dots_174mm.pdf",
+      "bytes": 45585
+    },
+    {
+      "file": "qa/reports/proofs/v09_recomb_breakpoints_dots_174mm.svg",
+      "bytes": 74937
+    },
+    {
+      "file": "qa/reports/proofs/v09_recomb_breakpoint_density_174mm.pdf",
+      "bytes": 44701
+    },
+    {
+      "file": "qa/reports/proofs/v09_recomb_breakpoint_density_174mm.svg",
+      "bytes": 77084
     }
   ],
   "missingProofs": []

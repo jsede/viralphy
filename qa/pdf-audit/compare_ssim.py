@@ -247,6 +247,10 @@ def main() -> None:
         "v09_plos_300dpi_rgb.tif",
         "v09_plos_300dpi_grey.tif",
         "v09_eid_separate_panels.zip",
+        "v09_recomb_breakpoints_dots_174mm.pdf",
+        "v09_recomb_breakpoints_dots_174mm.svg",
+        "v09_recomb_breakpoint_density_174mm.pdf",
+        "v09_recomb_breakpoint_density_174mm.svg",
     ]
 
     for pdf_path in pdfs:

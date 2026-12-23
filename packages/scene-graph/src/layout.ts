@@ -32,6 +32,7 @@ import {
   type MetadataColumn,
   type MetadataTable,
   type PhyloTree,
+  type RecombinationDisplayStyle,
   type RecombinationInterval,
   type ResolvedSupportScale,
   type SpotlightTrackLayout,
@@ -52,7 +53,10 @@ import {
 } from './arcs.js';
 import { fitTextToWidth, measureTextPt } from './fonts.js';
 import {
+  appendRecombinationTrackNodes,
   estimateLollipopStripHeight,
+  extractRecombinationBreakpoints,
+  getRecombinationBandHeightPt,
   layoutBranchMutationPills,
   layoutGenomeLollipopStrip,
   selectQualifyingBranchMutations,
@@ -825,6 +829,7 @@ type LegendSymbolKind =
   | 'circle-filled'
   | 'circle-open'
   | 'hpd-bar'
+  | 'density-curve'
   | 'line-thick'
   | 'line-mid'
   | 'line-thin'
@@ -836,7 +841,13 @@ type LegendSymbolKind =
   | 'shape-pentagon';
 
 function isWideLegendSymbol(sym?: LegendSymbolKind): boolean {
-  return sym === 'hpd-bar' || sym === 'line-thick' || sym === 'line-mid' || sym === 'line-thin';
+  return (
+    sym === 'hpd-bar' ||
+    sym === 'density-curve' ||
+    sym === 'line-thick' ||
+    sym === 'line-mid' ||
+    sym === 'line-thin'
+  );
 }
 
 interface LegendItemSpec {
@@ -1209,6 +1220,45 @@ function layoutLegends(
               meta: { role: 'legend-item' },
             });
             symW = bw;
+          } else if (sym === 'density-curve') {
+            const dw = swatchSize * 1.85;
+            const dh = Math.max(3.6, swatchSize * 0.92);
+            const yBot = rowCenterY + dh / 2;
+            const yTop = rowCenterY - dh / 2;
+            const col = p.color ?? RECOMB_COLOR;
+            const fmt = (n: number) => n.toFixed(2);
+            const curvePts = [
+              [x, yBot],
+              [x + dw * 0.22, yBot - dh * 0.22],
+              [x + dw * 0.42, yTop + dh * 0.12],
+              [x + dw * 0.58, yBot - dh * 0.48],
+              [x + dw * 0.76, yTop + dh * 0.28],
+              [x + dw, yBot],
+            ] as const;
+            const topD = curvePts.map(([px, py], k) => `${k === 0 ? 'M' : 'L'} ${fmt(px)} ${fmt(py)}`).join(' ');
+            const areaD = `${topD} Z`;
+            const db = makeBBox(x, yTop, x + dw, yBot);
+            nodes.push({
+              kind: 'path',
+              id: `legend-density-fill-${idx}`,
+              d: areaD,
+              fill: col,
+              opacity: 0.24,
+              bbox: db,
+              meta: { role: 'legend-item' },
+            });
+            nodes.push({
+              kind: 'path',
+              id: `legend-density-line-${idx}`,
+              d: topD,
+              stroke: col,
+              strokeWidth: 0.75,
+              lineJoin: 'round',
+              lineCap: 'round',
+              bbox: db,
+              meta: { role: 'legend-item' },
+            });
+            symW = dw;
           } else if (sym === 'line-thick' || sym === 'line-mid' || sym === 'line-thin') {
             const lw = swatchSize * 1.85;
             const strokeW = sym === 'line-thick' ? 0.95 : sym === 'line-mid' ? 0.55 : 0.32;
@@ -1658,6 +1708,7 @@ function buildSinglePanelSceneGraph(
   const showRecombination = Boolean(
     !isProteinAlignment && input.showRecombination && input.recombination && input.recombination.length > 0
   );
+  const recombinationStyle: RecombinationDisplayStyle = input.recombinationStyle ?? 'intervals';
   const highlightedTips = input.highlightedTipIds ?? new Set<number>();
   const searchMatchedTips = input.searchMatchedTipIds ?? new Set<number>();
   const pinnedFocalTips = input.focalTipIds ?? new Set<number>();
@@ -2574,10 +2625,16 @@ function buildSinglePanelSceneGraph(
       });
     }
     if (showRecombination && (showSnpTrack || showLollipopStrip)) {
+      const recombLegendItem: LegendItemSpec =
+        recombinationStyle === 'density'
+          ? { label: 'Breakpoint density', color: RECOMB_COLOR, symbol: 'density-curve' }
+          : recombinationStyle === 'breakpoints'
+            ? { label: 'Breakpoint', color: RECOMB_COLOR, symbol: 'circle-filled' }
+            : { label: 'Breakpoint', color: RECOMB_COLOR };
       legendBlocks.push({
         title: 'Recomb',
         kind: 'symbol',
-        items: [{ label: 'Breakpoint', color: RECOMB_COLOR }],
+        items: [recombLegendItem],
       });
     }
     if ((branchMutationMode !== 'off' || showLollipopStrip) && input.parsimony) {
@@ -2640,14 +2697,19 @@ function buildSinglePanelSceneGraph(
       : needsFocalTitleBand
         ? Math.ceil(trackHeaderLineH + 6)
         : 0;
+  const snpHeaderRecombH = showRecombination
+    ? getRecombinationBandHeightPt(recombinationStyle, 'snp-header')
+    : 0;
   const genomeHeaderReserveH = showGenomeMap
     ? showRecombination
-      ? 42
+      ? Math.ceil(35.5 + snpHeaderRecombH)
       : 30
     : showSnpTrack
       ? Math.max(14, baseFontPt * 2.2)
       : 0;
-  const lollipopStripH = showLollipopStrip ? estimateLollipopStripHeight(showRecombination) : 0;
+  const lollipopStripH = showLollipopStrip
+    ? estimateLollipopStripHeight(showRecombination, recombinationStyle)
+    : 0;
   const lollipopTopReserveH = showLollipopStrip && lollipopPosition === 'top' ? lollipopStripH + 6 : 0;
   const lollipopBottomReserveH = showLollipopStrip && lollipopPosition === 'bottom' ? lollipopStripH + 6 : 0;
   const panelFontPtResolved = panelFontPtOverride ?? 10.0;
@@ -6437,23 +6499,49 @@ function buildSinglePanelSceneGraph(
     }
 
     if (showRecombination && input.recombination) {
-      for (let i = 0; i < input.recombination.length; i++) {
-        const rec = input.recombination[i]!;
-        if (rec.end < winStart1 || rec.start > winEnd1) continue;
-        const rx1 = Math.max(snpMinX, mapGenomeX(Math.max(winStart1, rec.start)));
-        const rx2 = Math.min(snpMaxX, mapGenomeX(Math.min(winEnd1, rec.end) + 1));
-        if (rx2 - rx1 > 0.5) {
+      if (recombinationStyle === 'intervals') {
+        for (let i = 0; i < input.recombination.length; i++) {
+          const rec = input.recombination[i]!;
+          if (rec.end < winStart1 || rec.start > winEnd1) continue;
+          const rx1 = Math.max(snpMinX, mapGenomeX(Math.max(winStart1, rec.start)));
+          const rx2 = Math.min(snpMaxX, mapGenomeX(Math.min(winEnd1, rec.end) + 1));
+          if (rx2 - rx1 > 0.5) {
+            layerMap['snp-highlighter'].push({
+              kind: 'rect',
+              id: `snp-recomb-band-${i}`,
+              x: rx1,
+              y: snpSpanTop,
+              width: rx2 - rx1,
+              height: snpSpanH,
+              fill: RECOMB_BG,
+              opacity: 0.42,
+              bbox: makeBBox(rx1, snpSpanTop, rx2, snpSpanBot),
+              meta: { role: 'recomb-bar', featureId: rec.id },
+            });
+          }
+        }
+      } else {
+        const bps = extractRecombinationBreakpoints(input.recombination, winStart1, winEnd1);
+        const seenPx = new Set<number>();
+        for (let i = 0; i < bps.length; i++) {
+          const bp = bps[i]!;
+          const rx = Math.max(snpMinX, Math.min(snpMaxX, mapGenomeX(bp.site)));
+          const bucket = Math.round(rx * 2);
+          if (seenPx.has(bucket)) continue;
+          seenPx.add(bucket);
           layerMap['snp-highlighter'].push({
-            kind: 'rect',
-            id: `snp-recomb-band-${i}`,
-            x: rx1,
-            y: snpSpanTop,
-            width: rx2 - rx1,
-            height: snpSpanH,
-            fill: RECOMB_BG,
-            opacity: 0.42,
-            bbox: makeBBox(rx1, snpSpanTop, rx2, snpSpanBot),
-            meta: { role: 'recomb-bar', featureId: rec.id },
+            kind: 'line',
+            id: `snp-recomb-bp-${i}`,
+            x1: rx,
+            y1: snpSpanTop,
+            x2: rx,
+            y2: snpSpanBot,
+            stroke: RECOMB_COLOR,
+            strokeWidth: 0.4,
+            dash: [2, 2],
+            opacity: 0.4,
+            bbox: makeBBox(rx, snpSpanTop, rx, snpSpanBot),
+            meta: { role: 'recomb-bar', featureId: bp.rec.id, genomeSite: bp.site },
           });
         }
       }
@@ -6918,7 +7006,7 @@ function buildSinglePanelSceneGraph(
 
     if (showGenomeMap && genomeMapRegion) {
       // Harmonized flat publication genome schematic: 0.6 pt #64748B central backbone + flat low-chroma blocks (rx <= 1 pt)
-      const orfTop = plotTop - (showRecombination ? 36 : 22);
+      const orfTop = plotTop - (showRecombination ? 29.5 + snpHeaderRecombH : 22);
       const orfH = showRecombination ? 12 : 14;
       const orfMid = orfTop + orfH / 2;
 
@@ -6994,69 +7082,21 @@ function buildSinglePanelSceneGraph(
 
       if (showRecombination && input.recombination) {
         const recY = orfTop + orfH + 4;
-        const recH = 6.5;
-        const recFontPt = 4.8;
-        const placedRecLbls: BBox[] = [];
-
-        layerMap['genome-map'].push({
-          kind: 'line',
-          id: 'recomb-track-axis',
-          x1: snpMinX,
-          y1: recY + recH / 2,
-          x2: snpMaxX,
-          y2: recY + recH / 2,
-          stroke: '#CBD5E1',
-          strokeWidth: 0.45,
-          bbox: makeBBox(snpMinX, recY + recH / 2, snpMaxX, recY + recH / 2),
-          meta: { role: 'recomb-bar' },
+        const recH = snpHeaderRecombH;
+        appendRecombinationTrackNodes({
+          nodes: layerMap['genome-map'],
+          recombination: input.recombination,
+          style: recombinationStyle,
+          stripMinX: snpMinX,
+          stripMaxX: snpMaxX,
+          recombY: recY,
+          recombH: recH,
+          winStart1,
+          winEnd1,
+          mapX: mapGenomeX,
+          idPrefix: 'recomb-bar',
+          showIntervalLabels: true,
         });
-
-        for (let i = 0; i < input.recombination.length; i++) {
-          const rec = input.recombination[i]!;
-          if (rec.end < winStart1 || rec.start > winEnd1) continue;
-          const x1 = Math.max(snpMinX, mapGenomeX(Math.max(winStart1, rec.start)));
-          const x2 = Math.min(snpMaxX, mapGenomeX(Math.min(winEnd1, rec.end) + 1));
-          const w = Math.max(2, x2 - x1);
-
-          layerMap['genome-map'].push({
-            kind: 'rect',
-            id: `recomb-bar-${i}`,
-            x: x1,
-            y: recY,
-            width: w,
-            height: recH,
-            rx: 0.8,
-            fill: '#FCA5A5',
-            stroke: RECOMB_COLOR,
-            strokeWidth: 0.45,
-            bbox: makeBBox(x1, recY, x1 + w, recY + recH),
-            meta: { role: 'recomb-bar', featureId: rec.id, value: rec.label ?? rec.id, interactive: true },
-          });
-
-          const fullTag = rec.recombinant ? `${rec.recombinant}` : rec.id;
-          const fullW = measureTextPt(fullTag, recFontPt, 'bold').width;
-          const shortTag = `R${i + 1}`;
-          const shortW = measureTextPt(shortTag, recFontPt, 'bold').width;
-          const chosenTag = fullW + 2 <= w ? fullTag : shortW + 1.5 <= w ? shortTag : '';
-          if (chosenTag) {
-            const tm = measureTextPt(chosenTag, recFontPt, 'bold');
-            const lbl = makeTextNode(
-              `recomb-lbl-${i}`,
-              chosenTag,
-              x1 + w / 2,
-              recY + recH / 2 + (tm.ascent - tm.descent) * 0.36,
-              recFontPt,
-              'bold',
-              '#991B1B',
-              'middle',
-              { role: 'recomb-bar', featureId: rec.id }
-            );
-            if (!placedRecLbls.some((b) => boxesOverlap(b, lbl.bbox, 0.6))) {
-              placedRecLbls.push(lbl.bbox);
-              layerMap['genome-map'].push(lbl);
-            }
-          }
-        }
       }
     } else if (showSnpTrack) {
       const hdrFontPt = 5.5;
@@ -7207,6 +7247,7 @@ function buildSinglePanelSceneGraph(
       features: input.features ?? [],
       recombination: input.recombination ?? [],
       showRecombination,
+      recombinationStyle,
       genomeWindow: input.genomeWindow ?? null,
       mutations: displayedMutationsForLollipop,
       palSpec,

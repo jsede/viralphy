@@ -34,6 +34,7 @@ import {
   type EditorialPaletteId,
   type GenomeTrackMode,
   type LollipopPosition,
+  type RecombinationDisplayStyle,
   type SpotlightMode,
   type SpotlightTrackLayout,
   type StudyIsolatesMode,
@@ -46,7 +47,11 @@ import {
   type TipLabelFormatConfig,
   type TipLabelMode,
 } from '@viralphy/core';
-import { buildCategoryColorMap, CURATED_SWATCH_COLORS } from '@viralphy/scene-graph';
+import {
+  buildCategoryColorMap,
+  computeMaxRecombinationOverlap,
+  CURATED_SWATCH_COLORS,
+} from '@viralphy/scene-graph';
 import { getBuiltInDemos } from '../demos/datasets.js';
 import { useWorkbenchStore } from '../store/workbenchStore.js';
 
@@ -2550,15 +2555,93 @@ export const LeftSidebar: React.FC = () => {
             )}
 
           {(!isProteinAlignment || recombination.length > 0) && (
-            <label className="checkbox-row">
-              <span>Recombination ({recombination.length})</span>
-              <input
-                type="checkbox"
-                checked={viewState.showRecombination}
-                onChange={(e) => updateViewState({ showRecombination: e.target.checked })}
-                disabled={recombination.length === 0 || viewState.layoutMode === 'circular'}
-              />
-            </label>
+            <>
+              <label className="checkbox-row">
+                <span>Recombination ({recombination.length})</span>
+                <input
+                  type="checkbox"
+                  data-testid="toggle-show-recombination"
+                  checked={viewState.showRecombination}
+                  onChange={(e) => updateViewState({ showRecombination: e.target.checked })}
+                  disabled={recombination.length === 0 || viewState.layoutMode === 'circular'}
+                />
+              </label>
+
+              {viewState.showRecombination &&
+                recombination.length > 0 &&
+                viewState.layoutMode !== 'circular' &&
+                !isProteinAlignment && (() => {
+                  const activeRecombStyle: RecombinationDisplayStyle =
+                    viewState.recombinationStyle ?? 'intervals';
+                  const maxOverlap = computeMaxRecombinationOverlap(recombination);
+                  return (
+                    <>
+                      <div className="field-row" style={{ marginBottom: maxOverlap >= 3 && activeRecombStyle === 'intervals' ? 3 : 6 }}>
+                        <span>Recomb View</span>
+                        <div className="segmented" role="group" aria-label="Recombination display style">
+                          <button
+                            type="button"
+                            data-testid="recomb-style-intervals"
+                            style={{ padding: '2px 6px', fontSize: 10 }}
+                            className={activeRecombStyle === 'intervals' ? 'active' : ''}
+                            title="Horizontal filled span bars for each [start, end] recombination interval"
+                            onClick={() => updateViewState({ recombinationStyle: 'intervals' })}
+                          >
+                            Regions
+                          </button>
+                          <button
+                            type="button"
+                            data-testid="recomb-style-breakpoints"
+                            style={{ padding: '2px 6px', fontSize: 10 }}
+                            className={activeRecombStyle === 'breakpoints' ? 'active' : ''}
+                            title="Beeswarm-stacked dots at exact 5′ and 3′ breakpoint positions (avoids overlapping slabs)"
+                            onClick={() => updateViewState({ recombinationStyle: 'breakpoints' })}
+                          >
+                            Dots
+                          </button>
+                          <button
+                            type="button"
+                            data-testid="recomb-style-density"
+                            style={{ padding: '2px 6px', fontSize: 10 }}
+                            className={activeRecombStyle === 'density' ? 'active' : ''}
+                            title="Smooth Gaussian kernel breakpoint density curve + discrete breakpoint rug ticks"
+                            onClick={() => updateViewState({ recombinationStyle: 'density' })}
+                          >
+                            Density
+                          </button>
+                        </div>
+                      </div>
+                      {maxOverlap >= 3 && activeRecombStyle === 'intervals' && (
+                        <div
+                          className="field-hint"
+                          style={{ marginTop: 0, marginBottom: 6 }}
+                          data-testid="recomb-overlap-hint"
+                        >
+                          Up to {maxOverlap} overlapping regions — try{' '}
+                          <button
+                            type="button"
+                            className="inline-link-btn"
+                            style={{ padding: 0, fontSize: 'inherit', textDecoration: 'underline', cursor: 'pointer', background: 'none', border: 'none', color: 'var(--accent)' }}
+                            onClick={() => updateViewState({ recombinationStyle: 'breakpoints' })}
+                          >
+                            Dots
+                          </button>{' '}
+                          or{' '}
+                          <button
+                            type="button"
+                            className="inline-link-btn"
+                            style={{ padding: 0, fontSize: 'inherit', textDecoration: 'underline', cursor: 'pointer', background: 'none', border: 'none', color: 'var(--accent)' }}
+                            onClick={() => updateViewState({ recombinationStyle: 'density' })}
+                          >
+                            Density
+                          </button>
+                          .
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
+            </>
           )}
 
           {activeGenomeTrackMode === 'snp-matrix' &&

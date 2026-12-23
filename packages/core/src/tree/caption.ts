@@ -14,6 +14,7 @@ import type {
   EditorialPaletteId,
   GenomeTrackMode,
   MetadataTable,
+  RecombinationDisplayStyle,
   ResolvedSupportScale,
   SnpTrackMode,
   SpotlightFilter,
@@ -154,6 +155,8 @@ export interface FigureCaptionInput {
   readonly genomeLengthBp?: number | null;
   readonly genomeWindow?: readonly [number, number] | null;
   readonly hasGff3Features?: boolean;
+  readonly recombinationCount?: number;
+  readonly recombinationStyle?: RecombinationDisplayStyle;
   readonly alignmentAlphabet?: AlignmentAlphabet;
   readonly compressLongBranches?: boolean;
   readonly truncatedBranchCount?: number;
@@ -521,6 +524,17 @@ export function generateStructuredCaption(input: FigureCaptionInput): Structured
     ? `, numbered relative to reference ${input.referenceTipName}`
     : '';
 
+  const recombCount = !isProtein && (showLollipop || showSnp) ? (input.recombinationCount ?? 0) : 0;
+  const recombStyle = input.recombinationStyle ?? 'intervals';
+  const recombSentence =
+    recombCount > 0
+      ? recombStyle === 'density'
+        ? ` Recombination breakpoint density across ${recombCount.toLocaleString('en-US')} event${recombCount === 1 ? '' : 's'} is plotted beneath the genome schematic as a Gaussian kernel profile with individual breakpoint rug ticks.`
+        : recombStyle === 'breakpoints'
+          ? ` Individual 5′ and 3′ recombination breakpoints across ${recombCount.toLocaleString('en-US')} event${recombCount === 1 ? '' : 's'} are plotted as stacked markers beneath the genome schematic.`
+          : ` Recombination intervals (n = ${recombCount.toLocaleString('en-US')}) are shown beneath the genome schematic.`
+      : '';
+
   if (showBranchMuts || showLollipop) {
     const scope =
       input.branchMutationMode === 'pinned'
@@ -551,7 +565,7 @@ export function generateStructuredCaption(input: FigureCaptionInput): Structured
     clauses.push({
       id: 'genomics',
       label: 'Mutations & genome track',
-      text: `Defining ${filterDesc} on ${scope} were reconstructed via ${fitchDesc}${ciDesc}${capDesc}${refNote}${lollipopDesc}.`,
+      text: `Defining ${filterDesc} on ${scope} were reconstructed via ${fitchDesc}${ciDesc}${capDesc}${refNote}${lollipopDesc}.${recombSentence}`,
     });
   } else if (showSnp) {
     const modeDesc = isProtein
@@ -571,7 +585,7 @@ export function generateStructuredCaption(input: FigureCaptionInput): Structured
     clauses.push({
       id: 'genomics',
       label: 'Variant highlighter',
-      text: `Per-tip ${modeDesc} variants relative to the alignment consensus are plotted across the ${isProtein ? 'protein variant' : 'SNP'} highlighter${winDesc}${refNote}${mapDesc}.`,
+      text: `Per-tip ${modeDesc} variants relative to the alignment consensus are plotted across the ${isProtein ? 'protein variant' : 'SNP'} highlighter${winDesc}${refNote}${mapDesc}.${recombSentence}`,
     });
   }
 

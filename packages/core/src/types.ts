@@ -170,6 +170,14 @@ export interface RecombinationInterval {
   readonly label?: string;
 }
 
+/**
+ * Visual encoding for the recombination track beneath the genome/ORF map:
+ * - 'intervals': Filled horizontal [start, end] span bars (classic view for sparse events)
+ * - 'breakpoints': Beeswarm-stacked breakpoint dots at exact 5' (start) and 3' (end) sites
+ * - 'density': Smooth Gaussian kernel breakpoint density curve + discrete breakpoint rug ticks
+ */
+export type RecombinationDisplayStyle = 'intervals' | 'breakpoints' | 'density';
+
 export interface TempEstPoint {
   readonly nodeIndex: number;
   readonly tipName: string;
@@ -781,6 +789,7 @@ export interface VphyViewState {
   readonly genomeWindow: readonly [number, number] | null;
   readonly showGenomeMap: boolean;
   readonly showRecombination: boolean;
+  readonly recombinationStyle?: RecombinationDisplayStyle;
   readonly tracks: readonly VphyTrackConfig[];
   readonly colorBranchesBy?: string | null;
   readonly dateColumn?: string | null;

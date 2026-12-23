@@ -592,6 +592,7 @@ export function shouldAutoEnableMetadataColumn(
   col: MetadataColumn,
   maxCategories = DEFAULT_MAX_AUTO_TRACK_CATEGORIES
 ): boolean {
+  if (col.semanticRole === 'coordinates') return false;
   if (col.kind === 'continuous') return true;
   if (col.kind === 'categorical') {
     return (col.uniqueValues?.length ?? 0) <= maxCategories;

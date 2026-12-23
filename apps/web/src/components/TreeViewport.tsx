@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ZoomIn, ZoomOut, Maximize, MoveHorizontal, X, ArrowLeft, Eye, Layers } from 'lucide-react';
+import { ZoomIn, ZoomOut, Maximize, MoveHorizontal, X, ArrowLeft, Eye, Layers, AlertTriangle } from 'lucide-react';
 import { resolveNodeSupport, supportTypeDisplayLabel, type ProofingMode } from '@viralphy/core';
 import { PANEL_B_NODE_OFFSET, type BBox } from '@viralphy/scene-graph';
 import {
@@ -64,6 +64,7 @@ export const TreeViewport: React.FC = () => {
 
   const scene = useWorkbenchStore((s) => s.scene);
   const tree = useWorkbenchStore((s) => s.tree);
+  const sourceTree = useWorkbenchStore((s) => s.sourceTree);
   const metadata = useWorkbenchStore((s) => s.metadata);
   const alignment = useWorkbenchStore((s) => s.alignment);
   const features = useWorkbenchStore((s) => s.features);
@@ -650,24 +651,68 @@ export const TreeViewport: React.FC = () => {
         </div>
       )}
 
-      {fullTreeSnapshot && tree && (
-        <div className="floating-subtree-banner" data-testid="subtree-banner" role="status">
-          <span>
-            Subtree: <strong className="mono">{scopedCounts.active.totalTips.toLocaleString()}</strong> /{' '}
-            <span className="mono">{scopedCounts.source.totalTips.toLocaleString()}</span> tips
-          </span>
-          <button
-            type="button"
-            className="btn-return-full"
-            data-testid="btn-return-full-tree"
-            onClick={() => void returnToFullTree()}
-            title="Restore the full phylogeny with previous collapses, clade labels, and mutation pins"
-          >
-            <ArrowLeft size={11} />
-            Return to Full Tree
-          </button>
-        </div>
-      )}
+      {(() => {
+        const isCropped = Boolean(
+          fullTreeSnapshot !== null || (sourceTree && tree && sourceTree.tipCount > tree.tipCount)
+        );
+        const refTipExcluded = Boolean(
+          viewState.referenceTipName &&
+            tree &&
+            !tree.tipIndices.some((id) => tree.names[id] === viewState.referenceTipName)
+        );
+        const showAncestralWarn = Boolean((isCropped && parsimony) || refTipExcluded);
+        if (!fullTreeSnapshot && !showAncestralWarn) return null;
+        return (
+          <div className="floating-subtree-banner" data-testid="subtree-banner" role="status">
+            {fullTreeSnapshot && tree ? (
+              <span>
+                Subtree: <strong className="mono">{scopedCounts.active.totalTips.toLocaleString()}</strong> /{' '}
+                <span className="mono">{scopedCounts.source.totalTips.toLocaleString()}</span> tips
+              </span>
+            ) : (
+              <span>
+                Pruned: <strong className="mono">{scopedCounts.active.totalTips.toLocaleString()}</strong> /{' '}
+                <span className="mono">{scopedCounts.source.totalTips.toLocaleString()}</span> tips
+              </span>
+            )}
+            {showAncestralWarn && (
+              <span
+                data-testid="crop-ancestral-warning"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 3,
+                  padding: '1px 6px',
+                  borderRadius: 4,
+                  background: '#FEF3C7',
+                  color: '#92400E',
+                  border: '1px solid #F59E0B',
+                  fontSize: 10.5,
+                  fontWeight: 500,
+                }}
+                title="Reconstructed parsimony mutations are polarized relative to the cropped subtree root; excluded outgroups no longer inform basal ancestral states."
+              >
+                <AlertTriangle size={11} />
+                {refTipExcluded
+                  ? `Ancestral root cropped · ref '${viewState.referenceTipName}' excluded`
+                  : 'Ancestral states polarized to cropped root (outgroups excluded)'}
+              </span>
+            )}
+            {fullTreeSnapshot && (
+              <button
+                type="button"
+                className="btn-return-full"
+                data-testid="btn-return-full-tree"
+                onClick={() => void returnToFullTree()}
+                title="Restore the full phylogeny with previous collapses, clade labels, and mutation pins"
+              >
+                <ArrowLeft size={11} />
+                Return to Full Tree
+              </button>
+            )}
+          </div>
+        );
+      })()}
 
       {hasActiveSelections && (
         <button

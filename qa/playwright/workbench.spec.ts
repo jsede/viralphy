@@ -2913,6 +2913,233 @@ test.describe('viralphy Milestone 4 & v0.6 Figure Studio Autonomous E2E, Zero-Eg
     );
 
     // -----------------------------------------------------------------------
+    // 9g. v0.9 Decoupled Genome Tracks, Dense SNP Density/Dots/Stratification,
+    //     Clickable Gene-Summary Chips, Recombination Swimlanes, Short-ORF
+    //     Callouts, Coordinate Auto-Detection & Outgroup-Crop Polarization Warning
+    // -----------------------------------------------------------------------
+    const recombOrigMetaLines = readFileSync(resolve(FIXTURES_DIR, 'recomb_viral_30kb/metadata.tsv'), 'utf-8')
+      .trim()
+      .split(/\r?\n/);
+    const synthMetaWithCoordsPath = resolve(OUT_DIR, 'extra/synthetic_coords_meta.tsv');
+    const coordRows: string[] = [`${recombOrigMetaLines[0]}\tcoordinates\tlatitude\tlongitude`];
+    const tipNames40: string[] = [];
+    const cladeATipSet = new Set<string>();
+    const cladeBTipSet = new Set<string>();
+    for (let i = 1; i < recombOrigMetaLines.length; i++) {
+      const cols = recombOrigMetaLines[i]!.split('\t');
+      const tName = cols[0]!;
+      const clade = cols[1]!;
+      tipNames40.push(tName);
+      if (clade === 'Clade_A') cladeATipSet.add(tName);
+      if (clade === 'Clade_B') cladeBTipSet.add(tName);
+      const lat = -(16 + (i % 22) * 0.95);
+      const lon = 144 + (i % 11) * 0.85;
+      const dms = `${Math.abs(lat).toFixed(2)}°S, ${lon.toFixed(2)}°E`;
+      coordRows.push(`${recombOrigMetaLines[i]}\t${dms}\t${lat.toFixed(3)}\t${lon.toFixed(3)}`);
+    }
+    writeFileSync(synthMetaWithCoordsPath, coordRows.join('\n') + '\n', 'utf-8');
+
+    const synth11OrfGffPath = resolve(OUT_DIR, 'extra/synthetic_11orf_cov.gff3');
+    writeFileSync(
+      synth11OrfGffPath,
+      [
+        '##gff-version 3',
+        'SYN_COV\tsyn\tCDS\t266\t13468\t.\t+\t0\tID=ORF1a;Name=ORF1a',
+        'SYN_COV\tsyn\tCDS\t13468\t21555\t.\t+\t0\tID=ORF1b;Name=ORF1b',
+        'SYN_COV\tsyn\tCDS\t21563\t25384\t.\t+\t0\tID=S;Name=S',
+        'SYN_COV\tsyn\tCDS\t25393\t26220\t.\t+\t0\tID=NS3;Name=NS3',
+        'SYN_COV\tsyn\tCDS\t26245\t26472\t.\t+\t0\tID=E;Name=E',
+        'SYN_COV\tsyn\tCDS\t26523\t27191\t.\t+\t0\tID=M;Name=M',
+        'SYN_COV\tsyn\tCDS\t27202\t27387\t.\t+\t0\tID=NS6;Name=NS6',
+        'SYN_COV\tsyn\tCDS\t27394\t27759\t.\t+\t0\tID=NS7a;Name=NS7a',
+        'SYN_COV\tsyn\tCDS\t27756\t27887\t.\t+\t0\tID=NS7b;Name=NS7b',
+        'SYN_COV\tsyn\tCDS\t27894\t28259\t.\t+\t0\tID=ORFx;Name=ORFx',
+        'SYN_COV\tsyn\tCDS\t28274\t29533\t.\t+\t0\tID=N;Name=N',
+      ].join('\n') + '\n',
+      'utf-8'
+    );
+
+    // Deterministic synthetic 29.9 kb alignment with ~165 clade-defining non-synonymous mutations across 6 genes
+    const synthGenomeLen = 29900;
+    const baseGenome = new Array<string>(synthGenomeLen);
+    for (let i = 0; i < synthGenomeLen; i++) {
+      const mod = i % 3;
+      baseGenome[i] = mod === 0 ? 'G' : mod === 1 ? 'C' : 'A';
+    }
+    const seqMap = new Map<string, string[]>();
+    for (const nm of tipNames40) seqMap.set(nm, [...baseGenome]);
+    const injectSynMuts = (start1: number, end1: number, count: number, tips: Set<string>, alt: string) => {
+      const totalCodons = Math.floor((end1 - start1) / 3);
+      const stepCodons = Math.max(1, Math.floor(totalCodons / (count + 1)));
+      for (let k = 1; k <= count; k++) {
+        const site1 = start1 + k * stepCodons * 3;
+        if (site1 + 2 > end1) break;
+        for (const nm of tips) {
+          const arr = seqMap.get(nm);
+          if (arr) arr[site1 - 1] = alt;
+        }
+      }
+    };
+    injectSynMuts(266, 13468, 65, cladeATipSet, 'T');   // ORF1a
+    injectSynMuts(13468, 21555, 30, cladeATipSet, 'T'); // ORF1b
+    injectSynMuts(21563, 25384, 38, cladeATipSet, 'T'); // S
+    injectSynMuts(25393, 26220, 12, cladeBTipSet, 'C'); // NS3
+    injectSynMuts(26523, 27191, 9, cladeBTipSet, 'C');  // M
+    injectSynMuts(28274, 29533, 14, cladeATipSet, 'T'); // N
+    const synthDenseFastaPath = resolve(OUT_DIR, 'extra/synthetic_dense_11orf.fasta');
+    writeFileSync(
+      synthDenseFastaPath,
+      tipNames40.map((nm) => `>${nm}\n${seqMap.get(nm)!.join('')}`).join('\n') + '\n',
+      'utf-8'
+    );
+
+    await page.setInputFiles('[data-testid="file-input"]', [
+      resolve(FIXTURES_DIR, 'recomb_viral_30kb/tree.nwk'),
+      synthMetaWithCoordsPath,
+      synthDenseFastaPath,
+      synth11OrfGffPath,
+      denseRecombTsv,
+    ]);
+    await waitForTipCount(page, 40);
+
+    // 1. Automatic lat/lon coordinate column detection: coord badges visible & auto-disabled by default!
+    await expect(page.locator('[data-testid="track-coord-badge-coordinates"]')).toBeVisible();
+    await expect(page.locator('[data-testid="track-coord-badge-latitude"]')).toBeVisible();
+    await expect(page.locator('[data-testid="track-coord-badge-longitude"]')).toBeVisible();
+    await expect(page.locator('[data-testid="track-toggle-coordinates"]')).not.toBeChecked();
+    await expect(page.locator('[data-testid="track-toggle-latitude"]')).not.toBeChecked();
+    await expect(page.locator('[data-testid="track-toggle-longitude"]')).not.toBeChecked();
+    await expect(page.locator('[data-testid="track-toggle-clade"]')).toBeChecked();
+
+    // 2. Switch to Genome Strip -> verify dense mutation hint, gene-summary chips, Density + Swimlanes!
+    await page.selectOption('[data-testid="genome-track-mode-select"]', 'lollipop-strip');
+    await waitForIdle(page);
+    await page.evaluate(() => {
+      (
+        window as unknown as {
+          __VIRALPHY_QA__: { updateViewState: (patch: Record<string, unknown>) => void };
+        }
+      ).__VIRALPHY_QA__.updateViewState({
+        journalPreset: 'double-column',
+        widthMm: 174,
+        heightMm: 155,
+        lollipopPosition: 'top',
+        showGenomeMap: true,
+        showGenomeMutations: true,
+        showRecombination: true,
+        recombinationStyle: 'intervals',
+      });
+    });
+    await waitForIdle(page);
+
+    await expect(page.locator('[data-testid="mut-dense-hint"]')).toBeVisible();
+    await expect(page.locator('[data-testid="gene-filter-chips"]')).toBeVisible();
+    await expect(page.locator('[data-testid="gene-filter-chip-S"]')).toBeVisible();
+
+    // Switch Mutation View -> Density and Recomb View -> Lanes (swimlanes) via real UI buttons
+    await page.click('[data-testid="mut-style-density"]');
+    await waitForIdle(page);
+    await page.click('[data-testid="recomb-style-swimlanes"]');
+    await waitForIdle(page);
+
+    const densSwimSummary = await page.evaluate(() =>
+      (
+        window as unknown as {
+          __VIRALPHY_QA__: {
+            getStateSummary: () => {
+              genomeMutationStyle: string;
+              recombinationStyle: string;
+              totalQualifyingStripMutations: number;
+              displayedStripMutations: number;
+              geneMutationCounts: Array<{ gene: string; count: number }>;
+            };
+          };
+        }
+      ).__VIRALPHY_QA__.getStateSummary()
+    );
+    expect(densSwimSummary.genomeMutationStyle).toBe('density');
+    expect(densSwimSummary.recombinationStyle).toBe('swimlanes');
+    expect(densSwimSummary.totalQualifyingStripMutations).toBeGreaterThanOrEqual(120);
+    expect(densSwimSummary.displayedStripMutations).toBe(densSwimSummary.totalQualifyingStripMutations);
+    expect(densSwimSummary.geneMutationCounts.map((g) => g.gene)).toEqual(
+      expect.arrayContaining(['ORF1a', 'ORF1b', 'S', 'N'])
+    );
+
+    await page.screenshot({ path: resolve(OUT_DIR, 'ui_v09_mutations_density_swimlanes.png') });
+    exportRecords.push(
+      await captureAndExportPdf(page, 'v09_mutations_density_recomb_swimlanes_174mm', {
+        exportSvg: true,
+        requiredTrackHeaders: ['clade', 'host', 'location', 'recombinant'],
+      })
+    );
+
+    // 3. Click gene-summary chip 'S' -> verify filter & caption, then reset to 'All'
+    await page.click('[data-testid="gene-filter-chip-S"]');
+    await waitForIdle(page);
+    const spikeCap = await page.evaluate(() =>
+      (window as unknown as { __VIRALPHY_QA__: { getGeneratedCaption: () => string } })
+        .__VIRALPHY_QA__.getGeneratedCaption()
+    );
+    expect(spikeCap).toContain('within S');
+    await page.click('[data-testid="gene-filter-chip-all"]');
+    await waitForIdle(page);
+
+    // 4. Independent decoupled toggle: uncheck Mutations/SNPs while keeping ORFs + Recombination ON!
+    await page.uncheck('[data-testid="toggle-show-genome-mutations"]');
+    await waitForIdle(page);
+    const decoupledState = await page.evaluate(() =>
+      (
+        window as unknown as {
+          __VIRALPHY_QA__: {
+            getStateSummary: () => {
+              showGenomeMap: boolean;
+              showGenomeMutations: boolean;
+              showRecombination: boolean;
+              displayedStripMutations: number;
+            };
+          };
+        }
+      ).__VIRALPHY_QA__.getStateSummary()
+    );
+    expect(decoupledState.showGenomeMutations).toBe(false);
+    expect(decoupledState.showGenomeMap).toBe(true);
+    expect(decoupledState.showRecombination).toBe(true);
+    expect(decoupledState.displayedStripMutations).toBe(0);
+    exportRecords.push(
+      await captureAndExportPdf(page, 'v09_decoupled_orfs_recomb_only_174mm', {
+        exportSvg: true,
+        requiredTrackHeaders: ['clade', 'host', 'location', 'recombinant'],
+      })
+    );
+
+    // 5. Live outgroup-crop ancestral-state warning on Subtree Focus
+    await page.check('[data-testid="toggle-show-genome-mutations"]');
+    await waitForIdle(page);
+    await page.evaluate(async () => {
+      const qa = (
+        window as unknown as {
+          __VIRALPHY_QA__: {
+            updateViewState: (p: Record<string, unknown>) => void;
+            extractCladeSubtree: (nodeId: number) => Promise<void>;
+          };
+        }
+      ).__VIRALPHY_QA__;
+      qa.updateViewState({ showCladeInspector: true });
+      await qa.extractCladeSubtree(1);
+    });
+    await waitForIdle(page);
+    await expect(page.locator('[data-testid="crop-ancestral-warning"]')).toBeVisible();
+    await expect(page.locator('[data-testid="inspector-crop-warning"]')).toBeVisible();
+    const cropCap = await page.evaluate(() =>
+      (window as unknown as { __VIRALPHY_QA__: { getGeneratedCaption: () => string } })
+        .__VIRALPHY_QA__.getGeneratedCaption()
+    );
+    expect(cropCap).toContain('without cropped context lineages');
+    await page.click('[data-testid="btn-return-full-tree"]');
+    await waitForTipCount(page, 40);
+    await expect(page.locator('[data-testid="crop-ancestral-warning"]')).toHaveCount(0);
+
+    // -----------------------------------------------------------------------
     // Final strict Zero-Egress & Zero-Error Assertions
     // -----------------------------------------------------------------------
     expect(externalRequests, `Unexpected external network requests: ${externalRequests.join(', ')}`).toEqual([]);

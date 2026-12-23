@@ -88,6 +88,8 @@ export interface PhyloTree {
 
 export type MetadataColumnKind = 'categorical' | 'continuous' | 'date' | 'text';
 
+export type MetadataSemanticRole = 'coordinates';
+
 export interface MetadataColumn {
   readonly name: string;
   readonly kind: MetadataColumnKind;
@@ -95,6 +97,8 @@ export interface MetadataColumn {
   readonly min?: number;
   readonly max?: number;
   readonly missingCount: number;
+  /** Optional detected semantic role (e.g. geographic lat/lon coordinates excluded from default auto-enable) */
+  readonly semanticRole?: MetadataSemanticRole;
 }
 
 export interface FuzzyTipMismatch {
@@ -172,11 +176,20 @@ export interface RecombinationInterval {
 
 /**
  * Visual encoding for the recombination track beneath the genome/ORF map:
- * - 'intervals': Filled horizontal [start, end] span bars (classic view for sparse events)
+ * - 'intervals': Filled horizontal [start, end] span bars on a single row (sparse events)
+ * - 'swimlanes': Interval-graph packed non-overlapping swimlanes showing every full [start, end] span
  * - 'breakpoints': Beeswarm-stacked breakpoint dots at exact 5' (start) and 3' (end) sites
  * - 'density': Smooth Gaussian kernel breakpoint density curve + discrete breakpoint rug ticks
  */
-export type RecombinationDisplayStyle = 'intervals' | 'breakpoints' | 'density';
+export type RecombinationDisplayStyle = 'intervals' | 'swimlanes' | 'breakpoints' | 'density';
+
+/**
+ * Visual encoding for mutations / SNPs on the horizontal genome strip:
+ * - 'lollipops': Genome-wide stratified stems + dots + collision-free multi-tier labels
+ * - 'dots': Unlabeled beeswarm-stacked mutation dots across all qualifying sites
+ * - 'density': Full-genome mutation/SNP histogram + smooth Gaussian KDE profile (zero truncation)
+ */
+export type GenomeMutationDisplayStyle = 'lollipops' | 'dots' | 'density';
 
 export interface TempEstPoint {
   readonly nodeIndex: number;
@@ -788,6 +801,9 @@ export interface VphyViewState {
   readonly snpTrackMode: SnpTrackMode;
   readonly genomeWindow: readonly [number, number] | null;
   readonly showGenomeMap: boolean;
+  readonly showGenomeMutations?: boolean;
+  readonly genomeMutationStyle?: GenomeMutationDisplayStyle;
+  readonly mutationGeneFilter?: string | null;
   readonly showRecombination: boolean;
   readonly recombinationStyle?: RecombinationDisplayStyle;
   readonly tracks: readonly VphyTrackConfig[];

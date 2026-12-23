@@ -44,6 +44,7 @@ import {
   type ExportPackagingConfig,
   type FigureCaptionInput,
   type GenomeFeature,
+  type GenomeMutationDisplayStyle,
   type GenomeTrackMode,
   type JournalPresetId,
   type JournalProfileDiffItem,
@@ -56,6 +57,7 @@ import {
   type ParsimonyResult,
   type PhyloTree,
   type ProofingMode,
+  type RecombinationDisplayStyle,
   type RecombinationInterval,
   type RootOptimizationObjective,
   type ScienceLayoutSourceId,
@@ -385,6 +387,9 @@ const DEFAULT_VIEW_STATE: VphyViewState = {
   snpTrackMode: 'nt',
   genomeWindow: null,
   showGenomeMap: false,
+  showGenomeMutations: false,
+  genomeMutationStyle: 'lollipops',
+  mutationGeneFilter: null,
   showRecombination: false,
   recombinationStyle: 'intervals',
   tracks: [],
@@ -539,6 +544,15 @@ declare global {
         supportDisplayMode: SupportDisplayMode;
         branchMutationMode: BranchMutationCalloutMode;
         genomeTrackMode: GenomeTrackMode;
+        showGenomeMap: boolean;
+        showGenomeMutations: boolean;
+        genomeMutationStyle: GenomeMutationDisplayStyle;
+        mutationGeneFilter: string | null;
+        showRecombination: boolean;
+        recombinationStyle: RecombinationDisplayStyle;
+        geneMutationCounts: readonly { readonly gene: string; readonly count: number }[];
+        totalQualifyingStripMutations: number;
+        displayedStripMutations: number;
         lollipopPosition: LollipopPosition;
         pinnedMutationNodeIds: readonly number[];
         customCladeLabels: Readonly<Record<number, string>>;
@@ -746,6 +760,10 @@ function buildCaptionInputFromState(
     branchMutationMaxPerBranch: vs.branchMutationMaxPerBranch ?? 3,
     displayedMutationPillCount: sc.stats.mutationPillCount,
     genomeTrackMode: sc.genomeTrackMode,
+    showGenomeMap: vs.showGenomeMap,
+    showGenomeMutations: vs.showGenomeMutations ?? (sc.genomeTrackMode === 'lollipop-strip'),
+    genomeMutationStyle: vs.genomeMutationStyle ?? 'lollipops',
+    mutationGeneFilter: vs.mutationGeneFilter ?? null,
     snpTrackMode: vs.snpTrackMode,
     genomeLengthBp: state.alignment?.length ?? null,
     genomeWindow: vs.genomeWindow,
@@ -756,6 +774,7 @@ function buildCaptionInputFromState(
     compressLongBranches: Boolean(vs.compressLongBranches),
     truncatedBranchCount: sc.truncatedBranchCount,
     referenceTipName: vs.referenceTipName ?? null,
+    isOutgroupCropped: fullTipCount > tree.tipCount,
     subtreeInfo:
       fullTipCount > tree.tipCount
         ? {
@@ -898,6 +917,9 @@ function buildLayoutInputForState(
     snpTrackMode: vs.snpTrackMode,
     genomeWindow: vs.genomeWindow,
     showGenomeMap: vs.showGenomeMap,
+    showGenomeMutations: vs.showGenomeMutations,
+    genomeMutationStyle: vs.genomeMutationStyle ?? 'lollipops',
+    mutationGeneFilter: vs.mutationGeneFilter ?? null,
     showRecombination: vs.showRecombination,
     recombinationStyle: vs.recombinationStyle ?? 'intervals',
     colorBranchesBy: vs.colorBranchesBy,
@@ -1055,6 +1077,16 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           branchMutationMode: s.viewState.branchMutationMode ?? 'off',
           genomeTrackMode:
             s.viewState.genomeTrackMode ?? (s.viewState.showSnpTrack ? 'snp-matrix' : 'off'),
+          showGenomeMap: s.viewState.showGenomeMap,
+          showGenomeMutations:
+            s.viewState.showGenomeMutations ?? (s.viewState.genomeTrackMode === 'lollipop-strip'),
+          genomeMutationStyle: s.viewState.genomeMutationStyle ?? 'lollipops',
+          mutationGeneFilter: s.viewState.mutationGeneFilter ?? null,
+          showRecombination: s.viewState.showRecombination,
+          recombinationStyle: s.viewState.recombinationStyle ?? 'intervals',
+          geneMutationCounts: s.scene?.geneMutationCounts ?? [],
+          totalQualifyingStripMutations: s.scene?.totalQualifyingStripMutations ?? 0,
+          displayedStripMutations: s.scene?.displayedStripMutations ?? 0,
           lollipopPosition: s.viewState.lollipopPosition ?? 'top',
           pinnedMutationNodeIds: s.viewState.pinnedMutationNodeIds ?? [],
           customCladeLabels: s.viewState.customCladeLabels ?? {},
@@ -1871,6 +1903,14 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             showNodeSupports: restoredSupportMode !== 'off',
             genomeTrackMode: restoredGenomeMode,
             showSnpTrack: restoredGenomeMode === 'snp-matrix',
+            showGenomeMutations:
+              session.viewState.showGenomeMutations ?? (restoredGenomeMode === 'lollipop-strip'),
+            showGenomeMap:
+              session.viewState.showGenomeMap !== undefined
+                ? session.viewState.showGenomeMap
+                : restoredGenomeMode === 'lollipop-strip' && features.length > 0,
+            genomeMutationStyle: session.viewState.genomeMutationStyle ?? 'lollipops',
+            mutationGeneFilter: session.viewState.mutationGeneFilter ?? null,
             branchUnit: session.viewState.branchUnit ?? activeTree.branchUnit,
             calendarAnchor: session.viewState.calendarAnchor ?? activeTree.calendarAnchor ?? null,
             supportType: session.viewState.supportType ?? activeTree.defaultSupportType,
@@ -2249,8 +2289,21 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             : {};
 
       const syncedGenome: Partial<VphyViewState> =
-        patch.genomeTrackMode !== undefined && patch.showSnpTrack === undefined
-          ? { showSnpTrack: patch.genomeTrackMode === 'snp-matrix' }
+        patch.genomeTrackMode !== undefined
+          ? {
+              ...(patch.showSnpTrack === undefined
+                ? { showSnpTrack: patch.genomeTrackMode === 'snp-matrix' }
+                : {}),
+              ...(patch.showGenomeMutations === undefined
+                ? { showGenomeMutations: patch.genomeTrackMode === 'lollipop-strip' && s.alignment !== null }
+                : {}),
+              ...(patch.genomeTrackMode === 'lollipop-strip' &&
+              patch.showGenomeMap === undefined &&
+              s.features.length > 0 &&
+              !s.viewState.showGenomeMap
+                ? { showGenomeMap: true }
+                : {}),
+            }
           : patch.showSnpTrack !== undefined && patch.genomeTrackMode === undefined
             ? {
                 genomeTrackMode: patch.showSnpTrack
@@ -2258,8 +2311,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
                   : s.viewState.genomeTrackMode === 'snp-matrix'
                     ? 'off'
                     : (s.viewState.genomeTrackMode ?? 'off'),
+                ...(patch.showSnpTrack && patch.showGenomeMutations === undefined
+                  ? { showGenomeMutations: false }
+                  : {}),
               }
-            : {};
+            : patch.showGenomeMutations === true && s.viewState.genomeTrackMode === 'snp-matrix'
+              ? { genomeTrackMode: 'lollipop-strip', showSnpTrack: false }
+              : {};
 
       const nextViewState: VphyViewState = {
         ...s.viewState,
@@ -2435,6 +2493,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             showTipLabels: true,
             showSnpTrack: false,
             showGenomeMap: false,
+            showGenomeMutations: false,
+            mutationGeneFilter: null,
+            showRecombination: false,
             tracks: hiddenTracks,
             // Preserve explicit Study Isolates configuration — NEVER auto-infer from year, country, or search!
             studyIsolates: s.viewState.studyIsolates ?? { mode: 'off' },
@@ -2474,6 +2535,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             showTipLabels: true,
             showSnpTrack: false,
             showGenomeMap: false,
+            showGenomeMutations: false,
+            mutationGeneFilter: null,
+            showRecombination: false,
             tracks: hiddenTracks,
           },
           'Applied Editorial Minimal preset (curved branches + tip markers)'
@@ -2537,6 +2601,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             showTipLabels: true,
             showSnpTrack: false,
             showGenomeMap: false,
+            showGenomeMutations: false,
+            mutationGeneFilter: null,
+            showRecombination: false,
             tracks: spotlightTracks,
           },
           spotlight?.mode === 'metadata'
@@ -2576,11 +2643,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             tipLabelMode: 'auto',
             showTipLabels: true,
             showSnpTrack: false,
-            showGenomeMap: false,
+            showGenomeMap: s.features.length > 0,
+            showGenomeMutations: s.alignment !== null,
+            mutationGeneFilter: null,
             tracks: hiddenTracks,
           },
           hasGenomeData
-            ? 'Applied Lineage Mutations preset (inline pills + top Genome Lollipop Strip)'
+            ? 'Applied Lineage Mutations preset (inline pills + top Genome Strip)'
             : 'Applied Lineage Mutations preset (load FASTA/GFF3 to display branch mutation callouts)'
         );
         return;
@@ -2612,6 +2681,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             showTipLabels: true,
             showSnpTrack: false,
             showGenomeMap: false,
+            showGenomeMutations: false,
+            mutationGeneFilter: null,
+            showRecombination: false,
             tracks: hiddenTracks,
           },
           'Applied Classic Monograph preset (Support-by-Weight + soft clade washes)'
@@ -2648,6 +2720,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           tracks: matrixTracks,
           showSnpTrack: s.alignment !== null,
           showGenomeMap: s.features.length > 0,
+          showGenomeMutations: false,
+          mutationGeneFilter: null,
+          showRecombination: s.recombination.length > 0,
         },
         'Applied Surveillance Matrix preset'
       );

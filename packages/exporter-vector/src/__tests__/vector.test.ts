@@ -34,6 +34,7 @@ import {
   computeFitFeasibility,
   computeMaxRecombinationOverlap,
   computeMonophyleticCladeBrackets,
+  computeRecombinationSwimlaneCount,
   computeTextObb,
   estimateEmboCaptionHeightMm,
   evaluateJournalPreflight,
@@ -44,6 +45,8 @@ import {
   PANEL_B_NODE_OFFSET,
   resolveCalloutPositions,
   SCENE_LAYER_NAMES,
+  selectRepresentativeBranchMutations,
+  stratifyMutationsAcrossGenome,
   type BBox,
   type DebugSceneSnapshot,
 } from '@viralphy/scene-graph';
@@ -3388,6 +3391,264 @@ with zipfile.ZipFile(sys.argv[1], 'r') as zf:
     });
     expect(capDens.text).toContain('Gaussian kernel profile');
     expect(capDens.text).toContain('rug ticks');
+  });
+
+  it('Decoupled Genome Strip (ORFs/Mutations/Recomb), dense SNP stratification/Density/Dots, gene filter, priority-gene pills, short-ORF callouts & recombination swimlanes pass vector audits', async () => {
+    const dir = resolve(REPO_ROOT, 'qa/fixtures/generated/recomb_viral_30kb');
+    const tree = parseNewick(readFileSync(resolve(dir, 'tree.nwk'), 'utf-8'));
+    const meta = parseMetadataTable(readFileSync(resolve(dir, 'metadata.tsv'), 'utf-8'), tree);
+
+    // Build a synthetic 29.9 kb 11-ORF coronavirus GFF3 with narrow accessory ORFs (NS3, E, NS6, NS7a, ORFx, NS7b)
+    const gffText = [
+      '##gff-version 3',
+      'SYN_COV\tsyn\tCDS\t266\t13468\t.\t+\t0\tID=ORF1a;Name=ORF1a',
+      'SYN_COV\tsyn\tCDS\t13468\t21555\t.\t+\t0\tID=ORF1b;Name=ORF1b',
+      'SYN_COV\tsyn\tCDS\t21563\t25384\t.\t+\t0\tID=S;Name=S',
+      'SYN_COV\tsyn\tCDS\t25393\t26220\t.\t+\t0\tID=NS3;Name=NS3',
+      'SYN_COV\tsyn\tCDS\t26245\t26472\t.\t+\t0\tID=E;Name=E',
+      'SYN_COV\tsyn\tCDS\t26523\t27191\t.\t+\t0\tID=M;Name=M',
+      'SYN_COV\tsyn\tCDS\t27202\t27387\t.\t+\t0\tID=NS6;Name=NS6',
+      'SYN_COV\tsyn\tCDS\t27394\t27759\t.\t+\t0\tID=NS7a;Name=NS7a',
+      'SYN_COV\tsyn\tCDS\t27756\t27887\t.\t+\t0\tID=NS7b;Name=NS7b',
+      'SYN_COV\tsyn\tCDS\t27894\t28259\t.\t+\t0\tID=ORFx;Name=ORFx',
+      'SYN_COV\tsyn\tCDS\t28274\t29533\t.\t+\t0\tID=N;Name=N',
+    ].join('\n');
+    const features = parseGff3(gffText);
+
+    // Build a synthetic dense 30 kb FASTA alignment with ~200 clade-defining synapomorphy non-synonymous
+    // mutations distributed across ORF1a (80), ORF1b (35), S (45), NS3 (15), M (10), N (15)
+    const genomeLen = 29900;
+    const baseChars = new Array<string>(genomeLen).fill('A');
+    for (let i = 0; i < genomeLen; i++) {
+      // Repeating GCA (Ala) codon frame so mutating pos0 G->T changes Ala->Ser (non-synonymous!)
+      const mod = i % 3;
+      baseChars[i] = mod === 0 ? 'G' : mod === 1 ? 'C' : 'A';
+    }
+    const tipNames = Array.from(tree.tipIndices, (id) => tree.names[id]!);
+    const tipSeqs = new Map<string, string[]>();
+    for (const nm of tipNames) tipSeqs.set(nm, [...baseChars]);
+
+    // Pick 3 distinct large internal clades on the tree and inject clade-defining non-synonymous mutations
+    const internalClades: number[] = [];
+    for (let u = 0; u < tree.nodeCount; u++) {
+      if (!tree.isTip[u] && u !== tree.rootIndex) {
+        const sub = extractSubtree(tree, u);
+        if (sub.tipCount >= 6 && sub.tipCount <= 22) internalClades.push(u);
+      }
+    }
+    expect(internalClades.length).toBeGreaterThanOrEqual(2);
+    const targetCladeA = internalClades[0]!;
+    const targetCladeB = internalClades[internalClades.length - 1]!;
+    const subA = extractSubtree(tree, targetCladeA);
+    const subB = extractSubtree(tree, targetCladeB);
+    const cladeATips = new Set(Array.from(subA.tipIndices, (i) => subA.names[i]!));
+    const cladeBTips = new Set(Array.from(subB.tipIndices, (i) => subB.names[i]!));
+
+    const injectMutSites = (start1: number, end1: number, count: number, tips: Set<string>, altBase: string) => {
+      // Align 1-based site to CDS codon position 1 (phase 0: (site - start1) % 3 === 0)
+      const totalCodons = Math.floor((end1 - start1) / 3);
+      const stepCodons = Math.max(1, Math.floor(totalCodons / (count + 1)));
+      for (let k = 1; k <= count; k++) {
+        const site1 = start1 + k * stepCodons * 3;
+        if (site1 + 2 > end1) break;
+        const idx0 = site1 - 1;
+        for (const nm of tips) {
+          const arr = tipSeqs.get(nm);
+          if (arr) arr[idx0] = altBase;
+        }
+      }
+    };
+
+    // Spread 190+ non-synonymous mutations across the entire 30 kb genome (NOT just 5' end!)
+    injectMutSites(266, 13468, 75, cladeATips, 'T');   // ORF1a
+    injectMutSites(13468, 21555, 35, cladeATips, 'T'); // ORF1b
+    injectMutSites(21563, 25384, 42, cladeATips, 'T'); // S (Spike)
+    injectMutSites(25393, 26220, 14, cladeBTips, 'C'); // NS3
+    injectMutSites(26523, 27191, 10, cladeBTips, 'C'); // M
+    injectMutSites(28274, 29533, 18, cladeATips, 'T'); // N
+
+    const fastaText = tipNames.map((nm) => `>${nm}\n${tipSeqs.get(nm)!.join('')}`).join('\n');
+    const aln = parseFasta(fastaText);
+    const parsimony = reconstructParsimonyMutations(tree, aln, features);
+
+    const overlappingRecomb: RecombinationInterval[] = [
+      { id: 'R1', start: 2100, end: 11200, recombinant: 'RecA' },
+      { id: 'R2', start: 5400, end: 14800, recombinant: 'RecB' },
+      { id: 'R3', start: 9600, end: 18500, recombinant: 'RecC' },
+      { id: 'R4', start: 19200, end: 25200, recombinant: 'RecD' },
+      { id: 'R5', start: 21400, end: 26800, recombinant: 'RecE' },
+      { id: 'R6', start: 22100, end: 28900, recombinant: 'RecF' },
+      { id: 'R7', start: 24900, end: 29400, recombinant: 'RecG' },
+    ];
+    expect(computeRecombinationSwimlaneCount(overlappingRecomb, 1, genomeLen, 450)).toBeGreaterThanOrEqual(3);
+
+    const tracks: VphyTrackConfig[] = meta.columns
+      .filter((c) => c.name === 'clade' || c.name === 'recombinant')
+      .map((c) => ({ column: c.name, visible: true, kind: 'categorical' as const }));
+
+    // 1. Decoupled strip: ORFs + Recombination (Swimlanes) with Mutations OFF!
+    const decoupledScene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      alignment: aln,
+      features,
+      recombination: overlappingRecomb,
+      parsimony,
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      widthMm: 174,
+      heightMm: 135,
+      genomeTrackMode: 'off',
+      showGenomeMap: true,
+      showGenomeMutations: false,
+      showRecombination: true,
+      recombinationStyle: 'swimlanes',
+      lollipopPosition: 'top',
+      tracks,
+      showLegends: true,
+    });
+    const decGenome = decoupledScene.layers.find((l) => l.name === 'genome-map')!;
+    expect(decoupledScene.stats.lollipopMutationCount).toBe(0);
+    expect(decGenome.nodes.some((n) => n.id.startsWith('lollipop-dot-'))).toBe(false);
+    expect(decGenome.nodes.some((n) => n.id.startsWith('lollipop-stem-'))).toBe(false);
+    expect(decGenome.nodes.some((n) => n.id.startsWith('lollipop-orf-box-'))).toBe(true);
+    // Short accessory ORFs get non-overlapping staggered callout labels!
+    const calloutLbls = decGenome.nodes.filter((n) => n.kind === 'text' && n.id.startsWith('lollipop-orf-callout-lbl-'));
+    expect(calloutLbls.length).toBeGreaterThanOrEqual(3);
+    for (let a = 0; a < calloutLbls.length; a++) {
+      for (let b = a + 1; b < calloutLbls.length; b++) {
+        const ba = calloutLbls[a]!.bbox;
+        const bb = calloutLbls[b]!.bbox;
+        const overlaps = ba.minX < bb.maxX && ba.maxX > bb.minX && ba.minY < bb.maxY && ba.maxY > bb.minY;
+        expect(overlaps).toBe(false);
+      }
+    }
+    // Recombination swimlanes pack onto multiple distinct non-overlapping horizontal lanes!
+    const laneRects = decGenome.nodes.filter((n) => n.kind === 'rect' && n.id.startsWith('lollipop-recomb-lane-'));
+    expect(laneRects.length).toBe(overlappingRecomb.length);
+    const distinctLaneYs = new Set(laneRects.map((r) => Math.round(r.bbox.minY * 10)));
+    expect(distinctLaneYs.size).toBeGreaterThanOrEqual(3);
+    // No two bars on the same swimlane overlap horizontally!
+    for (let a = 0; a < laneRects.length; a++) {
+      for (let b = a + 1; b < laneRects.length; b++) {
+        const ba = laneRects[a]!.bbox;
+        const bb = laneRects[b]!.bbox;
+        if (Math.abs(ba.minY - bb.minY) < 0.2) {
+          expect(ba.maxX <= bb.minX || bb.maxX <= ba.minX).toBe(true);
+        }
+      }
+    }
+    assertGeometryInvariants(extractDebugSceneSnapshot(decoupledScene), 'decoupled_orf_swimlanes', ['clade', 'recombinant']);
+
+    // 2. Dense Mutations — Lollipops mode stratifies evenly across 5', middle, and 3' (NO 5'-end bunching!)
+    const stratifiedScene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      alignment: aln,
+      features,
+      recombination: overlappingRecomb,
+      parsimony,
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      widthMm: 174,
+      heightMm: 145,
+      genomeTrackMode: 'lollipop-strip',
+      showGenomeMap: true,
+      showGenomeMutations: true,
+      genomeMutationStyle: 'lollipops',
+      showRecombination: true,
+      recombinationStyle: 'swimlanes',
+      branchMutationMode: 'major-clades',
+      branchMutationFilter: 'nonsyn-aa',
+      branchMutationSynapomorphiesOnly: true,
+      tracks,
+      showLegends: true,
+    });
+    expect(stratifiedScene.totalQualifyingStripMutations ?? 0).toBeGreaterThanOrEqual(140);
+    expect(stratifiedScene.displayedStripMutations).toBe(28);
+    expect((stratifiedScene.geneMutationCounts ?? []).map((g) => g.gene)).toEqual(
+      expect.arrayContaining(['ORF1a', 'ORF1b', 'S', 'N'])
+    );
+    const stratGenome = stratifiedScene.layers.find((l) => l.name === 'genome-map')!;
+    const stratSites = stratGenome.nodes
+      .filter((n) => n.kind === 'circle' && n.id.startsWith('lollipop-dot-') && n.meta?.genomeSite)
+      .map((n) => n.meta!.genomeSite!);
+    expect(stratSites.some((s) => s < 10000)).toBe(true);
+    expect(stratSites.some((s) => s >= 10000 && s <= 21500)).toBe(true);
+    expect(stratSites.some((s) => s > 21500)).toBe(true);
+    // Priority-gene sorting on deep branch pills surfaces Spike/N ahead of only 5'-most ORF1a sites!
+    const deepBranchMuts = parsimony.branchMutations[targetCladeA] ?? [];
+    const repMuts = selectRepresentativeBranchMutations(
+      deepBranchMuts.filter((m) => m.aaLabel && !m.isSynonymous).map((m) => ({ mut: m, label: m.aaLabel! })),
+      3
+    );
+    expect(repMuts.some((it) => it.mut.gene === 'S')).toBe(true);
+    expect(stratifyMutationsAcrossGenome([], 1, genomeLen, 28)).toEqual([]);
+
+    // 3. Dense Mutations — Full-Genome Density (Histogram + Gaussian KDE + Rug) plots 100% of sites
+    const densityScene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      alignment: aln,
+      features,
+      recombination: overlappingRecomb,
+      parsimony,
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      widthMm: 174,
+      heightMm: 145,
+      genomeTrackMode: 'lollipop-strip',
+      showGenomeMap: true,
+      showGenomeMutations: true,
+      genomeMutationStyle: 'density',
+      showRecombination: true,
+      recombinationStyle: 'swimlanes',
+      tracks,
+      showLegends: true,
+    });
+    expect(densityScene.displayedStripMutations).toBe(densityScene.totalQualifyingStripMutations);
+    const densGenome = densityScene.layers.find((l) => l.name === 'genome-map')!;
+    expect(densGenome.nodes.some((n) => n.kind === 'rect' && n.id.startsWith('mut-dens-bin-'))).toBe(true);
+    expect(densGenome.nodes.some((n) => n.kind === 'path' && n.id === 'mut-dens-area')).toBe(true);
+    expect(densGenome.nodes.some((n) => n.kind === 'path' && n.id === 'mut-dens-curve')).toBe(true);
+    expect(densGenome.nodes.some((n) => n.kind === 'line' && n.id.startsWith('mut-dens-rug-'))).toBe(true);
+    assertGeometryInvariants(extractDebugSceneSnapshot(densityScene), 'dense_mutations_density_swimlanes', ['clade', 'recombinant']);
+    const densPdfBytes = await exportSceneToPdf(densityScene, { title: 'Dense Mutations Density + Swimlanes' });
+    const densPdfPath = resolve(TMP_OUT_DIR, 'v09_dense_mutations_density_swimlanes.pdf');
+    writeFileSync(densPdfPath, densPdfBytes);
+    const densAudit = JSON.parse(execFileSync('python3', [AUDIT_SCRIPT, densPdfPath], { encoding: 'utf-8' }));
+    expect(densAudit.passed).toBe(true);
+    expect(densAudit.imageXObjectCount).toBe(0);
+
+    // 4. Dense Mutations — Dots beeswarm + Per-Gene Focus Filter ('S')
+    const dotsSpikeScene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      alignment: aln,
+      features,
+      recombination: overlappingRecomb,
+      parsimony,
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      widthMm: 174,
+      heightMm: 145,
+      genomeTrackMode: 'lollipop-strip',
+      showGenomeMap: true,
+      showGenomeMutations: true,
+      genomeMutationStyle: 'dots',
+      mutationGeneFilter: 'S',
+      showRecombination: false,
+      tracks,
+      showLegends: true,
+    });
+    const spikeDots = dotsSpikeScene.layers
+      .find((l) => l.name === 'genome-map')!
+      .nodes.filter((n) => n.kind === 'circle' && n.id.startsWith('lollipop-dot-'));
+    expect(spikeDots.length).toBeGreaterThanOrEqual(30);
+    // Every plotted dot is inside Spike (21563..25384) and geneMutationCounts still preserves all genes!
+    expect(spikeDots.every((d) => (d.meta?.genomeSite ?? 0) >= 21563 && (d.meta?.genomeSite ?? 0) <= 25384)).toBe(true);
+    expect((dotsSpikeScene.geneMutationCounts ?? []).length).toBeGreaterThanOrEqual(4);
+    assertGeometryInvariants(extractDebugSceneSnapshot(dotsSpikeScene), 'dense_mutations_dots_spike', ['clade', 'recombinant']);
   });
 });
 

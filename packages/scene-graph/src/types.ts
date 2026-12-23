@@ -16,6 +16,7 @@ import type {
   EditorialPaletteId,
   FocalCategoryFilter,
   GenomeFeature,
+  GenomeMutationDisplayStyle,
   GenomeTrackMode,
   JournalPresetId,
   LollipopPosition,
@@ -477,6 +478,10 @@ export interface SceneGraph {
   readonly visibleLegendTexts: readonly string[];
   readonly visibleMutationPillTexts: readonly string[];
   readonly visibleLollipopTexts: readonly string[];
+  /** Per-gene mutation counts across all qualifying strip mutations (for UI gene-summary chips) */
+  readonly geneMutationCounts?: readonly { readonly gene: string; readonly count: number }[];
+  readonly totalQualifyingStripMutations?: number;
+  readonly displayedStripMutations?: number;
   readonly stats: {
     readonly totalNodes: number;
     readonly renderedTips: number;
@@ -585,6 +590,9 @@ export interface LayoutInput {
   readonly snpTrackMode?: SnpTrackMode;
   readonly genomeWindow?: readonly [number, number] | null;
   readonly showGenomeMap?: boolean;
+  readonly showGenomeMutations?: boolean;
+  readonly genomeMutationStyle?: GenomeMutationDisplayStyle;
+  readonly mutationGeneFilter?: string | null;
   readonly showRecombination?: boolean;
   readonly recombinationStyle?: RecombinationDisplayStyle;
   readonly colorBranchesBy?: string | null;

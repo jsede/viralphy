@@ -251,6 +251,10 @@ def main() -> None:
         "v09_recomb_breakpoints_dots_174mm.svg",
         "v09_recomb_breakpoint_density_174mm.pdf",
         "v09_recomb_breakpoint_density_174mm.svg",
+        "v09_mutations_density_recomb_swimlanes_174mm.pdf",
+        "v09_mutations_density_recomb_swimlanes_174mm.svg",
+        "v09_decoupled_orfs_recomb_only_174mm.pdf",
+        "v09_decoupled_orfs_recomb_only_174mm.svg",
     ]
 
     for pdf_path in pdfs:

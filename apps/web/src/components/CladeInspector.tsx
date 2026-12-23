@@ -11,6 +11,7 @@ import {
   Tag,
   Scissors,
   ZoomIn,
+  AlertTriangle,
 } from 'lucide-react';
 import {
   classifyBranchMutation,
@@ -24,6 +25,8 @@ import { useWorkbenchStore } from '../store/workbenchStore.js';
 
 export const CladeInspector: React.FC = () => {
   const tree = useWorkbenchStore((s) => s.tree);
+  const sourceTree = useWorkbenchStore((s) => s.sourceTree);
+  const fullTreeSnapshot = useWorkbenchStore((s) => s.fullTreeSnapshot);
   const metadata = useWorkbenchStore((s) => s.metadata);
   const alignment = useWorkbenchStore((s) => s.alignment);
   const parsimony = useWorkbenchStore((s) => s.parsimony);
@@ -42,6 +45,15 @@ export const CladeInspector: React.FC = () => {
   const setHighlightedTips = useWorkbenchStore((s) => s.setHighlightedTips);
 
   if (!viewState.showCladeInspector) return null;
+
+  const isCroppedTree = Boolean(
+    fullTreeSnapshot !== null || (sourceTree && tree && sourceTree.tipCount > tree.tipCount)
+  );
+  const refTipExcluded = Boolean(
+    viewState.referenceTipName &&
+      tree &&
+      !tree.tipIndices.some((id) => tree.names[id] === viewState.referenceTipName)
+  );
 
   const nodeId = viewState.selectedNodeId;
   const isSelected = nodeId !== null && tree !== null && nodeId >= 0 && nodeId < tree.nodeCount;
@@ -96,6 +108,31 @@ export const CladeInspector: React.FC = () => {
       </div>
 
       <div className="inspector-body">
+        {((isCroppedTree && parsimony) || refTipExcluded) && (
+          <div className="diag-box diag-warn" data-testid="inspector-crop-warning" style={{ fontSize: 11 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontWeight: 700 }}>
+              <AlertTriangle size={12} />
+              <span>Cropped Tree Polarization Notice</span>
+            </div>
+            <div>
+              {isCroppedTree && parsimony && (
+                <>
+                  Fitch parsimony states are polarized relative to the{' '}
+                  <strong>cropped subtree root</strong> ({tree?.tipCount ?? 0}/
+                  {sourceTree?.tipCount ?? fullTreeSnapshot?.tree.tipCount ?? tree?.tipCount ?? 0}{' '}
+                  tips; excluded outgroups are not used to polarize basal mutations).
+                </>
+              )}
+              {refTipExcluded && (
+                <>
+                  {isCroppedTree && parsimony ? ' ' : ''}
+                  Reference sequence <strong className="mono">{viewState.referenceTipName}</strong>{' '}
+                  is outside the active subtree (site numbering still uses the full alignment).
+                </>
+              )}
+            </div>
+          </div>
+        )}
         {!isSelected ? (
           <div className="diag-box">
             <div style={{ fontWeight: 600, color: 'var(--ink-primary)' }}>Select any branch or tip</div>

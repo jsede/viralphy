@@ -164,6 +164,7 @@ export function createStyleTemplateVphy(
     ...viewState,
     // Strip every dataset-specific / identifying reference
     referenceTipName: null,
+    mutationGeneFilter: null,
     studyIsolates: sanitizedStudyIsolates,
     multiPanel: sanitizedMultiPanel,
     exportPackaging: sanitizedPackaging,

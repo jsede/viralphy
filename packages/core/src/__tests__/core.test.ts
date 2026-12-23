@@ -13,6 +13,7 @@ import {
   parseFasta,
   parseGff3,
   parseMetadataTable,
+  detectCoordinateColumn,
   parseRecombinationTsv,
   parseDecimalDate,
   extractDateFromLabel,
@@ -2263,6 +2264,103 @@ describe('v0.9 12-Title Journal Registry, Focal Selection Honesty, Multi-Panel C
     expect(tplJson).not.toContain('S081');
     expect(tplJson).not.toContain('EID-26-0123');
     expect(tplJson).not.toContain('λ-Focal');
+  });
+
+  it('auto-detects geographic coordinate columns (DMS, decimal pairs, lat/lon numeric) and excludes them from default auto-enable', () => {
+    const t = parseNewick('((T1:0.1,T2:0.1):0.1,(T3:0.1,T4:0.1):0.1);');
+    const tsv = [
+      'taxon\tstate\tcoordinates\tlat_lon\tlatitude\tlongitude\tct_value',
+      'T1\tQLD\t27.23°S, 153.10°E\t-27.23, 153.10\t-27.23\t153.10\t19.4',
+      'T2\tNSW\t33.86°S, 151.20°E\t-33.86, 151.20\t-33.86\t151.20\t22.1',
+      'T3\tVIC\t37.81°S, 144.96°E\t-37.81, 144.96\t-37.81\t144.96\t25.7',
+      'T4\tQLD\t16.92°S, 145.77°E\t-16.92, 145.77\t-16.92\t145.77\t18.2',
+    ].join('\n');
+    const meta = parseMetadataTable(tsv, t);
+    const byName = new Map(meta.columns.map((c) => [c.name, c]));
+
+    expect(byName.get('coordinates')?.semanticRole).toBe('coordinates');
+    expect(byName.get('lat_lon')?.semanticRole).toBe('coordinates');
+    expect(byName.get('latitude')?.semanticRole).toBe('coordinates');
+    expect(byName.get('longitude')?.semanticRole).toBe('coordinates');
+    expect(byName.get('state')?.semanticRole).toBeUndefined();
+    expect(byName.get('ct_value')?.semanticRole).toBeUndefined();
+
+    expect(shouldAutoEnableMetadataColumn(byName.get('coordinates')!)).toBe(false);
+    expect(shouldAutoEnableMetadataColumn(byName.get('lat_lon')!)).toBe(false);
+    expect(shouldAutoEnableMetadataColumn(byName.get('latitude')!)).toBe(false);
+    expect(shouldAutoEnableMetadataColumn(byName.get('longitude')!)).toBe(false);
+    expect(shouldAutoEnableMetadataColumn(byName.get('state')!)).toBe(true);
+    expect(shouldAutoEnableMetadataColumn(byName.get('ct_value')!)).toBe(true);
+
+    // Direct helper unit checks
+    expect(detectCoordinateColumn('gps', ['27.23°S, 153.10°E', '16.92°S, 145.77°E'])).toBe(true);
+    expect(detectCoordinateColumn('site_name', ['Brisbane', 'Sydney', 'Melbourne'])).toBe(false);
+  });
+
+  it('generates honest captions for decoupled ORF+Recombination strips, mutation density + gene focus, swimlanes, and cropped ancestral polarization', () => {
+    // 1. Decoupled ORF + Recombination strip with Mutations OFF
+    const capOrfRec = generateStructuredCaption({
+      tipCount: 40,
+      collapsedCladeCount: 0,
+      layoutMode: 'rectangular',
+      branchGeometry: 'orthogonal',
+      widthMm: 174,
+      heightMm: 130,
+      branchUnit: 'substitutions',
+      supportDisplayMode: 'node-dots',
+      supportType: 'bootstrap',
+      supportScale: '0-1',
+      supportThreshold: 0.7,
+      hasHpdBars: false,
+      palette: 'nature-editorial',
+      visibleTrackColumns: ['clade'],
+      branchMutationMode: 'off',
+      branchMutationFilter: 'nonsyn-aa',
+      branchMutationSynapomorphiesOnly: true,
+      branchMutationMaxPerBranch: 3,
+      genomeTrackMode: 'off',
+      showGenomeMap: true,
+      showGenomeMutations: false,
+      hasGff3Features: true,
+      recombinationCount: 16,
+      recombinationStyle: 'swimlanes',
+    });
+    expect(capOrfRec.text).toContain('GFF3 viral genome organization');
+    expect(capOrfRec.text).toContain('non-overlapping swimlanes');
+    expect(capOrfRec.text).not.toContain('lollipop');
+
+    // 2. Genome Mutation Density + Gene Focus ('S') + Outgroup Crop Polarization Notice
+    const capDensCrop = generateStructuredCaption({
+      tipCount: 24,
+      collapsedCladeCount: 0,
+      layoutMode: 'rectangular',
+      branchGeometry: 'orthogonal',
+      widthMm: 174,
+      heightMm: 130,
+      branchUnit: 'substitutions',
+      supportDisplayMode: 'node-dots',
+      supportType: 'bootstrap',
+      supportScale: '0-1',
+      supportThreshold: 0.7,
+      hasHpdBars: false,
+      palette: 'nature-editorial',
+      visibleTrackColumns: ['clade'],
+      branchMutationMode: 'major-clades',
+      branchMutationFilter: 'nonsyn-aa',
+      branchMutationSynapomorphiesOnly: true,
+      branchMutationMaxPerBranch: 3,
+      genomeTrackMode: 'lollipop-strip',
+      showGenomeMap: true,
+      showGenomeMutations: true,
+      genomeMutationStyle: 'density',
+      mutationGeneFilter: 'S',
+      hasGff3Features: true,
+      recombinationCount: 0,
+      isOutgroupCropped: true,
+    });
+    expect(capDensCrop.text).toContain('genome-wide mutation density profile');
+    expect(capDensCrop.text).toContain('within S');
+    expect(capDensCrop.text).toContain('without cropped context lineages');
   });
 });
 

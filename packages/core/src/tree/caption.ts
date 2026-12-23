@@ -12,6 +12,7 @@ import type {
   BranchMutationFilterMode,
   BranchUnit,
   EditorialPaletteId,
+  GenomeMutationDisplayStyle,
   GenomeTrackMode,
   MetadataTable,
   RecombinationDisplayStyle,
@@ -155,8 +156,13 @@ export interface FigureCaptionInput {
   readonly genomeLengthBp?: number | null;
   readonly genomeWindow?: readonly [number, number] | null;
   readonly hasGff3Features?: boolean;
+  readonly showGenomeMap?: boolean;
+  readonly showGenomeMutations?: boolean;
+  readonly genomeMutationStyle?: GenomeMutationDisplayStyle;
+  readonly mutationGeneFilter?: string | null;
   readonly recombinationCount?: number;
   readonly recombinationStyle?: RecombinationDisplayStyle;
+  readonly isOutgroupCropped?: boolean;
   readonly alignmentAlphabet?: AlignmentAlphabet;
   readonly compressLongBranches?: boolean;
   readonly truncatedBranchCount?: number;
@@ -517,14 +523,23 @@ export function generateStructuredCaption(input: FigureCaptionInput): Structured
 
   // 6. Genomics clause
   const showBranchMuts = Boolean(input.branchMutationMode && input.branchMutationMode !== 'off');
-  const showLollipop = input.genomeTrackMode === 'lollipop-strip' && input.layoutMode !== 'circular';
   const showSnp = input.genomeTrackMode === 'snp-matrix' && input.layoutMode !== 'circular';
+  const showStripMuts =
+    input.layoutMode !== 'circular' &&
+    !showSnp &&
+    (input.showGenomeMutations ?? input.genomeTrackMode === 'lollipop-strip');
+  const showStripOrfs =
+    input.layoutMode !== 'circular' &&
+    !showSnp &&
+    Boolean(input.hasGff3Features) &&
+    (input.showGenomeMap ?? input.genomeTrackMode === 'lollipop-strip');
   const isProtein = input.alignmentAlphabet === 'aa';
   const refNote = input.referenceTipName
     ? `, numbered relative to reference ${input.referenceTipName}`
     : '';
 
-  const recombCount = !isProtein && (showLollipop || showSnp) ? (input.recombinationCount ?? 0) : 0;
+  const recombCount =
+    !isProtein && input.layoutMode !== 'circular' ? (input.recombinationCount ?? 0) : 0;
   const recombStyle = input.recombinationStyle ?? 'intervals';
   const recombSentence =
     recombCount > 0
@@ -532,10 +547,16 @@ export function generateStructuredCaption(input: FigureCaptionInput): Structured
         ? ` Recombination breakpoint density across ${recombCount.toLocaleString('en-US')} event${recombCount === 1 ? '' : 's'} is plotted beneath the genome schematic as a Gaussian kernel profile with individual breakpoint rug ticks.`
         : recombStyle === 'breakpoints'
           ? ` Individual 5′ and 3′ recombination breakpoints across ${recombCount.toLocaleString('en-US')} event${recombCount === 1 ? '' : 's'} are plotted as stacked markers beneath the genome schematic.`
-          : ` Recombination intervals (n = ${recombCount.toLocaleString('en-US')}) are shown beneath the genome schematic.`
+          : recombStyle === 'swimlanes'
+            ? ` Recombination intervals (n = ${recombCount.toLocaleString('en-US')}) are packed into non-overlapping swimlanes beneath the genome schematic.`
+            : ` Recombination intervals (n = ${recombCount.toLocaleString('en-US')}) are shown beneath the genome schematic.`
+      : '';
+  const cropPolarizationNote =
+    input.isOutgroupCropped
+      ? ' Ancestral states were reconstructed on the focused subtree without cropped context lineages.'
       : '';
 
-  if (showBranchMuts || showLollipop) {
+  if (showBranchMuts || showStripMuts) {
     const scope =
       input.branchMutationMode === 'pinned'
         ? 'user-pinned internal branches'
@@ -551,6 +572,7 @@ export function generateStructuredCaption(input: FigureCaptionInput): Structured
     const ciDesc = input.branchMutationSynapomorphiesOnly
       ? ' (CI = 1.0 synapomorphies only)'
       : ' (including homoplasies)';
+    const geneFilterDesc = input.mutationGeneFilter ? ` within ${input.mutationGeneFilter}` : '';
     const capDesc = showBranchMuts
       ? `, capped at ${input.branchMutationMaxPerBranch} labels per branch`
       : '';
@@ -559,13 +581,18 @@ export function generateStructuredCaption(input: FigureCaptionInput): Structured
         ? ` (${input.genomeLengthBp.toLocaleString('en-US')} aa)`
         : ` (${(input.genomeLengthBp / 1000).toFixed(1)} kb)`
       : '';
-    const lollipopDesc = showLollipop
-      ? ` and mapped onto the ${isProtein ? 'protein' : input.hasGff3Features ? 'GFF3 ORF genome' : 'genome'} lollipop strip${lenDesc}`
-      : '';
+    const mutStyle = input.genomeMutationStyle ?? 'lollipops';
+    const stripStyleLabel =
+      mutStyle === 'density'
+        ? 'genome-wide mutation density profile'
+        : mutStyle === 'dots'
+          ? 'genome-wide stacked mutation markers'
+          : `${isProtein ? 'protein' : input.hasGff3Features ? 'GFF3 ORF genome' : 'genome'} lollipop strip`;
+    const stripDesc = showStripMuts ? ` and mapped onto the ${stripStyleLabel}${lenDesc}` : '';
     clauses.push({
       id: 'genomics',
       label: 'Mutations & genome track',
-      text: `Defining ${filterDesc} on ${scope} were reconstructed via ${fitchDesc}${ciDesc}${capDesc}${refNote}${lollipopDesc}.${recombSentence}`,
+      text: `Defining ${filterDesc}${geneFilterDesc} on ${scope} were reconstructed via ${fitchDesc}${ciDesc}${capDesc}${refNote}${stripDesc}.${cropPolarizationNote}${recombSentence}`,
     });
   } else if (showSnp) {
     const modeDesc = isProtein
@@ -581,11 +608,23 @@ export function generateStructuredCaption(input: FigureCaptionInput): Structured
           ? ` (${input.genomeLengthBp.toLocaleString('en-US')} aa alignment)`
           : ` (${(input.genomeLengthBp / 1000).toFixed(1)} kb genome)`
         : '';
-    const mapDesc = !isProtein && input.hasGff3Features ? ' aligned beneath the GFF3 ORF schematic' : '';
+    const mapDesc = !isProtein && input.hasGff3Features && input.showGenomeMap !== false ? ' aligned beneath the GFF3 ORF schematic' : '';
     clauses.push({
       id: 'genomics',
       label: 'Variant highlighter',
       text: `Per-tip ${modeDesc} variants relative to the alignment consensus are plotted across the ${isProtein ? 'protein variant' : 'SNP'} highlighter${winDesc}${refNote}${mapDesc}.${recombSentence}`,
+    });
+  } else if (showStripOrfs || recombCount > 0) {
+    const parts: string[] = [];
+    if (showStripOrfs) {
+      const lenDesc = input.genomeLengthBp ? ` (${(input.genomeLengthBp / 1000).toFixed(1)} kb)` : '';
+      parts.push(`The GFF3 viral genome organization${lenDesc} is displayed in the companion genome strip.`);
+    }
+    if (recombSentence) parts.push(recombSentence.trim());
+    clauses.push({
+      id: 'genomics',
+      label: 'Genome organization & recombination',
+      text: parts.join(' '),
     });
   }
 

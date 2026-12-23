@@ -882,6 +882,11 @@ export function buildOverviewInsetCompositeScene(
           showLegends: true,
           tracks: panelBTracks,
           branchMutationMode: panelBMutMode,
+          genomeTrackMode: 'off',
+          showSnpTrack: false,
+          showGenomeMap: false,
+          showGenomeMutations: false,
+          showRecombination: false,
           spotlight: null,
           panelLabel: null,
         })
@@ -954,6 +959,8 @@ export function buildOverviewInsetCompositeScene(
     genomeTrackMode: 'off',
     showSnpTrack: false,
     showGenomeMap: false,
+    showGenomeMutations: false,
+    showRecombination: false,
     showScaleBar: input.showScaleBar ?? true,
   });
 
@@ -1005,6 +1012,8 @@ export function buildOverviewInsetCompositeScene(
     genomeTrackMode: 'off',
     showSnpTrack: false,
     showGenomeMap: false,
+    showGenomeMutations: false,
+    showRecombination: false,
     showScaleBar: input.showScaleBar ?? true,
   });
 
@@ -1322,6 +1331,8 @@ export function buildSeparatePanelScenes(
     genomeTrackMode: 'off',
     showSnpTrack: false,
     showGenomeMap: false,
+    showGenomeMutations: false,
+    showRecombination: false,
     showScaleBar: input.showScaleBar ?? true,
   });
 
@@ -1385,6 +1396,8 @@ export function buildSeparatePanelScenes(
     genomeTrackMode: 'off',
     showSnpTrack: false,
     showGenomeMap: false,
+    showGenomeMutations: false,
+    showRecombination: false,
     showScaleBar: input.showScaleBar ?? true,
   });
 

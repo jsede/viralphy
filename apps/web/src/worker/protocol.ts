@@ -12,7 +12,7 @@ import type {
   RecombinationInterval,
   RootOptimizationObjective,
   RootOptimizationResult,
-  TempEstResult,
+  TemporalResult,
   TreeSearchMatch,
   TreeSourceFormat,
 } from '@viralphy/core';
@@ -28,7 +28,7 @@ export type WorkerRequestPayload =
   | { readonly type: 'ladderize'; readonly tree: PhyloTree; readonly direction: 'up' | 'down' }
   | { readonly type: 'extractSubtree'; readonly tree: PhyloTree; readonly cladeNodeIndex: number }
   | { readonly type: 'pruneTips'; readonly tree: PhyloTree; readonly tipIndices: readonly number[] }
-  | { readonly type: 'computeTempEst'; readonly tree: PhyloTree; readonly dateByTipName: Record<string, number> }
+  | { readonly type: 'computeTemporal'; readonly tree: PhyloTree; readonly dateByTipName: Record<string, number> }
   | {
       readonly type: 'optimizeBestFitRoot';
       readonly tree: PhyloTree;
@@ -70,7 +70,7 @@ export type WorkerResultMap = {
   ladderize: { readonly tree: PhyloTree };
   extractSubtree: { readonly tree: PhyloTree };
   pruneTips: { readonly tree: PhyloTree };
-  computeTempEst: { readonly tempEst: TempEstResult };
+  computeTemporal: { readonly temporal: TemporalResult };
   optimizeBestFitRoot: { readonly optimization: RootOptimizationResult };
   reconstructParsimony: { readonly parsimony: ParsimonyResult };
   searchTree: { readonly matches: readonly TreeSearchMatch[] };

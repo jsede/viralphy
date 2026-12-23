@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  computeTempEst,
+  computeTemporalRegression,
   parseFasta,
   parseGff3,
   parseMetadataTable,
@@ -47,12 +47,12 @@ describe('Built-in teaching demo datasets', () => {
     }
   });
 
-  it('produces a valid time-scaled TempEst regression on the Outbreak BEAST demo', () => {
+  it('produces a valid time-scaled Temporal regression on the Outbreak BEAST demo', () => {
     const demo = getBuiltInDemos().find((d) => d.id === 'outbreak-beast')!;
     const tree = parseTree(demo.treeText, demo.treeFormat);
     const meta = parseMetadataTable(demo.metadataText, tree);
     const dates = resolveTipDates(tree, meta);
-    const reg = computeTempEst(tree, dates);
+    const reg = computeTemporalRegression(tree, dates);
 
     expect(tree.tipCount).toBe(28);
     expect(reg.validPointCount).toBe(25);

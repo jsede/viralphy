@@ -907,7 +907,7 @@ export function pruneTips(
  * Non-destructive publication tip label formatter.
  * Transforms display text (optional metadata displayColumn, token extraction for GISAID/GenBank
  * pipes/slashes, underscore cleanup, optional metadata suffix) while leaving underlying `tree.names`
- * intact as immutable tipIds for metadata, FASTA, TempEst, search, Spotlight, and .vphy identity.
+ * intact as immutable tipIds for metadata, FASTA, Temporal, search, Spotlight, and .vphy identity.
  */
 export function formatTipDisplaySpans(
   rawTipName: string,

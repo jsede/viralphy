@@ -1,5 +1,5 @@
 /**
- * Live TempEst molecular clock engine:
+ * Live Temporal molecular clock engine:
  * - Root-to-tip OLS regression (slope / substitution rate, R^2, signed r, tMRCA x-intercept, RMSE, z-residuals)
  * - Exact O(N) analytical 1-click best-fit root optimization across all branches (max R^2 or min RMSE)
  */
@@ -8,16 +8,16 @@ import type {
   PhyloTree,
   RootOptimizationObjective,
   RootOptimizationResult,
-  TempEstPoint,
-  TempEstResult,
+  TemporalPoint,
+  TemporalResult,
 } from '../types.js';
 import { getPostorderIndices, getRootToTipDistances, rerootAtBranch, safeBranchLength } from '../tree/ops.js';
 
-export function computeTempEst(
+export function computeTemporalRegression(
   tree: PhyloTree,
   dateByTipName: Readonly<Record<string, number>>,
   outlierZThreshold = 2.2
-): TempEstResult {
+): TemporalResult {
   const distances = getRootToTipDistances(tree);
   const datedNodes: Array<{ nodeIndex: number; tipName: string; date: number; dist: number }> = [];
   const missingDateTips: string[] = [];
@@ -106,7 +106,7 @@ export function computeTempEst(
     m % 2 === 1 ? absDevs[(m - 1) >> 1]! : 0.5 * (absDevs[(m >> 1) - 1]! + absDevs[m >> 1]!);
   const robustScale = mad > 1e-12 ? 1.4826 * mad : rmse;
 
-  const points: TempEstPoint[] = new Array(m);
+  const points: TemporalPoint[] = new Array(m);
   for (let i = 0; i < m; i++) {
     const p = datedNodes[i]!;
     const pred = slope * p.date + intercept;
@@ -143,7 +143,7 @@ export function computeTempEst(
 }
 
 /**
- * Exact O(N) analytical TempEst Best-Fit Root Optimizer.
+ * Exact O(N) analytical Temporal Best-Fit Root Optimizer.
  * Evaluates every branch in the tree using rerooting moment DP and solves analytically for the
  * optimal split fraction x ∈ [0, L] along each branch, requiring positive evolutionary rate (slope > 0).
  */
@@ -169,7 +169,7 @@ export function optimizeBestFitRoot(
     }
   }
 
-  const initialReg = computeTempEst(tree, dateByTipName);
+  const initialReg = computeTemporalRegression(tree, dateByTipName);
   if (m < 3) {
     return {
       objective,
@@ -344,7 +344,7 @@ export function optimizeBestFitRoot(
   }
 
   const rerooted = rerootAtBranch(tree, bestChild, bestFrac);
-  const regression = computeTempEst(rerooted, dateByTipName);
+  const regression = computeTemporalRegression(rerooted, dateByTipName);
 
   return {
     objective,

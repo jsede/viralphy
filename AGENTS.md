@@ -50,7 +50,7 @@
 - **Tree Representation**: Flat parallel TypedArrays (`parent`, `firstChild`, `nextSibling`, `childCount`, `branchLength`, `isTip`) in preorder layout for O(N) traversals, zero-overhead Worker transfer, and sub-50ms parsing of 5,000+ tip trees.
 - **Edge-Case Branch Lengths**: Raw parsed branch lengths are preserved in `PhyloTree.branchLength` (including `0.0` and negative values from NJ/LS trees). Layout clamps negative branch lengths to `0` for visual non-backtracking while reporting a diagnostic warning in `TreeDiagnostics` so scientists are notified rather than silently misled.
 - **BEAST / NEXUS Annotations**: Parses `[&key=val,...]` comments on nodes and branches, extracting `posterior`, `height_95%_HPD={lo,hi}` (and `length_95%_HPD`, `rate_95%_HPD`), `height`, `height_median`, and arbitrary discrete/continuous traits (including quoted strings and `{a,b}` arrays), plus `Translate` blocks and quoted taxon labels with special characters.
-- **TempEst Clock Regression & Best-Fit Root**:
+- **Temporal Clock Regression & Best-Fit Root**:
   - Dates parsed from ISO (`YYYY-MM-DD`, `YYYY-MM`, `YYYY`) or decimal years accounting for exact leap-year day counts.
   - Root optimization scans all edges in O(N) using subtree moment sums, solving analytically for the optimal fractional placement along every branch for either `max-r2` (constrained to positive evolutionary rate `slope > 0`) or `min-rmse` (constrained to `slope > 0`).
 - **Fitch Parsimony Mutation Mapping (Delphy-inspired)**:
@@ -69,7 +69,7 @@
 viralphy/
 ├── AGENTS.md                   # Architecture rules, milestone gates, QA invariants
 ├── packages/
-│   ├── core/                   # Parsers, tree ops, TempEst math, Fitch parsimony mutations
+│   ├── core/                   # Parsers, tree ops, Temporal math, Fitch parsimony mutations
 │   ├── scene-graph/            # Frozen IR types, bundled TTF + fontkit measurer, layout engine
 │   ├── renderer-canvas/        # Canvas 2D renderer + rbush spatial index
 │   └── exporter-vector/        # SceneGraph -> PDFKit (TTF subsetted) + layered SVG 1.1 + PNG
@@ -87,7 +87,7 @@ viralphy/
 ## 4. Milestone Gates
 
 - **Gate 0**: `pnpm typecheck` passes across all workspace packages and `python3 qa/fixtures/generate_fixtures.py` generates all 4 torture-test fixtures deterministically (verified identical SHA-256 across runs).
-- **Gate 1**: Vitest unit test suite passes for all parsers (Newick, BEAST NEXUS, Auspice JSON, FASTA, GFF3, TSV/CSV metadata + fuzzy diagnostics, Recombination TSV), tree operations, TempEst regression + best-fit root, and Fitch parsimony NT/AA mutation mapping against all torture fixtures.
+- **Gate 1**: Vitest unit test suite passes for all parsers (Newick, BEAST NEXUS, Auspice JSON, FASTA, GFF3, TSV/CSV metadata + fuzzy diagnostics, Recombination TSV), tree operations, Temporal regression + best-fit root, and Fitch parsimony NT/AA mutation mapping against all torture fixtures.
 - **Gate 2**: Headless Node tests export PDFs + layered SVGs for all 4 fixtures and pass `pdffonts` (`emb: yes`, TrueType), `pdftotext` (100% verbatim visible tip & axis text), and `pypdf` (zero `/Image` XObjects).
 - **Gate 3**: Production `pnpm build` succeeds with relative `./` asset paths and strict `connect-src 'none'` CSP in `apps/web/dist/index.html`.
 - **Gate 4**: `bash qa/run_qa.sh` runs against the built production app served locally and passes:

@@ -15,7 +15,7 @@ import type {
   ResolvedSupportScale,
   SupportScale,
   SupportType,
-  TempEstResult,
+  TemporalResult,
   TreeSourceFormat,
 } from '../types.js';
 
@@ -403,7 +403,7 @@ export interface BranchUnitInference {
 
 /**
  * Unified heuristic + parser-metadata inference for branch-length units ('years' vs 'substitutions' vs 'unknown').
- * Shared across tree parsing, TempEstPanel, TopBar Time-Scaled guard, and SceneGraph calendar axis.
+ * Shared across tree parsing, TemporalPanel, TopBar Time-Scaled guard, and SceneGraph calendar axis.
  */
 export function inferBranchUnitFromArrays(params: {
   readonly sourceFormat: TreeSourceFormat;
@@ -500,13 +500,13 @@ export function inferBranchUnitFromArrays(params: {
 }
 
 /**
- * Refine branch-unit inference using TempEst root-to-tip regression when sampling dates are available.
+ * Refine branch-unit inference using Temporal root-to-tip regression when sampling dates are available.
  * Detects time-scaled trees (including plain Newick TreeTime trees whose slope is ~1.0 yr/yr)
  * while keeping substitution-rate ML trees (slope ~ 1e-4..1e-2 subs/site/yr) cleanly as 'substitutions'.
  */
 export function inferBranchUnit(
   tree: PhyloTree,
-  tempEst?: TempEstResult | null
+  temporal?: TemporalResult | null
 ): BranchUnitInference {
   const baseAnchor = tree.calendarAnchor ?? tree.maxTipDate;
   if (tree.branchUnit === 'years') {
@@ -518,11 +518,11 @@ export function inferBranchUnit(
     };
   }
 
-  if (tempEst && tempEst.validPointCount >= 2) {
+  if (temporal && temporal.validPointCount >= 2) {
     let maxDist = 0;
     let minDate = Infinity;
     let maxDate = -Infinity;
-    for (const p of tempEst.points) {
+    for (const p of temporal.points) {
       if (p.rootToTipDistance > maxDist) maxDist = p.rootToTipDistance;
       if (p.date < minDate) minDate = p.date;
       if (p.date > maxDate) maxDate = p.date;
@@ -536,14 +536,14 @@ export function inferBranchUnit(
       }
     }
     const slopeNearOne =
-      tempEst.slope >= 0.65 &&
-      tempEst.slope <= 1.65 &&
+      temporal.slope >= 0.65 &&
+      temporal.slope <= 1.65 &&
       maxDist >= 0.25 &&
       dateSpan > 0;
     const beastTimeScale =
       heightAnnotatedNodes >= 2 &&
       maxDist >= 0.4 &&
-      tempEst.slope >= 0.45 &&
+      temporal.slope >= 0.45 &&
       dateSpan > 0;
 
     if (slopeNearOne || beastTimeScale) {
@@ -552,7 +552,7 @@ export function inferBranchUnit(
         branchUnit: 'years',
         calendarAnchor: anchor,
         isTimeScaled: true,
-        reason: 'TempEst root-to-tip slope ~ 1.0 yr/yr',
+        reason: 'Temporal root-to-tip slope ~ 1.0 yr/yr',
       };
     }
   }

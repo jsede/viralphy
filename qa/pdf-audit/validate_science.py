@@ -2,7 +2,7 @@
 """
 Independent Python/NumPy scientific validation oracle for viralphy.
 
-Cross-checks TempEst root-to-tip OLS regression (slope, intercept, Pearson r,
+Cross-checks Temporal root-to-tip OLS regression (slope, intercept, Pearson r,
 R^2, tMRCA x-intercept, RMSE, robust MAD outlier z-scores, and flagged outlier
 tip names) using closed-form NumPy linear algebra so every numerical invariant
 is verified independently of TypeScript code to <= 1e-9 tolerance.

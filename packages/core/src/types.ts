@@ -210,7 +210,7 @@ export type RecombinationColorBy = 'fixed' | 'minor-parent' | 'recombinant' | 'm
  */
 export type GenomeMutationDisplayStyle = 'lollipops' | 'dots' | 'density';
 
-export interface TempEstPoint {
+export interface TemporalPoint {
   readonly nodeIndex: number;
   readonly tipName: string;
   /** Decimal calendar year */
@@ -223,8 +223,8 @@ export interface TempEstPoint {
   readonly isOutlier: boolean;
 }
 
-export interface TempEstResult {
-  readonly points: readonly TempEstPoint[];
+export interface TemporalResult {
+  readonly points: readonly TemporalPoint[];
   readonly missingDateTips: readonly string[];
   /** Evolutionary rate (substitutions per site per year) */
   readonly slope: number;
@@ -249,7 +249,7 @@ export interface RootOptimizationResult {
   readonly bestEdgeChildIndex: number;
   readonly bestEdgeFraction: number;
   readonly tree: PhyloTree;
-  readonly regression: TempEstResult;
+  readonly regression: TemporalResult;
   readonly evaluatedBranches: number;
 }
 
@@ -301,8 +301,8 @@ export interface ParsimonyResult {
   readonly rootVariableStates: Uint8Array;
 }
 
-export const VIRALPHY_VERSION = '0.9.0';
-export const VIRALPHY_BUILD_ID = 'v0.9.0-2026.12.22';
+export const VIRALPHY_VERSION = '0.9.1';
+export const VIRALPHY_BUILD_ID = 'v0.9.1-2026.12.23';
 export const JOURNAL_REGISTRY_REVISION = '2026-12-22.2';
 
 export type TreeLayoutMode = 'rectangular' | 'cladogram' | 'time-scaled' | 'circular';
@@ -834,7 +834,7 @@ export interface VphyViewState {
   readonly searchQuery: string;
   readonly selectedNodeId: number | null;
   readonly highlightedTipIds: readonly number[];
-  readonly showTempEstPanel: boolean;
+  readonly showTemporalPanel: boolean;
   readonly showCladeInspector: boolean;
 }
 

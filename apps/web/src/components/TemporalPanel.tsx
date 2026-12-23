@@ -3,10 +3,10 @@ import { Activity, Info, Scissors, Sparkles, X } from 'lucide-react';
 import { inferBranchUnit } from '@viralphy/core';
 import { useWorkbenchStore } from '../store/workbenchStore.js';
 
-export const TempEstPanel: React.FC = () => {
+export const TemporalPanel: React.FC = () => {
   const tree = useWorkbenchStore((s) => s.tree);
   const scene = useWorkbenchStore((s) => s.scene);
-  const tempEst = useWorkbenchStore((s) => s.tempEst);
+  const temporal = useWorkbenchStore((s) => s.temporal);
   const metadata = useWorkbenchStore((s) => s.metadata);
   const viewState = useWorkbenchStore((s) => s.viewState);
   const scopedCounts = useWorkbenchStore((s) => s.scopedCounts);
@@ -21,12 +21,12 @@ export const TempEstPanel: React.FC = () => {
   const [brushBox, setBrushBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
 
   const isTimeScaledTree = useMemo(() => {
-    if (!tree || !tempEst || tempEst.validPointCount < 2) return false;
+    if (!tree || !temporal || temporal.validPointCount < 2) return false;
     if (scene?.effectiveBranchUnit === 'years' || viewState.branchUnit === 'years') return true;
-    return inferBranchUnit(tree, tempEst).branchUnit === 'years';
-  }, [tree, tempEst, scene?.effectiveBranchUnit, viewState.branchUnit]);
+    return inferBranchUnit(tree, temporal).branchUnit === 'years';
+  }, [tree, temporal, scene?.effectiveBranchUnit, viewState.branchUnit]);
 
-  if (!viewState.showTempEstPanel) return null;
+  if (!viewState.showTemporalPanel) return null;
 
   const dateCandidates = metadata?.columns.filter((c) => c.kind === 'date' || c.name.toLowerCase().includes('date')) ?? [];
   const highlightedSet = new Set(viewState.highlightedTipIds);
@@ -44,11 +44,11 @@ export const TempEstPanel: React.FC = () => {
   let maxT = 1;
   let minD = 0;
   let maxD = 1;
-  if (tempEst && tempEst.points.length >= 2) {
-    minT = Math.min(...tempEst.points.map((p) => p.date));
-    maxT = Math.max(...tempEst.points.map((p) => p.date));
-    minD = Math.min(0, ...tempEst.points.map((p) => p.rootToTipDistance));
-    maxD = Math.max(...tempEst.points.map((p) => p.rootToTipDistance));
+  if (temporal && temporal.points.length >= 2) {
+    minT = Math.min(...temporal.points.map((p) => p.date));
+    maxT = Math.max(...temporal.points.map((p) => p.date));
+    minD = Math.min(0, ...temporal.points.map((p) => p.rootToTipDistance));
+    maxD = Math.max(...temporal.points.map((p) => p.rootToTipDistance));
     if (maxT - minT < 1e-6) maxT = minT + 1;
     if (maxD - minD < 1e-6) maxD = minD + 1;
     const tPad = (maxT - minT) * 0.06;
@@ -70,7 +70,7 @@ export const TempEstPanel: React.FC = () => {
   };
 
   const handleBrushStart = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (!tempEst || tempEst.points.length === 0) return;
+    if (!temporal || temporal.points.length === 0) return;
     const pt = toSvgCoords(e);
     setBrushBox({ x0: pt.x, y0: pt.y, x1: pt.x, y1: pt.y });
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -83,14 +83,14 @@ export const TempEstPanel: React.FC = () => {
   };
 
   const handleBrushEnd = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (!brushBox || !tempEst) return;
+    if (!brushBox || !temporal) return;
     const minX = Math.min(brushBox.x0, brushBox.x1);
     const maxX = Math.max(brushBox.x0, brushBox.x1);
     const minY = Math.min(brushBox.y0, brushBox.y1);
     const maxY = Math.max(brushBox.y0, brushBox.y1);
     if (maxX - minX > 4 || maxY - minY > 4) {
       const selected: number[] = [];
-      for (const p of tempEst.points) {
+      for (const p of temporal.points) {
         const px = mapX(p.date);
         const py = mapY(p.rootToTipDistance);
         if (px >= minX && px <= maxX && py >= minY && py <= maxY) {
@@ -107,19 +107,19 @@ export const TempEstPanel: React.FC = () => {
     }
   };
 
-  const outlierIds = tempEst ? tempEst.points.filter((p) => p.isOutlier).map((p) => p.nodeIndex) : [];
+  const outlierIds = temporal ? temporal.points.filter((p) => p.isOutlier).map((p) => p.nodeIndex) : [];
   const canPruneOutliers = Boolean(tree && outlierIds.length > 0 && tree.tipCount - outlierIds.length >= 2);
 
   return (
     <section
-      className={`tempest-panel ${isTimeScaledTree ? 'has-notice' : ''}`}
-      data-testid="tempest-panel"
-      aria-label="TempEst Root-to-Tip Clock Regression"
+      className={`temporal-panel ${isTimeScaledTree ? 'has-notice' : ''}`}
+      data-testid="temporal-panel"
+      aria-label="Temporal Root-to-Tip Clock Regression"
     >
       <div className="panel-header">
         <div className="panel-header-title">
           <Activity size={13} color="#0072B2" />
-          <span>TempEst Root-to-Tip Regression</span>
+          <span>Temporal Root-to-Tip Regression</span>
           <span style={{ fontWeight: 400, color: 'var(--ink-muted)', fontSize: 11 }}>
             Drag on scatter plot to brush &amp; highlight tips on tree
           </span>
@@ -176,7 +176,7 @@ export const TempEstPanel: React.FC = () => {
             data-testid="btn-best-fit-r2"
             className="btn btn-xs btn-primary"
             onClick={() => void runBestFitRoot('max-r2')}
-            disabled={!tempEst || tempEst.validPointCount < 3 || busy}
+            disabled={!temporal || temporal.validPointCount < 3 || busy}
           >
             <Sparkles size={11} /> Best-Fit Root (Max R²)
           </button>
@@ -186,15 +186,15 @@ export const TempEstPanel: React.FC = () => {
             data-testid="btn-best-fit-rmse"
             className="btn btn-xs"
             onClick={() => void runBestFitRoot('min-rmse')}
-            disabled={!tempEst || tempEst.validPointCount < 3 || busy}
+            disabled={!temporal || temporal.validPointCount < 3 || busy}
           >
             Min RMSE
           </button>
 
           <button
             className="btn btn-xs"
-            onClick={() => updateViewState({ showTempEstPanel: false })}
-            aria-label="Close TempEst panel"
+            onClick={() => updateViewState({ showTemporalPanel: false })}
+            aria-label="Close Temporal panel"
           >
             <X size={12} />
           </button>
@@ -202,7 +202,7 @@ export const TempEstPanel: React.FC = () => {
       </div>
 
       {isTimeScaledTree && (
-        <div className="tempest-notice" data-testid="tempest-timescaled-notice" role="status">
+        <div className="temporal-notice" data-testid="temporal-timescaled-notice" role="status">
           <Info size={12} style={{ flexShrink: 0 }} />
           <span>
             Time-scaled tree detected (branch lengths appear to be in years; slope ~ 1.0 yr/yr). Load a genetic-distance ML tree to estimate substitution rate.
@@ -210,14 +210,14 @@ export const TempEstPanel: React.FC = () => {
         </div>
       )}
 
-      <div className="tempest-body">
-        {!tempEst || tempEst.validPointCount < 2 ? (
+      <div className="temporal-body">
+        {!temporal || temporal.validPointCount < 2 ? (
           <div style={{ padding: 16, color: 'var(--ink-muted)' }}>
             Fewer than 2 tips have parseable sampling dates (`YYYY-MM-DD`, `YYYY-MM`, `YYYY`, or decimal year) in labels or metadata.
           </div>
         ) : (
           <>
-            <div className="tempest-chart-wrap">
+            <div className="temporal-chart-wrap">
               <svg
                 ref={svgRef}
                 viewBox={`0 0 ${W} ${H}`}
@@ -267,8 +267,8 @@ export const TempEstPanel: React.FC = () => {
 
                 {/* OLS regression line */}
                 {(() => {
-                  const y1 = tempEst.slope * minT + tempEst.intercept;
-                  const y2 = tempEst.slope * maxT + tempEst.intercept;
+                  const y1 = temporal.slope * minT + temporal.intercept;
+                  const y2 = temporal.slope * maxT + temporal.intercept;
                   return (
                     <line
                       x1={mapX(minT)}
@@ -283,7 +283,7 @@ export const TempEstPanel: React.FC = () => {
                 })()}
 
                 {/* Scatter points */}
-                {tempEst.points.map((p) => {
+                {temporal.points.map((p) => {
                   const isHi = highlightedSet.has(p.nodeIndex);
                   const fill = isHi ? '#E69F00' : p.isOutlier ? '#D55E00' : '#0072B2';
                   return (
@@ -317,37 +317,37 @@ export const TempEstPanel: React.FC = () => {
               </svg>
             </div>
 
-            <div className="tempest-stats">
+            <div className="temporal-stats">
               <div className="stat-grid">
                 <div className="stat-cell">
                   <div className="stat-label">R² (Clock)</div>
-                  <div className="stat-val" data-testid="tempest-r2">
-                    {tempEst.rSquared.toFixed(4)}
+                  <div className="stat-val" data-testid="temporal-r2">
+                    {temporal.rSquared.toFixed(4)}
                   </div>
                 </div>
                 <div className="stat-cell">
                   <div className="stat-label">Rate (Slope)</div>
-                  <div className="stat-val" data-testid="tempest-rate">
-                    {Math.abs(tempEst.slope) < 0.01 ? tempEst.slope.toExponential(2) : tempEst.slope.toFixed(4)}
+                  <div className="stat-val" data-testid="temporal-rate">
+                    {Math.abs(temporal.slope) < 0.01 ? temporal.slope.toExponential(2) : temporal.slope.toFixed(4)}
                     <span className="stat-unit">{isTimeScaledTree ? 'yr/yr' : 'subs/site/yr'}</span>
                   </div>
                 </div>
                 <div className="stat-cell">
                   <div className="stat-label">tMRCA</div>
                   <div className="stat-val">
-                    {Number.isFinite(tempEst.tmrca) ? tempEst.tmrca.toFixed(2) : 'NA'}
+                    {Number.isFinite(temporal.tmrca) ? temporal.tmrca.toFixed(2) : 'NA'}
                   </div>
                 </div>
                 <div className="stat-cell">
                   <div className="stat-label">RMSE</div>
                   <div className="stat-val">
-                    {tempEst.rmse < 0.01 ? tempEst.rmse.toExponential(2) : tempEst.rmse.toFixed(4)}
+                    {temporal.rmse < 0.01 ? temporal.rmse.toExponential(2) : temporal.rmse.toFixed(4)}
                   </div>
                 </div>
               </div>
-              <div style={{ fontSize: 11, color: 'var(--ink-muted)' }} data-testid="tempest-dated-summary">
+              <div style={{ fontSize: 11, color: 'var(--ink-muted)' }} data-testid="temporal-dated-summary">
                 Dated: <strong className="mono">{scopedCounts.active.datedTips}/{scopedCounts.active.totalTips}</strong> · Missing:{' '}
-                <strong className="mono">{tempEst.missingDateTips.length}</strong> · Outliers:{' '}
+                <strong className="mono">{temporal.missingDateTips.length}</strong> · Outliers:{' '}
                 <strong className="mono" style={{ color: outlierIds.length > 0 ? '#D55E00' : undefined }}>
                   {outlierIds.length}
                 </strong>

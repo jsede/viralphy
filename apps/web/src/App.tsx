@@ -5,7 +5,7 @@ import { useWorkbenchStore } from './store/workbenchStore.js';
 import { TopBar } from './components/TopBar.js';
 import { LeftSidebar } from './components/LeftSidebar.js';
 import { TreeViewport } from './components/TreeViewport.js';
-import { TempEstPanel } from './components/TempEstPanel.js';
+import { TemporalPanel } from './components/TemporalPanel.js';
 import { CladeInspector } from './components/CladeInspector.js';
 import { DropOverlay } from './components/DropOverlay.js';
 
@@ -177,7 +177,7 @@ export const App: React.FC = () => {
         <LeftSidebar />
         <div className="center-column">
           <TreeViewport />
-          <TempEstPanel />
+          <TemporalPanel />
         </div>
         <CladeInspector />
       </main>

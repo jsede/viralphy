@@ -20,7 +20,7 @@ export interface BuiltInDemoDataset {
   readonly defaultPreset: JournalPresetId;
   readonly defaultTracks: readonly VphyTrackConfig[];
   readonly defaultColorBranchesBy: string | null;
-  readonly openTempEst: boolean;
+  readonly openTemporal: boolean;
   readonly openCladeInspector: boolean;
 }
 
@@ -187,7 +187,7 @@ function buildOutbreakBeastDemo(): BuiltInDemoDataset {
       { column: 'ct_value', visible: true, kind: 'continuous', palette: 'YlGnBu' },
     ],
     defaultColorBranchesBy: 'host',
-    openTempEst: true,
+    openTemporal: true,
     openCladeInspector: false,
   };
 }
@@ -279,7 +279,7 @@ function buildWildlifeParamyxoDemo(): BuiltInDemoDataset {
       { column: 'aa_identity_pct', visible: true, kind: 'continuous', palette: 'Blues' },
     ],
     defaultColorBranchesBy: 'genus',
-    openTempEst: false,
+    openTemporal: false,
     openCladeInspector: true,
   };
 }
@@ -506,7 +506,7 @@ function buildRecombViralDemo(): BuiltInDemoDataset {
       { column: 'recombinant', visible: true, kind: 'categorical' },
     ],
     defaultColorBranchesBy: 'clade',
-    openTempEst: false,
+    openTemporal: false,
     openCladeInspector: true,
   };
 }

@@ -3064,6 +3064,13 @@ test.describe('viralphy Milestone 4 & v0.6 Figure Studio Autonomous E2E, Zero-Eg
     expect(densSwimSummary.geneMutationCounts.map((g) => g.gene)).toEqual(
       expect.arrayContaining(['ORF1a', 'ORF1b', 'S', 'N'])
     );
+    const densAxisTexts = await page.evaluate(() =>
+      ((window as unknown as { __DEBUG_SCENE__?: { visibleAxisTexts?: string[] } }).__DEBUG_SCENE__?.visibleAxisTexts ?? [])
+    );
+    expect(densAxisTexts).toContain('Genome Map, Mutation Density & Recombination');
+    expect(densAxisTexts).toContain('Recombination');
+    expect(densAxisTexts.some((t) => t.includes('16 recomb'))).toBe(true);
+    expect(densAxisTexts.some((t) => t.includes('16 events') && t.includes('8 lanes'))).toBe(true);
 
     await page.screenshot({ path: resolve(OUT_DIR, 'ui_v09_mutations_density_swimlanes.png') });
     exportRecords.push(

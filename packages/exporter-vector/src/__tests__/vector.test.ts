@@ -3523,9 +3523,25 @@ with zipfile.ZipFile(sys.argv[1], 'r') as zf:
         expect(overlaps).toBe(false);
       }
     }
-    // Recombination swimlanes pack onto multiple distinct non-overlapping horizontal lanes!
+    // Recombination swimlanes pack onto multiple distinct non-overlapping horizontal lanes
+    // with comfortable ~half-ORF bar height (~5.4 pt vs 9.4–11 pt ORF bars) and dedicated Recombination sub-header!
     const laneRects = decGenome.nodes.filter((n) => n.kind === 'rect' && n.id.startsWith('lollipop-recomb-lane-'));
     expect(laneRects.length).toBe(overlappingRecomb.length);
+    for (const lr of laneRects) {
+      const h = lr.bbox.maxY - lr.bbox.minY;
+      expect(h).toBeGreaterThanOrEqual(5.0);
+      expect(h).toBeLessThanOrEqual(5.6);
+    }
+    const decStripTitle = decGenome.nodes.find((n) => n.kind === 'text' && n.id === 'lollipop-strip-title');
+    const decStripSub = decGenome.nodes.find((n) => n.kind === 'text' && n.id === 'lollipop-strip-sub');
+    const decRecombTitle = decGenome.nodes.find((n) => n.kind === 'text' && n.id === 'lollipop-recomb-title');
+    const decRecombSub = decGenome.nodes.find((n) => n.kind === 'text' && n.id === 'lollipop-recomb-sub');
+    expect(decStripTitle?.kind === 'text' ? decStripTitle.text : '').toBe('Genome Map & Recombination');
+    expect(decStripSub?.kind === 'text' ? decStripSub.text : '').toContain('11 ORFs');
+    expect(decStripSub?.kind === 'text' ? decStripSub.text : '').toContain('7 recomb');
+    expect(decRecombTitle?.kind === 'text' ? decRecombTitle.text : '').toBe('Recombination');
+    expect(decRecombSub?.kind === 'text' ? decRecombSub.text : '').toContain('7 events');
+
     const distinctLaneYs = new Set(laneRects.map((r) => Math.round(r.bbox.minY * 10)));
     expect(distinctLaneYs.size).toBeGreaterThanOrEqual(3);
     // No two bars on the same swimlane overlap horizontally!
@@ -3551,7 +3567,7 @@ with zipfile.ZipFile(sys.argv[1], 'r') as zf:
       layoutMode: 'rectangular',
       journalPreset: 'double-column',
       widthMm: 174,
-      heightMm: 145,
+      heightMm: 155,
       genomeTrackMode: 'lollipop-strip',
       showGenomeMap: true,
       showGenomeMutations: true,
@@ -3570,6 +3586,12 @@ with zipfile.ZipFile(sys.argv[1], 'r') as zf:
       expect.arrayContaining(['ORF1a', 'ORF1b', 'S', 'N'])
     );
     const stratGenome = stratifiedScene.layers.find((l) => l.name === 'genome-map')!;
+    const stratTitle = stratGenome.nodes.find((n) => n.kind === 'text' && n.id === 'lollipop-strip-title');
+    const stratSub = stratGenome.nodes.find((n) => n.kind === 'text' && n.id === 'lollipop-strip-sub');
+    expect(stratTitle?.kind === 'text' ? stratTitle.text : '').toBe('Genome Map, Mutations & Recombination');
+    expect(stratSub?.kind === 'text' ? stratSub.text : '').toContain('7 recomb');
+    expect(stratGenome.nodes.some((n) => n.kind === 'text' && n.id === 'lollipop-recomb-title')).toBe(true);
+
     const stratSites = stratGenome.nodes
       .filter((n) => n.kind === 'circle' && n.id.startsWith('lollipop-dot-') && n.meta?.genomeSite)
       .map((n) => n.meta!.genomeSite!);
@@ -3596,7 +3618,7 @@ with zipfile.ZipFile(sys.argv[1], 'r') as zf:
       layoutMode: 'rectangular',
       journalPreset: 'double-column',
       widthMm: 174,
-      heightMm: 145,
+      heightMm: 155,
       genomeTrackMode: 'lollipop-strip',
       showGenomeMap: true,
       showGenomeMutations: true,
@@ -3608,6 +3630,13 @@ with zipfile.ZipFile(sys.argv[1], 'r') as zf:
     });
     expect(densityScene.displayedStripMutations).toBe(densityScene.totalQualifyingStripMutations);
     const densGenome = densityScene.layers.find((l) => l.name === 'genome-map')!;
+    const densTitle = densGenome.nodes.find((n) => n.kind === 'text' && n.id === 'lollipop-strip-title');
+    const densSub = densGenome.nodes.find((n) => n.kind === 'text' && n.id === 'lollipop-strip-sub');
+    expect(densTitle?.kind === 'text' ? densTitle.text : '').toBe(
+      'Genome Map, Mutation Density & Recombination'
+    );
+    expect(densSub?.kind === 'text' ? densSub.text : '').toContain('7 recomb');
+    expect(densGenome.nodes.some((n) => n.kind === 'text' && n.id === 'lollipop-recomb-title')).toBe(true);
     expect(densGenome.nodes.some((n) => n.kind === 'rect' && n.id.startsWith('mut-dens-bin-'))).toBe(true);
     expect(densGenome.nodes.some((n) => n.kind === 'path' && n.id === 'mut-dens-area')).toBe(true);
     expect(densGenome.nodes.some((n) => n.kind === 'path' && n.id === 'mut-dens-curve')).toBe(true);
@@ -3620,7 +3649,7 @@ with zipfile.ZipFile(sys.argv[1], 'r') as zf:
     expect(densAudit.passed).toBe(true);
     expect(densAudit.imageXObjectCount).toBe(0);
 
-    // 4. Dense Mutations — Dots beeswarm + Per-Gene Focus Filter ('S')
+    // 4. Dense Mutations — Dots beeswarm + Per-Gene Focus Filter ('S') + standalone Recombination-only header check
     const dotsSpikeScene = buildSceneGraph({
       tree,
       metadata: meta,
@@ -3641,14 +3670,44 @@ with zipfile.ZipFile(sys.argv[1], 'r') as zf:
       tracks,
       showLegends: true,
     });
-    const spikeDots = dotsSpikeScene.layers
-      .find((l) => l.name === 'genome-map')!
-      .nodes.filter((n) => n.kind === 'circle' && n.id.startsWith('lollipop-dot-'));
+    const dotsGenome = dotsSpikeScene.layers.find((l) => l.name === 'genome-map')!;
+    const dotsTitle = dotsGenome.nodes.find((n) => n.kind === 'text' && n.id === 'lollipop-strip-title');
+    expect(dotsTitle?.kind === 'text' ? dotsTitle.text : '').toBe('Genome Map & Mutations');
+    expect(dotsGenome.nodes.some((n) => n.kind === 'text' && n.id === 'lollipop-recomb-title')).toBe(false);
+    const spikeDots = dotsGenome.nodes.filter((n) => n.kind === 'circle' && n.id.startsWith('lollipop-dot-'));
     expect(spikeDots.length).toBeGreaterThanOrEqual(30);
     // Every plotted dot is inside Spike (21563..25384) and geneMutationCounts still preserves all genes!
     expect(spikeDots.every((d) => (d.meta?.genomeSite ?? 0) >= 21563 && (d.meta?.genomeSite ?? 0) <= 25384)).toBe(true);
     expect((dotsSpikeScene.geneMutationCounts ?? []).length).toBeGreaterThanOrEqual(4);
     assertGeometryInvariants(extractDebugSceneSnapshot(dotsSpikeScene), 'dense_mutations_dots_spike', ['clade', 'recombinant']);
+
+    // 5. Recombination-only standalone strip (ORFs OFF, Mutations OFF) has top title 'Recombination' and no duplicate sub-header
+    const recombOnlyScene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      alignment: aln,
+      features,
+      recombination: overlappingRecomb,
+      parsimony,
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      widthMm: 174,
+      heightMm: 135,
+      genomeTrackMode: 'off',
+      showGenomeMap: false,
+      showGenomeMutations: false,
+      showRecombination: true,
+      recombinationStyle: 'swimlanes',
+      tracks,
+      showLegends: true,
+    });
+    const recOnlyGenome = recombOnlyScene.layers.find((l) => l.name === 'genome-map')!;
+    const recOnlyTitle = recOnlyGenome.nodes.find((n) => n.kind === 'text' && n.id === 'lollipop-strip-title');
+    const recOnlySub = recOnlyGenome.nodes.find((n) => n.kind === 'text' && n.id === 'lollipop-strip-sub');
+    expect(recOnlyTitle?.kind === 'text' ? recOnlyTitle.text : '').toBe('Recombination');
+    expect(recOnlySub?.kind === 'text' ? recOnlySub.text : '').toContain('7 events');
+    expect(recOnlyGenome.nodes.some((n) => n.kind === 'text' && n.id === 'lollipop-recomb-title')).toBe(false);
+    assertGeometryInvariants(extractDebugSceneSnapshot(recombOnlyScene), 'recomb_only_swimlanes', ['clade', 'recombinant']);
   });
 });
 

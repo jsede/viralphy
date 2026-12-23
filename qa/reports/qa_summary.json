@@ -16,10 +16,10 @@
       "v09_eid_separate_panels.zip"
     ],
     "benchmark5000Tips": {
-      "workerParseMs": 150.8,
-      "layoutMs": 56.5,
+      "workerParseMs": 97.6,
+      "layoutMs": 52.4,
       "panZoomMedianFrameMs": 16.6,
-      "panZoomP95FrameMs": 20.2
+      "panZoomP95FrameMs": 17
     },
     "exports": [
       {
@@ -504,7 +504,7 @@
         "treeWidthPt": 746.32,
         "visibleTipLabels": 24,
         "visibleCladeBrackets": 0,
-        "visibleAxisLabels": 10,
+        "visibleAxisLabels": 12,
         "visibleTrackHeaders": 0,
         "visibleLegendTexts": 12
       },
@@ -718,9 +718,9 @@
         "resolvedTipLabelMode": "all",
         "effectiveBranchStrokePt": 0.65,
         "treeWidthPt": 306.24,
-        "visibleTipLabels": 20,
+        "visibleTipLabels": 14,
         "visibleCladeBrackets": 0,
-        "visibleAxisLabels": 10,
+        "visibleAxisLabels": 12,
         "visibleTrackHeaders": 4,
         "visibleLegendTexts": 24
       },
@@ -745,9 +745,9 @@
         "resolvedTipLabelMode": "all",
         "effectiveBranchStrokePt": 0.65,
         "treeWidthPt": 306.24,
-        "visibleTipLabels": 20,
+        "visibleTipLabels": 14,
         "visibleCladeBrackets": 0,
-        "visibleAxisLabels": 10,
+        "visibleAxisLabels": 12,
         "visibleTrackHeaders": 4,
         "visibleLegendTexts": 24
       },
@@ -774,7 +774,7 @@
         "treeWidthPt": 306.24,
         "visibleTipLabels": 20,
         "visibleCladeBrackets": 0,
-        "visibleAxisLabels": 9,
+        "visibleAxisLabels": 11,
         "visibleTrackHeaders": 4,
         "visibleLegendTexts": 24
       },
@@ -801,7 +801,7 @@
         "treeWidthPt": 306.24,
         "visibleTipLabels": 20,
         "visibleCladeBrackets": 0,
-        "visibleAxisLabels": 9,
+        "visibleAxisLabels": 11,
         "visibleTrackHeaders": 4,
         "visibleLegendTexts": 22
       }
@@ -994,7 +994,7 @@
       "resolvedTipLabelMode": "all",
       "effectiveBranchStrokePt": 0.72,
       "treeWidthPt": 746.32,
-      "pdfBytes": 41409,
+      "pdfBytes": 42046,
       "fonts": [
         {
           "name": "BZZZZZ+LiberationSans",
@@ -1014,13 +1014,13 @@
         }
       ],
       "imageXObjectCount": 0,
-      "expectedTextCount": 92,
+      "expectedTextCount": 94,
       "missingTextCount": 0,
       "requiredTrackHeaderCount": 0,
       "missingTrackHeaders": [],
-      "ssim": 0.98783,
+      "ssim": 0.98728,
       "ssimPassed": true,
-      "meanAbsDiffRgb": 0.893,
+      "meanAbsDiffRgb": 0.927,
       "resolutionPx": [
         3508,
         2481
@@ -1258,7 +1258,7 @@
       "resolvedTipLabelMode": "clade-brackets",
       "effectiveBranchStrokePt": 0.646,
       "treeWidthPt": 435.79,
-      "pdfBytes": 73465,
+      "pdfBytes": 73976,
       "fonts": [
         {
           "name": "BZZZZZ+LiberationSans",
@@ -1282,9 +1282,9 @@
       "missingTextCount": 0,
       "requiredTrackHeaderCount": 0,
       "missingTrackHeaders": [],
-      "ssim": 0.984,
+      "ssim": 0.98358,
       "ssimPassed": true,
-      "meanAbsDiffRgb": 1.263,
+      "meanAbsDiffRgb": 1.287,
       "resolutionPx": [
         2056,
         1477
@@ -1854,51 +1854,7 @@
       "resolvedTipLabelMode": "all",
       "effectiveBranchStrokePt": 0.65,
       "treeWidthPt": 306.24,
-      "pdfBytes": 38105,
-      "fonts": [
-        {
-          "name": "BZZZZZ+LiberationSans",
-          "type": "CID TrueType",
-          "encoding": "Identity-H",
-          "emb": "yes",
-          "sub": "yes",
-          "uni": "yes"
-        },
-        {
-          "name": "CZZZZZ+LiberationSans-Bold",
-          "type": "CID TrueType",
-          "encoding": "Identity-H",
-          "emb": "yes",
-          "sub": "yes",
-          "uni": "yes"
-        }
-      ],
-      "imageXObjectCount": 0,
-      "expectedTextCount": 55,
-      "missingTextCount": 0,
-      "requiredTrackHeaderCount": 4,
-      "missingTrackHeaders": [],
-      "ssim": 0.97893,
-      "ssimPassed": true,
-      "meanAbsDiffRgb": 1.619,
-      "resolutionPx": [
-        2056,
-        1831
-      ],
-      "renderedPng": "qa/reports/render_300dpi_v09_decoupled_orfs_recomb_only_174mm.png",
-      "errors": []
-    },
-    {
-      "slug": "v09_mutations_density_recomb_swimlanes_174mm",
-      "passed": true,
-      "widthMm": 174,
-      "heightMm": 155,
-      "layoutMode": "rectangular",
-      "journalPreset": "double-column",
-      "resolvedTipLabelMode": "all",
-      "effectiveBranchStrokePt": 0.65,
-      "treeWidthPt": 306.24,
-      "pdfBytes": 48202,
+      "pdfBytes": 38415,
       "fonts": [
         {
           "name": "BZZZZZ+LiberationSans",
@@ -1922,9 +1878,53 @@
       "missingTextCount": 0,
       "requiredTrackHeaderCount": 4,
       "missingTrackHeaders": [],
-      "ssim": 0.97384,
+      "ssim": 0.97716,
       "ssimPassed": true,
-      "meanAbsDiffRgb": 1.972,
+      "meanAbsDiffRgb": 1.707,
+      "resolutionPx": [
+        2056,
+        1831
+      ],
+      "renderedPng": "qa/reports/render_300dpi_v09_decoupled_orfs_recomb_only_174mm.png",
+      "errors": []
+    },
+    {
+      "slug": "v09_mutations_density_recomb_swimlanes_174mm",
+      "passed": true,
+      "widthMm": 174,
+      "heightMm": 155,
+      "layoutMode": "rectangular",
+      "journalPreset": "double-column",
+      "resolvedTipLabelMode": "all",
+      "effectiveBranchStrokePt": 0.65,
+      "treeWidthPt": 306.24,
+      "pdfBytes": 48717,
+      "fonts": [
+        {
+          "name": "BZZZZZ+LiberationSans",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        },
+        {
+          "name": "CZZZZZ+LiberationSans-Bold",
+          "type": "CID TrueType",
+          "encoding": "Identity-H",
+          "emb": "yes",
+          "sub": "yes",
+          "uni": "yes"
+        }
+      ],
+      "imageXObjectCount": 0,
+      "expectedTextCount": 59,
+      "missingTextCount": 0,
+      "requiredTrackHeaderCount": 4,
+      "missingTrackHeaders": [],
+      "ssim": 0.97179,
+      "ssimPassed": true,
+      "meanAbsDiffRgb": 2.051,
       "resolutionPx": [
         2056,
         1831
@@ -2030,7 +2030,7 @@
       "resolvedTipLabelMode": "all",
       "effectiveBranchStrokePt": 0.65,
       "treeWidthPt": 306.24,
-      "pdfBytes": 46224,
+      "pdfBytes": 46842,
       "fonts": [
         {
           "name": "BZZZZZ+LiberationSans",
@@ -2050,13 +2050,13 @@
         }
       ],
       "imageXObjectCount": 0,
-      "expectedTextCount": 86,
+      "expectedTextCount": 82,
       "missingTextCount": 0,
       "requiredTrackHeaderCount": 4,
       "missingTrackHeaders": [],
-      "ssim": 0.96799,
+      "ssim": 0.96778,
       "ssimPassed": true,
-      "meanAbsDiffRgb": 2.497,
+      "meanAbsDiffRgb": 2.429,
       "resolutionPx": [
         2056,
         1536
@@ -2074,7 +2074,7 @@
       "resolvedTipLabelMode": "all",
       "effectiveBranchStrokePt": 0.65,
       "treeWidthPt": 306.24,
-      "pdfBytes": 47144,
+      "pdfBytes": 47636,
       "fonts": [
         {
           "name": "BZZZZZ+LiberationSans",
@@ -2094,13 +2094,13 @@
         }
       ],
       "imageXObjectCount": 0,
-      "expectedTextCount": 86,
+      "expectedTextCount": 82,
       "missingTextCount": 0,
       "requiredTrackHeaderCount": 4,
       "missingTrackHeaders": [],
-      "ssim": 0.96942,
+      "ssim": 0.97025,
       "ssimPassed": true,
-      "meanAbsDiffRgb": 2.414,
+      "meanAbsDiffRgb": 2.269,
       "resolutionPx": [
         2056,
         1536
@@ -2343,11 +2343,11 @@
     },
     {
       "file": "qa/reports/proofs/ml_outbreak_205_lineage_mutations_174mm.pdf",
-      "bytes": 73465
+      "bytes": 73976
     },
     {
       "file": "qa/reports/proofs/ml_outbreak_205_lineage_mutations_174mm.svg",
-      "bytes": 147432
+      "bytes": 147453
     },
     {
       "file": "qa/reports/proofs/ml_outbreak_205_circular_rings_174mm.pdf",
@@ -2375,11 +2375,11 @@
     },
     {
       "file": "qa/reports/proofs/demo3_recomb_multitier_lollipops_174mm.pdf",
-      "bytes": 41409
+      "bytes": 42046
     },
     {
       "file": "qa/reports/proofs/demo3_recomb_multitier_lollipops_174mm.svg",
-      "bytes": 53869
+      "bytes": 54294
     },
     {
       "file": "qa/reports/proofs/v07_iqtree_protein_panel_a_174mm.pdf",
@@ -2451,35 +2451,35 @@
     },
     {
       "file": "qa/reports/proofs/v09_recomb_breakpoints_dots_174mm.pdf",
-      "bytes": 47144
+      "bytes": 47636
     },
     {
       "file": "qa/reports/proofs/v09_recomb_breakpoints_dots_174mm.svg",
-      "bytes": 79355
+      "bytes": 77850
     },
     {
       "file": "qa/reports/proofs/v09_recomb_breakpoint_density_174mm.pdf",
-      "bytes": 46224
+      "bytes": 46842
     },
     {
       "file": "qa/reports/proofs/v09_recomb_breakpoint_density_174mm.svg",
-      "bytes": 81806
+      "bytes": 80340
     },
     {
       "file": "qa/reports/proofs/v09_mutations_density_recomb_swimlanes_174mm.pdf",
-      "bytes": 48202
+      "bytes": 48717
     },
     {
       "file": "qa/reports/proofs/v09_mutations_density_recomb_swimlanes_174mm.svg",
-      "bytes": 89649
+      "bytes": 90138
     },
     {
       "file": "qa/reports/proofs/v09_decoupled_orfs_recomb_only_174mm.pdf",
-      "bytes": 38105
+      "bytes": 38415
     },
     {
       "file": "qa/reports/proofs/v09_decoupled_orfs_recomb_only_174mm.svg",
-      "bytes": 57288
+      "bytes": 57689
     }
   ],
   "missingProofs": []

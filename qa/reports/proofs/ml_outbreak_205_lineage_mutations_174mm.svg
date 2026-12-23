@@ -1039,8 +1039,8 @@
   <g id="metadata-tracks" inkscape:groupmode="layer" inkscape:label="metadata-tracks"/>
   <g id="snp-highlighter" inkscape:groupmode="layer" inkscape:label="snp-highlighter"/>
   <g id="genome-map" inkscape:groupmode="layer" inkscape:label="genome-map">
-    <text x="8.878" y="15.344" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.5" font-weight="bold" fill="#0F172A" text-anchor="start">Genome Mutations</text>
-    <text x="371.184" y="15.344" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5" font-weight="400" fill="#64748B" text-anchor="start">0 kb–11 kb · 28 stratified / 163 non-syn AA (CI=1.0)</text>
+    <text x="8.878" y="15.344" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.5" font-weight="bold" fill="#0F172A" text-anchor="start">Genome Map &amp; Mutations</text>
+    <text x="347.107" y="15.344" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5" font-weight="400" fill="#64748B" text-anchor="start">0 kb–11 kb · 11 ORFs · 28 stratified / 163 non-syn AA (CI=1.0)</text>
     <line x1="8.878" y1="69.379" x2="484.35" y2="69.379" stroke="#64748B" stroke-width="0.6"/>
     <rect x="13.028" y="64.679" width="14.783" height="9.4" rx="0.8" ry="0.8" fill="#DCE7EE" stroke="#94A3B8" stroke-width="0.4"/>
     <text x="18.433" y="70.751" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif" font-size="5.5" font-weight="400" fill="#1E293B" text-anchor="start">C</text>

@@ -25,8 +25,11 @@ import {
   type JournalPreflightStatus,
   type JournalPresetId,
   type JournalProfileId,
+  type ScienceLayoutSourceId,
+  type TiffColorMode,
   type TreeLayoutMode,
 } from '@viralphy/core';
+import { computePhysicalPixelDimensions } from '@viralphy/exporter-vector';
 import { useWorkbenchStore } from '../store/workbenchStore.js';
 
 const LAYOUT_OPTIONS: Array<{ id: TreeLayoutMode; label: string }> = [
@@ -85,6 +88,7 @@ export const TopBar: React.FC = () => {
   const pendingJournalPreview = useWorkbenchStore((s) => s.pendingJournalPreview);
   const savedSessionJournalMeta = useWorkbenchStore((s) => s.savedSessionJournalMeta);
   const embedDataInVphy = useWorkbenchStore((s) => s.embedDataInVphy);
+  const tiffExportProgress = useWorkbenchStore((s) => s.tiffExportProgress);
 
   const ingestFiles = useWorkbenchStore((s) => s.ingestFiles);
   const setLayoutMode = useWorkbenchStore((s) => s.setLayoutMode);
@@ -94,6 +98,8 @@ export const TopBar: React.FC = () => {
   const keepJournalSettings = useWorkbenchStore((s) => s.keepJournalSettings);
   const undoJournalProfileChange = useWorkbenchStore((s) => s.undoJournalProfileChange);
   const setJournalStage = useWorkbenchStore((s) => s.setJournalStage);
+  const setJournalLayoutSource = useWorkbenchStore((s) => s.setJournalLayoutSource);
+  const setExportPackaging = useWorkbenchStore((s) => s.setExportPackaging);
   const setJournalRuleOverride = useWorkbenchStore((s) => s.setJournalRuleOverride);
   const removeJournalRuleOverride = useWorkbenchStore((s) => s.removeJournalRuleOverride);
   const runPreflightQuickAction = useWorkbenchStore((s) => s.runPreflightQuickAction);
@@ -108,6 +114,9 @@ export const TopBar: React.FC = () => {
   const exportPdf = useWorkbenchStore((s) => s.exportPdf);
   const exportSvg = useWorkbenchStore((s) => s.exportSvg);
   const exportPng = useWorkbenchStore((s) => s.exportPng);
+  const exportTiff = useWorkbenchStore((s) => s.exportTiff);
+  const cancelTiffExport = useWorkbenchStore((s) => s.cancelTiffExport);
+  const exportSupplementaryAtlas = useWorkbenchStore((s) => s.exportSupplementaryAtlas);
   const exportTreeFile = useWorkbenchStore((s) => s.exportTreeFile);
   const saveSessionVphy = useWorkbenchStore((s) => s.saveSessionVphy);
   const saveStyleTemplateVphy = useWorkbenchStore((s) => s.saveStyleTemplateVphy);
@@ -116,6 +125,13 @@ export const TopBar: React.FC = () => {
   const activeJournalId: JournalProfileId = viewState.journalProfileId ?? 'generic';
   const activeProfile = useMemo(() => getJournalProfile(activeJournalId), [activeJournalId]);
   const primarySource = activeProfile.sources[0] ?? null;
+  const isOverviewInset = viewState.multiPanel?.mode === 'overview-inset';
+  const isSeparateZip = isOverviewInset && viewState.exportPackaging?.mode === 'separate-zip';
+  const activeTiffDpi = viewState.tiffDpi ?? activeProfile.defaults.tiffDpi ?? 300;
+  const activeTiffColorMode: TiffColorMode = viewState.tiffColorMode ?? 'rgb';
+  const projectedTiffPx = scene
+    ? computePhysicalPixelDimensions(scene.widthMm, scene.heightMm, activeTiffDpi)
+    : null;
 
   useEffect(() => {
     if (!exportMenuOpen && !privacyOpen && !vphyScopeOpen) return;
@@ -443,6 +459,31 @@ export const TopBar: React.FC = () => {
             </select>
           )}
 
+          {activeProfile.rules.layoutSources && activeProfile.rules.layoutSources.length > 0 && (
+            <select
+              id="journal-layout-source-select"
+              data-testid="select-journal-layout-source"
+              className="select-compact"
+              aria-label="Journal documented layout source"
+              value={viewState.journalLayoutSource ?? ''}
+              onChange={(e) =>
+                setJournalLayoutSource(
+                  (e.target.value || null) as ScienceLayoutSourceId | null
+                )
+              }
+              disabled={!tree}
+              style={{ maxWidth: 152 }}
+              title="Choose which official Science column-width table to validate against (never averaged)"
+            >
+              <option value="">Choose layout source…</option>
+              {activeProfile.rules.layoutSources.map((src) => (
+                <option key={src.id} value={src.id}>
+                  {src.label}
+                </option>
+              ))}
+            </select>
+          )}
+
           {pendingJournalPreview && pendingJournalPreview.profileId === activeJournalId && (
             <div
               className="journal-preview-popover"
@@ -658,28 +699,43 @@ export const TopBar: React.FC = () => {
         </div>
 
         <div ref={exportWrapRef} className="export-menu-wrap">
-          <button
-            id="btn-export-pdf"
-            data-testid="btn-export-pdf"
-            className="btn btn-primary"
-            onClick={() => void exportPdf()}
-            disabled={!tree || busy}
-            title={
-              includeSelections
-                ? 'Export Current View editable vector PDF (includes active selections & legend key)'
-                : 'Export Clean Figure editable vector PDF (omits transient highlights)'
-            }
-          >
-            <Download size={13} />
-            Export PDF
-          </button>
+          {tiffExportProgress ? (
+            <button
+              type="button"
+              id="btn-cancel-tiff-topbar"
+              data-testid="btn-cancel-tiff"
+              className="btn btn-danger-subtle"
+              onClick={() => cancelTiffExport()}
+              title="Cancel in-progress strip TIFF encoding cleanly"
+            >
+              Cancel TIFF ({tiffExportProgress.percent}%)
+            </button>
+          ) : (
+            <button
+              id="btn-export-pdf"
+              data-testid="btn-export-pdf"
+              className="btn btn-primary"
+              onClick={() => void exportPdf()}
+              disabled={!tree || busy}
+              title={
+                isSeparateZip
+                  ? 'Export separate tightly-sized Panel A + Panel B PDFs with caption.txt and manifest.json (.zip)'
+                  : includeSelections
+                    ? 'Export Current View editable vector PDF (includes active selections & legend key)'
+                    : 'Export Clean Figure editable vector PDF (omits transient highlights)'
+              }
+            >
+              <Download size={13} />
+              {isSeparateZip ? 'Export Panels (.zip)' : 'Export PDF'}
+            </button>
+          )}
 
           <button
             id="btn-export-more"
             data-testid="btn-export-more"
             className="btn"
             onClick={() => setExportMenuOpen((o) => !o)}
-            disabled={!tree || busy}
+            disabled={!tree || (busy && !tiffExportProgress)}
             aria-label="Export options, preflight, and formats"
             title={
               hasExportWarningDot
@@ -745,6 +801,57 @@ export const TopBar: React.FC = () => {
                     </select>
                   )}
                 </div>
+
+                {activeProfile.rules.layoutSources && activeProfile.rules.layoutSources.length > 0 && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 5 }}>
+                    <span style={{ fontSize: 10, color: 'var(--ink-secondary)', whiteSpace: 'nowrap' }}>
+                      Layout Source
+                    </span>
+                    <select
+                      data-testid="export-journal-layout-source-select"
+                      className="select-compact"
+                      style={{ flex: 1, height: 22, fontSize: 10.5 }}
+                      value={viewState.journalLayoutSource ?? ''}
+                      onChange={(e) =>
+                        setJournalLayoutSource(
+                          (e.target.value || null) as ScienceLayoutSourceId | null
+                        )
+                      }
+                    >
+                      <option value="">Choose SC1 or SC2…</option>
+                      {activeProfile.rules.layoutSources.map((src) => (
+                        <option key={src.id} value={src.id}>
+                          {src.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {activeProfile.rules.maxHeightMm?.captionEstimator === 'embo' && (
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginTop: 5 }}>
+                    <span style={{ fontSize: 10, color: 'var(--ink-secondary)' }}>
+                      EMBO caption lines override
+                    </span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={40}
+                      data-testid="input-embo-caption-lines"
+                      className="input-text"
+                      style={{ width: 66, height: 21, fontSize: 10.5 }}
+                      placeholder="Auto"
+                      value={viewState.emboCaptionLinesOverride ?? ''}
+                      onChange={(e) => {
+                        const raw = e.target.value.trim();
+                        updateViewState({
+                          emboCaptionLinesOverride: raw === '' ? null : Math.max(1, Math.round(Number(raw) || 1)),
+                        });
+                      }}
+                    />
+                  </div>
+                )}
+
                 {primarySource && (
                   <div style={{ fontSize: 9.5, color: 'var(--ink-muted)', marginTop: 3 }}>
                     Last verified: {primarySource.checked} · Registry {JOURNAL_REGISTRY_REVISION}
@@ -769,14 +876,183 @@ export const TopBar: React.FC = () => {
                   <div className="export-summary-row">
                     <span>Labels</span>
                     <strong className="mono" data-testid="export-label-summary">
-                      {scene.resolvedTipLabelMode === 'clade-brackets' && scene.bracketSummary
-                        ? `${scene.bracketSummary.bracketCount} brackets (${scene.bracketSummary.coveredTips}/${scene.bracketSummary.totalTips})`
-                        : scene.resolvedTipLabelMode === 'focal'
-                          ? `${scene.stats.visibleTipLabels}/${scene.stats.totalFocalCandidates} focal callouts`
-                          : scene.resolvedTipLabelMode === 'off'
-                            ? 'Hidden'
-                            : `${scene.stats.visibleTipLabels}/${scene.stats.renderedTips} labels shown`}
+                      {scene.multiPanel
+                        ? `Panel ${scene.multiPanel.panelA.label} + ${scene.multiPanel.panelB.label} (${scene.multiPanel.panelB.tipCount}-tip inset)`
+                        : scene.resolvedTipLabelMode === 'clade-brackets' && scene.bracketSummary
+                          ? `${scene.bracketSummary.bracketCount} brackets (${scene.bracketSummary.coveredTips}/${scene.bracketSummary.totalTips})`
+                          : scene.resolvedTipLabelMode === 'focal'
+                            ? `${scene.stats.visibleTipLabels}/${scene.stats.totalFocalCandidates} focal callouts`
+                            : scene.resolvedTipLabelMode === 'off'
+                              ? 'Hidden'
+                              : `${scene.stats.visibleTipLabels}/${scene.stats.renderedTips} labels shown`}
                     </strong>
+                  </div>
+
+                  {/* Separate vs Composite Export Packaging (when in Overview + Inset mode) */}
+                  {isOverviewInset && (
+                    <div className="export-sub-box" data-testid="export-packaging-box">
+                      <div className="export-summary-row" style={{ marginBottom: 4 }}>
+                        <span style={{ fontWeight: 700, color: 'var(--ink-secondary)' }}>Export Packaging</span>
+                        <div className="segmented" role="group" aria-label="Export packaging mode">
+                          <button
+                            type="button"
+                            data-testid="pkg-composite"
+                            style={{ padding: '1px 6px', fontSize: 10 }}
+                            className={!isSeparateZip ? 'active' : ''}
+                            onClick={() => setExportPackaging({ mode: 'composite' })}
+                          >
+                            Composite
+                          </button>
+                          <button
+                            type="button"
+                            data-testid="pkg-separate-zip"
+                            style={{ padding: '1px 6px', fontSize: 10 }}
+                            className={isSeparateZip ? 'active' : ''}
+                            onClick={() => setExportPackaging({ mode: 'separate-zip' })}
+                            title="Export Panel A + Panel B as separate files plus caption.txt and manifest.json in a local .zip"
+                          >
+                            Separate (.zip)
+                          </button>
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', gap: 4 }}>
+                        <input
+                          type="number"
+                          min={1}
+                          max={99}
+                          data-testid="input-pkg-fignum"
+                          className="input-text"
+                          style={{ width: 52, height: 21, fontSize: 10 }}
+                          title="Figure number (e.g. Fig1)"
+                          value={viewState.exportPackaging?.figureNumber ?? 1}
+                          onChange={(e) =>
+                            setExportPackaging({ figureNumber: Math.max(1, Number(e.target.value) || 1) })
+                          }
+                        />
+                        <input
+                          type="text"
+                          data-testid="input-pkg-msid"
+                          className="input-text"
+                          style={{ flex: 1, height: 21, fontSize: 10 }}
+                          placeholder="Manuscript ID (optional)"
+                          value={viewState.exportPackaging?.manuscriptId ?? ''}
+                          onChange={(e) => setExportPackaging({ manuscriptId: e.target.value || undefined })}
+                        />
+                        <input
+                          type="text"
+                          data-testid="input-pkg-rev"
+                          className="input-text"
+                          style={{ width: 46, height: 21, fontSize: 10 }}
+                          placeholder="Rev"
+                          value={viewState.exportPackaging?.revisionSuffix ?? ''}
+                          onChange={(e) => setExportPackaging({ revisionSuffix: e.target.value || undefined })}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Lossless LZW TIFF 6.0 Production Raster Export Panel */}
+                  <div className="export-sub-box" data-testid="tiff-export-section">
+                    <div className="export-summary-row" style={{ marginBottom: 4 }}>
+                      <span style={{ fontWeight: 700, color: 'var(--ink-secondary)' }}>
+                        Lossless LZW TIFF
+                      </span>
+                      {projectedTiffPx && (
+                        <span className="mono" style={{ fontSize: 9.5, color: 'var(--ink-muted)' }} data-testid="tiff-projected-dims">
+                          {projectedTiffPx.widthPx.toLocaleString()}×{projectedTiffPx.heightPx.toLocaleString()} px
+                        </span>
+                      )}
+                    </div>
+                    <div style={{ display: 'flex', gap: 4, alignItems: 'center', marginBottom: 4 }}>
+                      <div className="segmented" role="group" aria-label="TIFF DPI">
+                        <button
+                          type="button"
+                          data-testid="tiff-dpi-300"
+                          style={{ padding: '1px 6px', fontSize: 10 }}
+                          className={activeTiffDpi === 300 ? 'active' : ''}
+                          onClick={() => updateViewState({ tiffDpi: 300 })}
+                        >
+                          300 DPI
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="tiff-dpi-600"
+                          style={{ padding: '1px 6px', fontSize: 10 }}
+                          className={activeTiffDpi === 600 ? 'active' : ''}
+                          onClick={() => updateViewState({ tiffDpi: 600 })}
+                        >
+                          600 DPI
+                        </button>
+                      </div>
+                      <div className="segmented" role="group" aria-label="TIFF Colour Mode">
+                        <button
+                          type="button"
+                          data-testid="tiff-mode-rgb"
+                          style={{ padding: '1px 6px', fontSize: 10 }}
+                          className={activeTiffColorMode === 'rgb' ? 'active' : ''}
+                          onClick={() => updateViewState({ tiffColorMode: 'rgb' })}
+                        >
+                          8-bit RGB
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="tiff-mode-greyscale"
+                          style={{ padding: '1px 6px', fontSize: 10 }}
+                          className={activeTiffColorMode === 'greyscale' ? 'active' : ''}
+                          onClick={() => updateViewState({ tiffColorMode: 'greyscale' })}
+                        >
+                          Greyscale
+                        </button>
+                      </div>
+                    </div>
+
+                    {tiffExportProgress ? (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <div className="tiff-progress-track">
+                          <div
+                            className="tiff-progress-fill"
+                            style={{ width: `${tiffExportProgress.percent}%` }}
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          className="export-mini-btn"
+                          data-testid="btn-cancel-tiff-popover"
+                          onClick={() => cancelTiffExport()}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-xs"
+                        style={{ width: '100%', justifyContent: 'space-between' }}
+                        data-testid="btn-export-tiff"
+                        disabled={busy}
+                        onClick={() => void exportTiff({ dpi: activeTiffDpi, colorMode: activeTiffColorMode })}
+                      >
+                        <span>
+                          {isSeparateZip
+                            ? `Export Separate TIFFs (${activeTiffDpi} DPI .zip)`
+                            : `Export ${activeTiffDpi} DPI ${activeTiffColorMode === 'greyscale' ? 'Greyscale' : 'RGB'} LZW TIFF`}
+                        </span>
+                        <span className="ext-tag">{isSeparateZip ? '.zip' : '.tif'}</span>
+                      </button>
+                    )}
+
+                    {(activeProfile.rules.deliveryPolicy.flattenedTiffLimitationNote ||
+                      activeProfile.rules.deliveryPolicy.byStage?.[viewState.journalStage ?? '']?.flattenedTiffLimitationNote) && (
+                      <div style={{ fontSize: 9.5, color: 'var(--warn)', marginTop: 3, lineHeight: 1.3 }}>
+                        {activeProfile.rules.deliveryPolicy.byStage?.[viewState.journalStage ?? '']?.flattenedTiffLimitationNote ??
+                          activeProfile.rules.deliveryPolicy.flattenedTiffLimitationNote}
+                      </div>
+                    )}
+                    {activeProfile.rules.deliveryPolicy.epsUnsupportedNote && (
+                      <div style={{ fontSize: 9.5, color: 'var(--ink-muted)', marginTop: 2, lineHeight: 1.3 }}>
+                        {activeProfile.rules.deliveryPolicy.epsUnsupportedNote}
+                      </div>
+                    )}
                   </div>
 
                   <label
@@ -828,6 +1104,16 @@ export const TopBar: React.FC = () => {
                         {preflightReport.fitFeasibility.message}
                       </div>
                       <div className="btn-row" style={{ marginTop: 4 }}>
+                        {!isOverviewInset && (
+                          <button
+                            type="button"
+                            className="export-mini-btn"
+                            data-testid="fit-action-overview-inset"
+                            onClick={() => runPreflightQuickAction('enable-overview-inset')}
+                          >
+                            Overview + Inset
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="export-mini-btn"
@@ -843,6 +1129,17 @@ export const TopBar: React.FC = () => {
                           onClick={() => runPreflightQuickAction('enable-clade-brackets')}
                         >
                           Clade Brackets
+                        </button>
+                        <button
+                          type="button"
+                          className="export-mini-btn"
+                          data-testid="fit-action-export-atlas"
+                          onClick={() => {
+                            setExportMenuOpen(false);
+                            runPreflightQuickAction('export-supplementary-atlas');
+                          }}
+                        >
+                          Export Atlas
                         </button>
                         <button
                           type="button"
@@ -1050,6 +1347,19 @@ export const TopBar: React.FC = () => {
               <div className="export-actions-list">
                 <button
                   type="button"
+                  data-testid="btn-export-supplementary-atlas"
+                  onClick={() => {
+                    setExportMenuOpen(false);
+                    void exportSupplementaryAtlas();
+                  }}
+                  title="Generate a 100%-label Auto-Fit companion Supplementary Atlas PDF without changing your main figure dimensions"
+                >
+                  <span>Export Supplementary Atlas (100% labels)</span>
+                  <span className="ext-tag">.pdf</span>
+                </button>
+
+                <button
+                  type="button"
                   data-testid="btn-copy-caption"
                   onClick={() => void handleCopyCaption()}
                   title="Copy source-grounded clause-based figure caption reflecting the exact exported figure"
@@ -1083,8 +1393,8 @@ export const TopBar: React.FC = () => {
                     exportSvg();
                   }}
                 >
-                  <span>Layered Vector SVG</span>
-                  <span className="ext-tag">.svg</span>
+                  <span>{isSeparateZip ? 'Separate Panels SVG (.zip)' : 'Layered Vector SVG'}</span>
+                  <span className="ext-tag">{isSeparateZip ? '.zip' : '.svg'}</span>
                 </button>
                 <button
                   data-testid="btn-export-png"
@@ -1093,8 +1403,8 @@ export const TopBar: React.FC = () => {
                     void exportPng(300);
                   }}
                 >
-                  <span>High-DPI PNG (300 DPI)</span>
-                  <span className="ext-tag">.png</span>
+                  <span>{isSeparateZip ? 'Separate Panels PNG (300 DPI .zip)' : 'High-DPI PNG (300 DPI)'}</span>
+                  <span className="ext-tag">{isSeparateZip ? '.zip' : '.png'}</span>
                 </button>
                 <button
                   data-testid="btn-export-newick"

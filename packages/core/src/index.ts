@@ -17,4 +17,5 @@ export * from './parsers/metadata.js';
 export * from './parsers/recombination.js';
 export * from './tempest/regression.js';
 export * from './parsimony/fitch.js';
+export * from './recombination/resolve.js';
 export * from './session/vphy.js';

@@ -16,13 +16,19 @@ import type {
   EditorialPaletteId,
   FocalCategoryFilter,
   GenomeFeature,
+  GenomeMutationDisplayStyle,
   GenomeTrackMode,
   JournalPresetId,
   LollipopPosition,
   MetadataTable,
+  MultiPanelConfig,
+  MultiPanelOrientation,
   ParsimonyResult,
   PhyloTree,
+  RecombinationColorBy,
+  RecombinationDisplayStyle,
   RecombinationInterval,
+  RecombinationLabelMode,
   ResolvedSupportScale,
   SnpTrackMode,
   SpotlightFilter,
@@ -86,6 +92,8 @@ export interface SceneMetadataTag {
   readonly role?:
     | 'background'
     | 'clade-wash'
+    | 'inset-highlight'
+    | 'inset-connector'
     | 'branch'
     | 'branch-break'
     | 'tip-marker'
@@ -111,12 +119,15 @@ export interface SceneMetadataTag {
     | 'legend-box'
     | 'legend-item'
     | 'scale-bar';
+  readonly panelId?: 'A' | 'B';
   readonly nodeIndex?: number;
   readonly tipName?: string;
   readonly column?: string;
   readonly value?: string | number | null;
   readonly genomeSite?: number;
   readonly featureId?: string;
+  readonly recombIndex?: number;
+  readonly recombEndKind?: '5′' | '3′' | 'point';
   readonly interactive?: boolean;
 }
 
@@ -358,7 +369,7 @@ export interface TextRoleSizeSummary {
   readonly rotatedCount: number;
 }
 
-export type SceneStrokeClass = 'branch' | 'leader' | 'axis' | 'bracket' | 'other';
+export type SceneStrokeClass = 'branch' | 'leader' | 'axis' | 'bracket' | 'key-border' | 'other';
 
 export interface StrokeClassWidthSummary {
   readonly strokeClass: SceneStrokeClass;
@@ -373,6 +384,42 @@ export interface PanelIdMetrics {
   readonly fontWeight: FontWeight;
   readonly fontStyle: FontStyle;
   readonly isLowercase: boolean;
+  readonly isUppercase: boolean;
+}
+
+export interface InsetSuggestionReport {
+  readonly suggested: boolean;
+  readonly crowdingRatio: number;
+  readonly threshold: number;
+  readonly focalTipCount: number;
+  readonly measuredLabelHeightPt: number;
+  readonly availableSpanPt: number;
+  readonly recommendedCladeTipIds: readonly string[];
+  readonly focalLabel: string | null;
+  readonly message: string | null;
+}
+
+export interface MultiPanelSlotSummary {
+  readonly label: string;
+  readonly boxPt: BBox;
+  readonly tipCount: number;
+  readonly scaleBarLengthValue: number | null;
+  readonly branchPtPerUnit: number | null;
+}
+
+export interface MultiPanelSceneMeta {
+  readonly orientation: MultiPanelOrientation;
+  readonly splitRatio: number;
+  readonly panelA: MultiPanelSlotSummary;
+  readonly panelB: MultiPanelSlotSummary & {
+    readonly isMonophyleticClade: boolean;
+    readonly containsInterveningTips: boolean;
+    readonly cladeTipIds: readonly string[];
+  };
+  readonly hasIndependentScaleBars: boolean;
+  readonly isScatteredFocal: boolean;
+  readonly overviewHighlightRegionCount: number;
+  readonly focalLabel: string | null;
 }
 
 export interface SceneGraph {
@@ -403,12 +450,15 @@ export interface SceneGraph {
   readonly spotlightTrackLayout: SpotlightTrackLayout;
   readonly spotlightCallouts: readonly SpotlightCalloutRecord[];
   readonly fitFeasibility: FitFeasibilityReport;
+  readonly insetSuggestion?: InsetSuggestionReport | null;
+  readonly multiPanel?: MultiPanelSceneMeta | null;
   readonly scaleBarLengthValue: number | null;
   readonly hasMissingRenderedValues: boolean;
   readonly studyIsolateCount: number;
   readonly textRoleSizes: readonly TextRoleSizeSummary[];
   readonly strokeClassWidths: readonly StrokeClassWidthSummary[];
   readonly panelIdMetrics: PanelIdMetrics | null;
+  readonly allPanelIdMetrics?: readonly PanelIdMetrics[];
   readonly inkBoundsPt: BBox;
   readonly effectiveBranchUnit: BranchUnit;
   readonly effectiveSupportType: SupportType;
@@ -432,6 +482,12 @@ export interface SceneGraph {
   readonly visibleLegendTexts: readonly string[];
   readonly visibleMutationPillTexts: readonly string[];
   readonly visibleLollipopTexts: readonly string[];
+  /** Per-gene mutation counts across all qualifying strip mutations (for UI gene-summary chips) */
+  readonly geneMutationCounts?: readonly { readonly gene: string; readonly count: number }[];
+  readonly totalQualifyingStripMutations?: number;
+  readonly displayedStripMutations?: number;
+  /** Honest diagnostics for donor/recombinant/major-parent category color matching */
+  readonly recombinationColorSummary?: RecombinationColorSummary | null;
   readonly stats: {
     readonly totalNodes: number;
     readonly renderedTips: number;
@@ -442,6 +498,17 @@ export interface SceneGraph {
     readonly mutationPillCount: number;
     readonly lollipopMutationCount: number;
   };
+}
+
+export interface RecombinationColorSummary {
+  readonly colorBy: RecombinationColorBy;
+  readonly resolvedColumn: string | null;
+  readonly matchedCount: number;
+  readonly proxyCount: number;
+  readonly unknownCount: number;
+  readonly ambiguousCount: number;
+  readonly unmatchedCount: number;
+  readonly totalCount: number;
 }
 
 export interface JournalPresetSpec {
@@ -470,6 +537,16 @@ export interface LayoutInput {
   readonly widthMm?: number;
   readonly heightMm?: number;
   readonly autoFitHeight?: boolean;
+  readonly allowLargeAutoFit?: boolean;
+  readonly customMarginsPt?: {
+    readonly top: number;
+    readonly right: number;
+    readonly bottom: number;
+    readonly left: number;
+  } | null;
+  readonly multiPanel?: MultiPanelConfig | null;
+  readonly journalPanelLetterStyle?: 'lowercase' | 'uppercase' | null;
+  readonly insetSuggestionThreshold?: number;
   readonly palette?: EditorialPaletteId;
   readonly tipAlignment?: TipAlignment;
   readonly tipFontSize?: TipFontSizePreset;
@@ -530,7 +607,14 @@ export interface LayoutInput {
   readonly snpTrackMode?: SnpTrackMode;
   readonly genomeWindow?: readonly [number, number] | null;
   readonly showGenomeMap?: boolean;
+  readonly showGenomeMutations?: boolean;
+  readonly genomeMutationStyle?: GenomeMutationDisplayStyle;
+  readonly mutationGeneFilter?: string | null;
   readonly showRecombination?: boolean;
+  readonly recombinationStyle?: RecombinationDisplayStyle;
+  readonly recombinationLabelMode?: RecombinationLabelMode;
+  readonly recombinationColorBy?: RecombinationColorBy;
+  readonly recombinationColorColumn?: string | null;
   readonly colorBranchesBy?: string | null;
   readonly selectedNodeId?: number | null;
   readonly highlightedTipIds?: ReadonlySet<number>;
@@ -577,12 +661,15 @@ export interface DebugSceneSnapshot {
   readonly spotlightTrackLayout: SpotlightTrackLayout;
   readonly spotlightCallouts: readonly SpotlightCalloutRecord[];
   readonly fitFeasibility: FitFeasibilityReport;
+  readonly insetSuggestion?: InsetSuggestionReport | null;
+  readonly multiPanel?: MultiPanelSceneMeta | null;
   readonly scaleBarLengthValue: number | null;
   readonly hasMissingRenderedValues: boolean;
   readonly studyIsolateCount: number;
   readonly textRoleSizes: readonly TextRoleSizeSummary[];
   readonly strokeClassWidths: readonly StrokeClassWidthSummary[];
   readonly panelIdMetrics: PanelIdMetrics | null;
+  readonly allPanelIdMetrics?: readonly PanelIdMetrics[];
   readonly inkBoundsPt: BBox;
   readonly totalFocalCandidates: number;
   readonly effectiveBranchUnit: BranchUnit;

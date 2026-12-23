@@ -2314,6 +2314,905 @@ test.describe('viralphy Milestone 4 & v0.6 Figure Studio Autonomous E2E, Zero-Eg
     expect(cleanSvgContent).not.toContain('SENTINEL_CAT_999');
 
     // -----------------------------------------------------------------------
+    // 9. v0.9 Multi-Panel Overview+Inset, Strip LZW TIFF 6.0, Separate-Panel .zip,
+    //    CVD Proofing, 12-Title Journal UI, Supplementary Atlas & True Offline Proof
+    // -----------------------------------------------------------------------
+    const EXTRA_OUT_DIR = resolve(OUT_DIR, 'extra');
+    const OFFLINE_OUT_DIR = resolve(OUT_DIR, 'offline');
+    mkdirSync(EXTRA_OUT_DIR, { recursive: true });
+    mkdirSync(OFFLINE_OUT_DIR, { recursive: true });
+
+    // 9a. Automatic Inset Suggestion -> Composite Overview + Inset (183 × 170 mm Nature layout on 205-tip stress)
+    await page.setInputFiles('[data-testid="file-input"]', [
+      resolve(FIX_V08_C, 'tree.nwk'),
+      resolve(FIX_V08_C, 'metadata.tsv'),
+    ]);
+    await waitForTipCount(page, 205);
+
+    await page.selectOption('[data-testid="select-journal-profile"]', 'nature-main');
+    await expect(page.locator('[data-testid="journal-preview-popover"]')).toBeVisible();
+    await page.click('[data-testid="btn-journal-apply-sizes"]');
+    await waitForIdle(page);
+
+    // Enable Spotlight on the dense 37-tip focal clade -> Automatic Inset Suggestion pill MUST appear!
+    await page.evaluate(() => {
+      const qa = (
+        window as unknown as {
+          __VIRALPHY_QA__: { updateViewState: (patch: Record<string, unknown>) => void };
+        }
+      ).__VIRALPHY_QA__;
+      qa.updateViewState({
+        journalPreset: 'custom',
+        widthMm: 183,
+        heightMm: 140,
+        spotlight: { mode: 'metadata', column: 'clade', values: ['Focal'] },
+        tracks: [
+          { column: 'clade', visible: true, kind: 'categorical' },
+          { column: 'state', visible: true, kind: 'categorical' },
+        ],
+      });
+    });
+    await waitForIdle(page);
+
+    await expect(page.locator('[data-testid="inset-suggestion-pill"]')).toBeVisible();
+    await page.click('[data-testid="btn-accept-inset-suggestion"]');
+    await waitForIdle(page);
+
+    // Configure exact 183 × 170 mm Nature Overview + Inset proof with lowercase bold upright 'a, b'
+    await page.evaluate(() => {
+      const qa = (
+        window as unknown as {
+          __VIRALPHY_QA__: {
+            updateViewState: (patch: Record<string, unknown>) => void;
+            updateMultiPanel: (patch: Record<string, unknown>) => void;
+          };
+        }
+      ).__VIRALPHY_QA__;
+      qa.updateViewState({
+        journalPreset: 'custom',
+        widthMm: 183,
+        heightMm: 170,
+        spotlight: { mode: 'off', column: null, values: [] },
+        tracks: [
+          { column: 'clade', visible: true, kind: 'categorical' },
+          { column: 'state', visible: true, kind: 'categorical' },
+        ],
+      });
+      qa.updateMultiPanel({
+        orientation: 'side-by-side',
+        splitRatio: 0.38,
+        panelLetterStyle: 'lowercase',
+        focalLabel: 'λ-Focal',
+        insetShowTracks: true,
+        insetShowMutations: false,
+      });
+    });
+    await waitForIdle(page);
+
+    const mpState = await page.evaluate(() => {
+      const qa = (
+        window as unknown as {
+          __VIRALPHY_QA__: {
+            getStateSummary: () => {
+              multiPanelActive: boolean;
+              multiPanelOrientation: string | null;
+              multiPanelPanelBTips: number;
+              multiPanelIndependentScales: boolean;
+            };
+            getGeneratedCaption: () => string;
+          };
+        }
+      ).__VIRALPHY_QA__;
+      return { summary: qa.getStateSummary(), caption: qa.getGeneratedCaption() };
+    });
+    expect(mpState.summary.multiPanelActive).toBe(true);
+    expect(mpState.summary.multiPanelOrientation).toBe('side-by-side');
+    expect(mpState.summary.multiPanelPanelBTips).toBe(37);
+    expect(mpState.summary.multiPanelIndependentScales).toBe(true);
+    expect(mpState.caption).toContain('Panel a');
+    expect(mpState.caption).toContain('Panel b');
+    expect(mpState.caption).toContain('independent scale bar');
+
+    await page.screenshot({ path: resolve(OUT_DIR, 'ui_v09_overview_inset_nature.png') });
+    exportRecords.push(
+      await captureAndExportPdf(page, 'v09_overview_inset_nature_183mm', {
+        exportSvg: true,
+        requiredTrackHeaders: ['clade', 'state'],
+      })
+    );
+
+    // Cold-reload .vphy v2 multi-panel round-trip (SSIM >= 0.999 verified in compare_ssim.py)
+    const v09MpBeforeUrl = await page.evaluate(() =>
+      (
+        window as unknown as {
+          __VIRALPHY_QA__: { renderExactPageDataUrl: (dpi?: number) => string | null };
+        }
+      ).__VIRALPHY_QA__.renderExactPageDataUrl(300)
+    );
+    expect(v09MpBeforeUrl).toBeTruthy();
+    writeFileSync(
+      resolve(OUT_DIR, 'vphy_v09_multipanel_before.png'),
+      Buffer.from(v09MpBeforeUrl!.replace(/^data:image\/png;base64,/, ''), 'base64')
+    );
+
+    const [v09VphyDownload] = await Promise.all([
+      page.waitForEvent('download', { timeout: 20_000 }),
+      page.click('[data-testid="btn-save-vphy"]'),
+    ]);
+    const v09VphyPath = resolve(OUT_DIR, 'v09_overview_inset.vphy');
+    await v09VphyDownload.saveAs(v09VphyPath);
+
+    const freshV09Ctx = await browser.newContext({
+      viewport: { width: 1440, height: 960 },
+      deviceScaleFactor: 2,
+      acceptDownloads: true,
+    });
+    const freshV09Page = await freshV09Ctx.newPage();
+    freshV09Page.on('request', (req) => {
+      const url = req.url();
+      const allowed =
+        url.startsWith('http://127.0.0.1:4173') ||
+        url.startsWith('http://localhost:4173') ||
+        url.startsWith('data:') ||
+        url.startsWith('blob:');
+      if (!allowed) externalRequests.push(`[freshV09Ctx] ${req.method()} ${url}`);
+    });
+    freshV09Page.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(`[freshV09Ctx] ${msg.text()}`);
+    });
+    freshV09Page.on('pageerror', (err) => {
+      pageErrors.push(`[freshV09Ctx] ${err.message}`);
+    });
+    await freshV09Page.goto('/', { waitUntil: 'networkidle' });
+    await freshV09Page.waitForSelector('.workbench-root[data-fonts-ready="true"]', { timeout: 20_000 });
+    await waitForIdle(freshV09Page);
+    await freshV09Page.setInputFiles('[data-testid="file-input"]', v09VphyPath);
+    await waitForTipCount(freshV09Page, 205);
+    await waitForIdle(freshV09Page);
+
+    const restoredMpState = await freshV09Page.evaluate(() => {
+      const qa = (
+        window as unknown as {
+          __VIRALPHY_QA__: {
+            getStateSummary: () => {
+              multiPanelActive: boolean;
+              multiPanelPanelBTips: number;
+              multiPanelIndependentScales: boolean;
+            };
+            getGeneratedCaption: () => string;
+          };
+        }
+      ).__VIRALPHY_QA__;
+      return { summary: qa.getStateSummary(), caption: qa.getGeneratedCaption() };
+    });
+    expect(restoredMpState.summary.multiPanelActive).toBe(true);
+    expect(restoredMpState.summary.multiPanelPanelBTips).toBe(37);
+    expect(restoredMpState.summary.multiPanelIndependentScales).toBe(true);
+    expect(restoredMpState.caption).toBe(mpState.caption);
+
+    const v09MpAfterUrl = await freshV09Page.evaluate(() =>
+      (
+        window as unknown as {
+          __VIRALPHY_QA__: { renderExactPageDataUrl: (dpi?: number) => string | null };
+        }
+      ).__VIRALPHY_QA__.renderExactPageDataUrl(300)
+    );
+    expect(v09MpAfterUrl).toBeTruthy();
+    writeFileSync(
+      resolve(OUT_DIR, 'vphy_v09_multipanel_after.png'),
+      Buffer.from(v09MpAfterUrl!.replace(/^data:image\/png;base64,/, ''), 'base64')
+    );
+    await freshV09Ctx.close();
+
+    // 9b. J10: EID Separate-Panels .zip Export (auto-suggested packaging for EID)
+    await page.selectOption('[data-testid="select-journal-profile"]', 'eid');
+    await expect(page.locator('[data-testid="journal-preview-popover"]')).toBeVisible();
+    await page.click('[data-testid="btn-journal-keep-settings"]');
+    await waitForIdle(page);
+
+    const eidPkgMode = await page.evaluate(() =>
+      (window as unknown as { __VIRALPHY_QA__: { getStateSummary: () => { packagingMode: string } } })
+        .__VIRALPHY_QA__.getStateSummary().packagingMode
+    );
+    expect(eidPkgMode).toBe('separate-zip');
+
+    const [eidZipDownload] = await Promise.all([
+      page.waitForEvent('download', { timeout: 30_000 }),
+      page.click('[data-testid="btn-export-pdf"]'),
+    ]);
+    expect(eidZipDownload.suggestedFilename()).toMatch(/\.zip$/);
+    const eidZipPath = resolve(OUT_DIR, 'v09_eid_separate_panels.zip');
+    await eidZipDownload.saveAs(eidZipPath);
+    expect(existsSync(eidZipPath)).toBe(true);
+
+    // 9c. Real Browser Strip-Based Lossless LZW TIFF (300 DPI RGB, 300 DPI Greyscale, 600 DPI RGB)
+    //     + J19 Vector-vs-TIFF Visual Parity on PLOS Pathogens
+    await page.evaluate(() => {
+      (window as unknown as { __VIRALPHY_QA__: { disableOverviewInset: () => void } })
+        .__VIRALPHY_QA__.disableOverviewInset();
+    });
+    await page.setInputFiles('[data-testid="file-input"]', [
+      resolve(FIX_V08_A, 'tree.nwk'),
+      resolve(FIX_V08_A, 'metadata.tsv'),
+    ]);
+    await waitForTipCount(page, 12);
+
+    await page.selectOption('[data-testid="select-journal-profile"]', 'plos-pathogens');
+    await expect(page.locator('[data-testid="journal-preview-popover"]')).toBeVisible();
+    await page.click('[data-testid="btn-journal-apply-sizes"]');
+    await waitForIdle(page);
+
+    await page.evaluate(() => {
+      const qa = (
+        window as unknown as {
+          __VIRALPHY_QA__: {
+            updateViewState: (patch: Record<string, unknown>) => void;
+            setExportPackaging: (patch: Record<string, unknown>) => void;
+          };
+        }
+      ).__VIRALPHY_QA__;
+      qa.updateViewState({
+        journalPreset: 'custom',
+        widthMm: 132,
+        heightMm: 110,
+        tipFontPtOverride: 8,
+        keyFontPtOverride: 8,
+        tipNodeColorBy: 'state',
+        tipNodeShapeBy: 'shape',
+        tracks: [
+          { column: 'state', visible: true, kind: 'categorical' },
+          { column: 'shape', visible: true, kind: 'categorical' },
+        ],
+      });
+      qa.setExportPackaging({ mode: 'composite', figureNumber: 1 });
+    });
+    await waitForIdle(page);
+
+    // Export matching vector PDF + SVG + 300 DPI Canvas PNG for direct J19 PDF-vs-TIFF SSIM >= 0.95 parity
+    exportRecords.push(
+      await captureAndExportPdf(page, 'v09_plos_300dpi_rgb', {
+        exportSvg: true,
+        requiredTrackHeaders: ['state', 'shape'],
+      })
+    );
+
+    // Open Export popover and trigger real browser strip-based LZW TIFF downloads!
+    await page.click('[data-testid="btn-export-more"]');
+    await expect(page.locator('[data-testid="tiff-export-section"]')).toBeVisible();
+    await page.click('[data-testid="tiff-dpi-300"]');
+    await page.click('[data-testid="tiff-mode-rgb"]');
+    const [tiff300RgbDl] = await Promise.all([
+      page.waitForEvent('download', { timeout: 45_000 }),
+      page.click('[data-testid="btn-export-tiff"]'),
+    ]);
+    // Verify clean alphanumeric basename with no spaces for PLOS (e.g., Fig1.tif)
+    expect(tiff300RgbDl.suggestedFilename()).toMatch(/^[A-Za-z0-9_.-]+\.tif$/);
+    expect(tiff300RgbDl.suggestedFilename()).not.toContain(' ');
+    await tiff300RgbDl.saveAs(resolve(OUT_DIR, 'v09_plos_300dpi_rgb.tif'));
+    await waitForIdle(page);
+
+    const plosPreflight = await page.evaluate(() =>
+      (
+        window as unknown as {
+          __VIRALPHY_QA__: {
+            getPreflightReport: () => { checks: Array<{ id: string; status: string }> } | null;
+          };
+        }
+      ).__VIRALPHY_QA__.getPreflightReport()
+    );
+    expect(plosPreflight?.checks.find((c) => c.id === 'delivery-policy')?.status).toBe('passed');
+    expect(plosPreflight?.checks.find((c) => c.id === 'raster-pixel-bounds')?.status).toBe('passed');
+    expect(plosPreflight?.checks.find((c) => c.id === 'max-file-size-mb')?.status).toBe('passed');
+
+    // 300 DPI 8-bit Greyscale LZW TIFF
+    await page.click('[data-testid="tiff-mode-greyscale"]');
+    const [tiff300GreyDl] = await Promise.all([
+      page.waitForEvent('download', { timeout: 45_000 }),
+      page.click('[data-testid="btn-export-tiff"]'),
+    ]);
+    await tiff300GreyDl.saveAs(resolve(OUT_DIR, 'v09_plos_300dpi_grey.tif'));
+    await waitForIdle(page);
+
+    // 600 DPI 8-bit RGB LZW TIFF (strip-based low-memory render)
+    await page.click('[data-testid="tiff-dpi-600"]');
+    await page.click('[data-testid="tiff-mode-rgb"]');
+    const [tiff600RgbDl] = await Promise.all([
+      page.waitForEvent('download', { timeout: 60_000 }),
+      page.click('[data-testid="btn-export-tiff"]'),
+    ]);
+    await tiff600RgbDl.saveAs(resolve(OUT_DIR, 'v09_plos_600dpi_rgb.tif'));
+    await waitForIdle(page);
+
+    // Close export popover
+    await page.click('[data-testid="btn-export-more"]');
+
+    // 9d. Colour-Vision / Greyscale Proofing + Science SC1/SC2 + EMBO Caption Budget + Supplementary Atlas
+    await page.selectOption('[data-testid="select-proofing-mode"]', 'deuteranopia');
+    await expect(page.locator('[data-testid="proofing-active-banner"]')).toBeVisible();
+    const canvasFilterDeut = await page
+      .locator('[data-testid="tree-canvas"]')
+      .evaluate((el) => (el as HTMLElement).style.filter);
+    expect(canvasFilterDeut).toContain('viralphy-proofing-deuteranopia');
+
+    await page.selectOption('[data-testid="select-proofing-mode"]', 'greyscale');
+    await expect(page.locator('[data-testid="proofing-active-banner"]')).toContainText('Greyscale');
+    await page.click('[data-testid="btn-proofing-exit"]');
+    await expect(page.locator('[data-testid="proofing-active-banner"]')).toHaveCount(0);
+
+    // Science dual layout source: unresolved until user explicitly selects SC1 or SC2
+    await page.selectOption('[data-testid="select-journal-profile"]', 'science');
+    await expect(page.locator('[data-testid="journal-preview-popover"]')).toBeVisible();
+    await page.click('[data-testid="btn-journal-keep-settings"]');
+    await waitForIdle(page);
+    await expect(page.locator('[data-testid="select-journal-layout-source"]')).toBeVisible();
+    const sciBefore = await page.evaluate(() =>
+      (
+        window as unknown as {
+          __VIRALPHY_QA__: {
+            getPreflightReport: () => { checks: Array<{ id: string; status: string }> } | null;
+          };
+        }
+      ).__VIRALPHY_QA__
+        .getPreflightReport()
+        ?.checks.find((c) => c.id === 'width-preset')?.status
+    );
+    expect(sciBefore).toBe('needs-review');
+
+    await page.selectOption('[data-testid="select-journal-layout-source"]', 'sc2');
+    await waitForIdle(page);
+    const sciAfter = await page.evaluate(() =>
+      (
+        window as unknown as {
+          __VIRALPHY_QA__: {
+            getPreflightReport: () => { checks: Array<{ id: string; status: string }> } | null;
+          };
+        }
+      ).__VIRALPHY_QA__
+        .getPreflightReport()
+        ?.checks.find((c) => c.id === 'width-preset')?.status
+    );
+    expect(sciAfter).toBe('passed');
+
+    // EMBO Journal + caption line budget + One-Click Supplementary Atlas (without mutating main figure size!)
+    await page.selectOption('[data-testid="select-journal-profile"]', 'embo');
+    await expect(page.locator('[data-testid="journal-preview-popover"]')).toBeVisible();
+    await page.click('[data-testid="btn-journal-apply-sizes"]');
+    await waitForIdle(page);
+
+    const dimsBeforeAtlas = await getDebugScene(page);
+    await page.click('[data-testid="btn-export-more"]');
+    await expect(page.locator('[data-testid="input-embo-caption-lines"]')).toBeVisible();
+    await page.fill('[data-testid="input-embo-caption-lines"]', '5');
+    await waitForIdle(page);
+
+    const [atlasDownload] = await Promise.all([
+      page.waitForEvent('download', { timeout: 30_000 }),
+      page.click('[data-testid="btn-export-supplementary-atlas"]'),
+    ]);
+    await atlasDownload.saveAs(resolve(EXTRA_OUT_DIR, 'v09_supplementary_atlas.pdf'));
+    await waitForIdle(page);
+    const dimsAfterAtlas = await getDebugScene(page);
+    expect(dimsAfterAtlas.widthMm).toBe(dimsBeforeAtlas.widthMm);
+    expect(dimsAfterAtlas.heightMm).toBe(dimsBeforeAtlas.heightMm);
+
+    // 9e. True Offline Execution Proof (context.setOffline(true) after initial load)
+    const offlineCtx = await browser.newContext({
+      viewport: { width: 1440, height: 960 },
+      deviceScaleFactor: 2,
+      acceptDownloads: true,
+    });
+    const offlinePage = await offlineCtx.newPage();
+    const offlineFailedRequests: string[] = [];
+    const offlineExternalRequests: string[] = [];
+    const offlineConsoleErrors: string[] = [];
+    const offlinePageErrors: string[] = [];
+
+    offlinePage.on('requestfailed', (req) => {
+      offlineFailedRequests.push(`${req.method()} ${req.url()} (${req.failure()?.errorText ?? 'failed'})`);
+    });
+    offlinePage.on('request', (req) => {
+      const url = req.url();
+      const allowed =
+        url.startsWith('http://127.0.0.1:4173') ||
+        url.startsWith('http://localhost:4173') ||
+        url.startsWith('data:') ||
+        url.startsWith('blob:');
+      if (!allowed) offlineExternalRequests.push(`${req.method()} ${url}`);
+    });
+    offlinePage.on('console', (msg) => {
+      if (msg.type() === 'error') offlineConsoleErrors.push(msg.text());
+    });
+    offlinePage.on('pageerror', (err) => {
+      offlinePageErrors.push(err.message);
+    });
+
+    await offlinePage.goto('/', { waitUntil: 'networkidle' });
+    await offlinePage.waitForSelector('.workbench-root[data-fonts-ready="true"]', { timeout: 20_000 });
+    await waitForIdle(offlinePage);
+
+    // Cut network completely! Every subsequent operation MUST execute 100% locally.
+    await offlineCtx.setOffline(true);
+
+    // Offline multi-file import
+    await offlinePage.setInputFiles('[data-testid="file-input"]', [
+      resolve(FIX_V08_A, 'tree.nwk'),
+      resolve(FIX_V08_A, 'metadata.tsv'),
+    ]);
+    await waitForTipCount(offlinePage, 12);
+
+    // Offline Overview + Inset
+    await offlinePage.evaluate(() => {
+      const qa = (
+        window as unknown as {
+          __VIRALPHY_QA__: {
+            enableOverviewInset: (opts?: Record<string, unknown>) => void;
+            updateViewState: (patch: Record<string, unknown>) => void;
+          };
+        }
+      ).__VIRALPHY_QA__;
+      qa.updateViewState({
+        journalPreset: 'custom',
+        widthMm: 174,
+        heightMm: 100,
+        tracks: [{ column: 'state', visible: true, kind: 'categorical' }],
+      });
+      qa.enableOverviewInset({
+        cladeTipIds: ['T06', 'T07', 'T08', 'T09'],
+        focalLabel: 'Focal',
+        orientation: 'side-by-side',
+      });
+    });
+    await waitForIdle(offlinePage);
+
+    // Offline .vphy save & reload
+    const [offVphyDl] = await Promise.all([
+      offlinePage.waitForEvent('download', { timeout: 20_000 }),
+      offlinePage.click('[data-testid="btn-save-vphy"]'),
+    ]);
+    const offVphyPath = resolve(OFFLINE_OUT_DIR, 'offline_roundtrip.vphy');
+    await offVphyDl.saveAs(offVphyPath);
+    await offlinePage.setInputFiles('[data-testid="file-input"]', offVphyPath);
+    await waitForTipCount(offlinePage, 12);
+    await waitForIdle(offlinePage);
+
+    const offRestoredMp = await offlinePage.evaluate(() =>
+      (window as unknown as { __VIRALPHY_QA__: { getStateSummary: () => { multiPanelActive: boolean } } })
+        .__VIRALPHY_QA__.getStateSummary().multiPanelActive
+    );
+    expect(offRestoredMp).toBe(true);
+
+    // Offline Composite PDF export
+    const [offPdfDl] = await Promise.all([
+      offlinePage.waitForEvent('download', { timeout: 30_000 }),
+      offlinePage.click('[data-testid="btn-export-pdf"]'),
+    ]);
+    const offPdfPath = resolve(OFFLINE_OUT_DIR, 'offline_composite.pdf');
+    await offPdfDl.saveAs(offPdfPath);
+    expect(readFileSync(offPdfPath).subarray(0, 4).toString('ascii')).toBe('%PDF');
+
+    // Offline 300 DPI LZW TIFF export
+    await offlinePage.click('[data-testid="btn-export-more"]');
+    const [offTiffDl] = await Promise.all([
+      offlinePage.waitForEvent('download', { timeout: 45_000 }),
+      offlinePage.click('[data-testid="btn-export-tiff"]'),
+    ]);
+    const offTiffPath = resolve(OFFLINE_OUT_DIR, 'offline_300dpi.tif');
+    await offTiffDl.saveAs(offTiffPath);
+    const offTiffHdr = readFileSync(offTiffPath).subarray(0, 4);
+    expect(offTiffHdr[0]).toBe(0x49); // 'I'
+    expect(offTiffHdr[1]).toBe(0x49); // 'I'
+    expect(offTiffHdr[2]).toBe(42);
+    expect(offTiffHdr[3]).toBe(0);
+
+    // Offline Separate-Panels .zip export
+    await offlinePage.click('[data-testid="pkg-separate-zip"]');
+    const [offZipDl] = await Promise.all([
+      offlinePage.waitForEvent('download', { timeout: 30_000 }),
+      offlinePage.click('[data-testid="btn-export-pdf"]'),
+    ]);
+    const offZipPath = resolve(OFFLINE_OUT_DIR, 'offline_separate_panels.zip');
+    await offZipDl.saveAs(offZipPath);
+    const offZipHdr = readFileSync(offZipPath).subarray(0, 4);
+    expect(offZipHdr[0]).toBe(0x50); // 'P'
+    expect(offZipHdr[1]).toBe(0x4b); // 'K'
+    expect(offZipHdr[2]).toBe(0x03);
+    expect(offZipHdr[3]).toBe(0x04);
+
+    expect(offlineFailedRequests, `Offline failed requests: ${offlineFailedRequests.join(', ')}`).toEqual([]);
+    expect(offlineExternalRequests, `Offline external requests: ${offlineExternalRequests.join(', ')}`).toEqual([]);
+    expect(offlineConsoleErrors, `Offline console errors: ${offlineConsoleErrors.join('; ')}`).toEqual([]);
+    expect(offlinePageErrors, `Offline page errors: ${offlinePageErrors.join('; ')}`).toEqual([]);
+    await offlineCtx.close();
+
+    // 9f. Dense Overlapping Recombination Display Modes (Regions -> Dots -> Density) on synthetic 30kb viral fixture
+    const denseRecombTsv = resolve(OUT_DIR, 'synthetic_dense_recomb_16.tsv');
+    writeFileSync(
+      denseRecombTsv,
+      [
+        'id\tstart\tend\tmajor_parent\tminor_parent\trecombinant\tpvalue\tmethod',
+        'R01\t14100\t21400\tClade_A\tClade_C\tSynRec_01\t1.2e-18\tRDP5',
+        'R02\t14350\t25300\tClade_A\tClade_B\tSynRec_02\t2.4e-16\tRDP5',
+        'R03\t14600\t29200\tClade_B\tClade_C\tSynRec_03\t5.1e-15\tGARD',
+        'R04\t15200\t21520\tClade_A\tUnknown (Clade_C)\tSynRec_04\t8.8e-12\tRDP5',
+        'R05\t17800\t25450\tClade_A\tClade_B\tSynRec_05\t3.1e-11\tRDP5',
+        'R06\t20600\t25200\tClade_C\tClade_A\tSynRec_06\t4.7e-10\tGARD',
+        'R07\t20850\t25550\tClade_A\tClade_C\tSynRec_07\t9.2e-10\tRDP5',
+        'R08\t21100\t28900\tClade_B\tUnknown\tSynRec_08\t1.5e-08\tRDP5',
+        'R09\t21250\t25380\tClade_A\tClade_C\tSynRec_09\t2.2e-08\tRDP5',
+        'R10\t21480\t26100\tClade_A\tClade_B\tSynRec_10\t3.9e-08\tRDP5',
+        'R11\t21560\t25420\tClade_B\tClade_C\tSynRec_11\t6.4e-08\tGARD',
+        'R12\t22900\t27900\tClade_A\tClade_C\tSynRec_12\t1.1e-07\tRDP5',
+        'R13\t23100\t29400\tClade_C\tClade_B\tSynRec_13\t2.8e-07\tRDP5',
+        'R14\t24900\t28850\tClade_A\tClade_C\tSynRec_14\t4.5e-07\tRDP5',
+        'R15\t25310\t29150\tClade_B\tClade_A\tSynRec_15\t7.3e-07\tRDP5',
+        'R16\t25460\t29500\tClade_A\tClade_B\tSynRec_16\t9.6e-07\tGARD',
+      ].join('\n') + '\n',
+      'utf-8'
+    );
+    await page.selectOption('[data-testid="select-journal-profile"]', 'generic');
+    await waitForIdle(page);
+    await page.setInputFiles('[data-testid="file-input"]', [
+      resolve(FIXTURES_DIR, 'recomb_viral_30kb/tree.nwk'),
+      resolve(FIXTURES_DIR, 'recomb_viral_30kb/metadata.tsv'),
+      resolve(FIXTURES_DIR, 'recomb_viral_30kb/alignment.fasta'),
+      resolve(FIXTURES_DIR, 'recomb_viral_30kb/genome.gff3'),
+      denseRecombTsv,
+    ]);
+    await waitForTipCount(page, 40);
+    await page.evaluate(() => {
+      const qa = (
+        window as unknown as {
+          __VIRALPHY_QA__: { updateViewState: (patch: Record<string, unknown>) => void };
+        }
+      ).__VIRALPHY_QA__;
+      qa.updateViewState({
+        journalPreset: 'double-column',
+        widthMm: 174,
+        heightMm: 130,
+        genomeTrackMode: 'lollipop-strip',
+        lollipopPosition: 'top',
+        showRecombination: true,
+        recombinationStyle: 'intervals',
+      });
+    });
+    await waitForIdle(page);
+
+    // Dense overlap hint MUST appear automatically in Regions mode!
+    await expect(page.locator('[data-testid="recomb-overlap-hint"]')).toBeVisible();
+
+    // Switch to Breakpoint Dots mode via real UI button
+    await page.click('[data-testid="recomb-style-breakpoints"]');
+    await waitForIdle(page);
+    await expect(page.locator('[data-testid="recomb-overlap-hint"]')).toHaveCount(0);
+    const bpCaption = await page.evaluate(() =>
+      (window as unknown as { __VIRALPHY_QA__: { getGeneratedCaption: () => string } })
+        .__VIRALPHY_QA__.getGeneratedCaption()
+    );
+    expect(bpCaption).toContain('stacked markers');
+    exportRecords.push(
+      await captureAndExportPdf(page, 'v09_recomb_breakpoints_dots_174mm', {
+        exportSvg: true,
+        requiredTrackHeaders: ['clade', 'host', 'location', 'recombinant'],
+      })
+    );
+
+    // Switch to Breakpoint Density Curve + Rug mode via real UI button
+    await page.click('[data-testid="recomb-style-density"]');
+    await waitForIdle(page);
+    const densCaption = await page.evaluate(() =>
+      (window as unknown as { __VIRALPHY_QA__: { getGeneratedCaption: () => string } })
+        .__VIRALPHY_QA__.getGeneratedCaption()
+    );
+    expect(densCaption).toContain('Gaussian kernel profile');
+    await page.screenshot({ path: resolve(OUT_DIR, 'ui_v09_recomb_density.png') });
+    exportRecords.push(
+      await captureAndExportPdf(page, 'v09_recomb_breakpoint_density_174mm', {
+        exportSvg: true,
+        requiredTrackHeaders: ['clade', 'host', 'location', 'recombinant'],
+      })
+    );
+
+    // -----------------------------------------------------------------------
+    // 9g. v0.9 Decoupled Genome Tracks, Dense SNP Density/Dots/Stratification,
+    //     Clickable Gene-Summary Chips, Recombination Swimlanes, Short-ORF
+    //     Callouts, Coordinate Auto-Detection & Outgroup-Crop Polarization Warning
+    // -----------------------------------------------------------------------
+    const recombOrigMetaLines = readFileSync(resolve(FIXTURES_DIR, 'recomb_viral_30kb/metadata.tsv'), 'utf-8')
+      .trim()
+      .split(/\r?\n/);
+    const synthMetaWithCoordsPath = resolve(OUT_DIR, 'extra/synthetic_coords_meta.tsv');
+    const coordRows: string[] = [`${recombOrigMetaLines[0]}\tcoordinates\tlatitude\tlongitude`];
+    const tipNames40: string[] = [];
+    const cladeATipSet = new Set<string>();
+    const cladeBTipSet = new Set<string>();
+    for (let i = 1; i < recombOrigMetaLines.length; i++) {
+      const cols = recombOrigMetaLines[i]!.split('\t');
+      const tName = cols[0]!;
+      const clade = cols[1]!;
+      tipNames40.push(tName);
+      if (clade === 'Clade_A') cladeATipSet.add(tName);
+      if (clade === 'Clade_B') cladeBTipSet.add(tName);
+      const lat = -(16 + (i % 22) * 0.95);
+      const lon = 144 + (i % 11) * 0.85;
+      const dms = `${Math.abs(lat).toFixed(2)}°S, ${lon.toFixed(2)}°E`;
+      coordRows.push(`${recombOrigMetaLines[i]}\t${dms}\t${lat.toFixed(3)}\t${lon.toFixed(3)}`);
+    }
+    writeFileSync(synthMetaWithCoordsPath, coordRows.join('\n') + '\n', 'utf-8');
+
+    const synth11OrfGffPath = resolve(OUT_DIR, 'extra/synthetic_11orf_cov.gff3');
+    writeFileSync(
+      synth11OrfGffPath,
+      [
+        '##gff-version 3',
+        'SYN_COV\tsyn\tCDS\t266\t13468\t.\t+\t0\tID=ORF1a;Name=ORF1a',
+        'SYN_COV\tsyn\tCDS\t13468\t21555\t.\t+\t0\tID=ORF1b;Name=ORF1b',
+        'SYN_COV\tsyn\tCDS\t21563\t25384\t.\t+\t0\tID=S;Name=S',
+        'SYN_COV\tsyn\tCDS\t25393\t26220\t.\t+\t0\tID=NS3;Name=NS3',
+        'SYN_COV\tsyn\tCDS\t26245\t26472\t.\t+\t0\tID=E;Name=E',
+        'SYN_COV\tsyn\tCDS\t26523\t27191\t.\t+\t0\tID=M;Name=M',
+        'SYN_COV\tsyn\tCDS\t27202\t27387\t.\t+\t0\tID=NS6;Name=NS6',
+        'SYN_COV\tsyn\tCDS\t27394\t27759\t.\t+\t0\tID=NS7a;Name=NS7a',
+        'SYN_COV\tsyn\tCDS\t27756\t27887\t.\t+\t0\tID=NS7b;Name=NS7b',
+        'SYN_COV\tsyn\tCDS\t27894\t28259\t.\t+\t0\tID=ORFx;Name=ORFx',
+        'SYN_COV\tsyn\tCDS\t28274\t29533\t.\t+\t0\tID=N;Name=N',
+      ].join('\n') + '\n',
+      'utf-8'
+    );
+
+    // Deterministic synthetic 29.9 kb alignment with ~165 clade-defining non-synonymous mutations across 6 genes
+    const synthGenomeLen = 29900;
+    const baseGenome = new Array<string>(synthGenomeLen);
+    for (let i = 0; i < synthGenomeLen; i++) {
+      const mod = i % 3;
+      baseGenome[i] = mod === 0 ? 'G' : mod === 1 ? 'C' : 'A';
+    }
+    const seqMap = new Map<string, string[]>();
+    for (const nm of tipNames40) seqMap.set(nm, [...baseGenome]);
+    const injectSynMuts = (start1: number, end1: number, count: number, tips: Set<string>, alt: string) => {
+      const totalCodons = Math.floor((end1 - start1) / 3);
+      const stepCodons = Math.max(1, Math.floor(totalCodons / (count + 1)));
+      for (let k = 1; k <= count; k++) {
+        const site1 = start1 + k * stepCodons * 3;
+        if (site1 + 2 > end1) break;
+        for (const nm of tips) {
+          const arr = seqMap.get(nm);
+          if (arr) arr[site1 - 1] = alt;
+        }
+      }
+    };
+    injectSynMuts(266, 13468, 65, cladeATipSet, 'T');   // ORF1a
+    injectSynMuts(13468, 21555, 30, cladeATipSet, 'T'); // ORF1b
+    injectSynMuts(21563, 25384, 38, cladeATipSet, 'T'); // S
+    injectSynMuts(25393, 26220, 12, cladeBTipSet, 'C'); // NS3
+    injectSynMuts(26523, 27191, 9, cladeBTipSet, 'C');  // M
+    injectSynMuts(28274, 29533, 14, cladeATipSet, 'T'); // N
+    const synthDenseFastaPath = resolve(OUT_DIR, 'extra/synthetic_dense_11orf.fasta');
+    writeFileSync(
+      synthDenseFastaPath,
+      tipNames40.map((nm) => `>${nm}\n${seqMap.get(nm)!.join('')}`).join('\n') + '\n',
+      'utf-8'
+    );
+
+    await page.setInputFiles('[data-testid="file-input"]', [
+      resolve(FIXTURES_DIR, 'recomb_viral_30kb/tree.nwk'),
+      synthMetaWithCoordsPath,
+      synthDenseFastaPath,
+      synth11OrfGffPath,
+      denseRecombTsv,
+    ]);
+    await waitForTipCount(page, 40);
+
+    // 1. Automatic lat/lon coordinate column detection: coord badges visible & auto-disabled by default!
+    await expect(page.locator('[data-testid="track-coord-badge-coordinates"]')).toBeVisible();
+    await expect(page.locator('[data-testid="track-coord-badge-latitude"]')).toBeVisible();
+    await expect(page.locator('[data-testid="track-coord-badge-longitude"]')).toBeVisible();
+    await expect(page.locator('[data-testid="track-toggle-coordinates"]')).not.toBeChecked();
+    await expect(page.locator('[data-testid="track-toggle-latitude"]')).not.toBeChecked();
+    await expect(page.locator('[data-testid="track-toggle-longitude"]')).not.toBeChecked();
+    await expect(page.locator('[data-testid="track-toggle-clade"]')).toBeChecked();
+
+    // 2. Switch to Genome Strip -> verify dense mutation hint, gene-summary chips, Density + Swimlanes!
+    await page.selectOption('[data-testid="genome-track-mode-select"]', 'lollipop-strip');
+    await waitForIdle(page);
+    await page.evaluate(() => {
+      (
+        window as unknown as {
+          __VIRALPHY_QA__: { updateViewState: (patch: Record<string, unknown>) => void };
+        }
+      ).__VIRALPHY_QA__.updateViewState({
+        journalPreset: 'double-column',
+        widthMm: 174,
+        heightMm: 155,
+        lollipopPosition: 'top',
+        showGenomeMap: true,
+        showGenomeMutations: true,
+        showRecombination: true,
+        recombinationStyle: 'intervals',
+      });
+    });
+    await waitForIdle(page);
+
+    await expect(page.locator('[data-testid="mut-dense-hint"]')).toBeVisible();
+    await expect(page.locator('[data-testid="gene-filter-chips"]')).toBeVisible();
+    await expect(page.locator('[data-testid="gene-filter-chip-S"]')).toBeVisible();
+
+    // Switch Mutation View -> Density and Recomb View -> Lanes (swimlanes) via real UI buttons
+    await page.click('[data-testid="mut-style-density"]');
+    await waitForIdle(page);
+    await page.click('[data-testid="recomb-style-swimlanes"]');
+    await waitForIdle(page);
+
+    const densSwimSummary = await page.evaluate(() =>
+      (
+        window as unknown as {
+          __VIRALPHY_QA__: {
+            getStateSummary: () => {
+              genomeMutationStyle: string;
+              recombinationStyle: string;
+              totalQualifyingStripMutations: number;
+              displayedStripMutations: number;
+              geneMutationCounts: Array<{ gene: string; count: number }>;
+            };
+          };
+        }
+      ).__VIRALPHY_QA__.getStateSummary()
+    );
+    expect(densSwimSummary.genomeMutationStyle).toBe('density');
+    expect(densSwimSummary.recombinationStyle).toBe('swimlanes');
+    expect(densSwimSummary.totalQualifyingStripMutations).toBeGreaterThanOrEqual(120);
+    expect(densSwimSummary.displayedStripMutations).toBe(densSwimSummary.totalQualifyingStripMutations);
+    expect(densSwimSummary.geneMutationCounts.map((g) => g.gene)).toEqual(
+      expect.arrayContaining(['ORF1a', 'ORF1b', 'S', 'N'])
+    );
+    const densAxisTexts = await page.evaluate(() =>
+      ((window as unknown as { __DEBUG_SCENE__?: { visibleAxisTexts?: string[] } }).__DEBUG_SCENE__?.visibleAxisTexts ?? [])
+    );
+    expect(densAxisTexts).toContain('Genome Map, Mutation Density & Recombination');
+    // No redundant second 'Recombination' sub-header when stacked!
+    expect(densAxisTexts).not.toContain('Recombination');
+    expect(densAxisTexts.some((t) => t.includes('12/16 recomb'))).toBe(true);
+
+    await page.screenshot({ path: resolve(OUT_DIR, 'ui_v09_mutations_density_swimlanes.png') });
+    exportRecords.push(
+      await captureAndExportPdf(page, 'v09_mutations_density_recomb_swimlanes_174mm', {
+        exportSvg: true,
+        requiredTrackHeaders: ['clade', 'host', 'location', 'recombinant'],
+      })
+    );
+
+    // 2b. Colour branches by clade + colour Recombination swimlanes by Donor (minor parent) + exercise label modes!
+    await page.selectOption('[data-testid="color-branches-select"]', 'clade');
+    await waitForIdle(page);
+    await page.selectOption('[data-testid="recomb-color-by"]', 'minor-parent');
+    await waitForIdle(page);
+    await expect(page.locator('[data-testid="recomb-color-column"]')).toBeVisible();
+    await expect(page.locator('[data-testid="recomb-color-summary"]')).toContainText(
+      'Matched 15/16 donors → clade (1 proxy dashed) · 1 unmatched grey'
+    );
+
+    // Switch label mode -> Event ID, then Donor, then Auto (smart fit)
+    await page.selectOption('[data-testid="recomb-label-mode"]', 'event');
+    await waitForIdle(page);
+    await page.selectOption('[data-testid="recomb-label-mode"]', 'donor');
+    await waitForIdle(page);
+    await page.selectOption('[data-testid="recomb-label-mode"]', 'auto');
+    await waitForIdle(page);
+
+    const donorCaption = await page.evaluate(() =>
+      (window as unknown as { __VIRALPHY_QA__: { getGeneratedCaption: () => string } })
+        .__VIRALPHY_QA__.getGeneratedCaption()
+    );
+    expect(donorCaption).toContain('coloured by minor (donor) parent clade matching the phylogeny');
+
+    // Export donor-colored swimlane proof (300 DPI PDF + SVG audit!)
+    exportRecords.push(
+      await captureAndExportPdf(page, 'v09_recomb_donor_colored_lanes_174mm', {
+        exportSvg: true,
+        requiredTrackHeaders: ['clade', 'host', 'location', 'recombinant'],
+      })
+    );
+
+    // Verify rich interactive hover bubble appears when hovering a recombination swimlane bar
+    const recombBarScreenPt = await page.evaluate(() => {
+      const sc = (
+        window as unknown as {
+          __DEBUG_SCENE__?: {
+            widthPt: number;
+            heightPt: number;
+            treeAndTrackBoxes?: Array<{ id: string; bbox: { minX: number; minY: number; maxX: number; maxY: number } }>;
+          };
+        }
+      ).__DEBUG_SCENE__;
+      const canvas = document.querySelector('canvas');
+      if (!sc || !canvas || !sc.treeAndTrackBoxes) return null;
+      const bar = sc.treeAndTrackBoxes.find((b) => b.id.startsWith('lollipop-recomb-lane-0-'));
+      if (!bar) return null;
+      const rect = canvas.getBoundingClientRect();
+      const pad = 24;
+      const scale = Math.min((rect.width - pad * 2) / sc.widthPt, (rect.height - pad * 2) / sc.heightPt);
+      const offsetX = (rect.width - sc.widthPt * scale) / 2;
+      const offsetY = (rect.height - sc.heightPt * scale) / 2;
+      const cx = (bar.bbox.minX + bar.bbox.maxX) / 2;
+      const cy = (bar.bbox.minY + bar.bbox.maxY) / 2;
+      return { x: rect.left + offsetX + cx * scale, y: rect.top + offsetY + cy * scale };
+    });
+    if (recombBarScreenPt) {
+      await page.mouse.move(recombBarScreenPt.x, recombBarScreenPt.y);
+      await expect(page.locator('[data-testid="hover-tooltip"]')).toBeVisible({ timeout: 4000 });
+      const tipText = await page.locator('[data-testid="hover-tooltip"]').innerText();
+      expect(tipText).toContain('Region:');
+      expect(tipText).toContain('Donor (minor):');
+      expect(tipText).toContain('Major parent:');
+      await page.mouse.move(5, 5);
+    }
+
+    // 3. Click gene-summary chip 'S' -> verify filter & caption, then reset to 'All'
+    await page.click('[data-testid="gene-filter-chip-S"]');
+    await waitForIdle(page);
+    const spikeCap = await page.evaluate(() =>
+      (window as unknown as { __VIRALPHY_QA__: { getGeneratedCaption: () => string } })
+        .__VIRALPHY_QA__.getGeneratedCaption()
+    );
+    expect(spikeCap).toContain('within S');
+    await page.click('[data-testid="gene-filter-chip-all"]');
+    await waitForIdle(page);
+
+    // 4. Independent decoupled toggle: uncheck Mutations/SNPs while keeping ORFs + Recombination ON!
+    await page.uncheck('[data-testid="toggle-show-genome-mutations"]');
+    await waitForIdle(page);
+    const decoupledState = await page.evaluate(() =>
+      (
+        window as unknown as {
+          __VIRALPHY_QA__: {
+            getStateSummary: () => {
+              showGenomeMap: boolean;
+              showGenomeMutations: boolean;
+              showRecombination: boolean;
+              displayedStripMutations: number;
+            };
+          };
+        }
+      ).__VIRALPHY_QA__.getStateSummary()
+    );
+    expect(decoupledState.showGenomeMutations).toBe(false);
+    expect(decoupledState.showGenomeMap).toBe(true);
+    expect(decoupledState.showRecombination).toBe(true);
+    expect(decoupledState.displayedStripMutations).toBe(0);
+    exportRecords.push(
+      await captureAndExportPdf(page, 'v09_decoupled_orfs_recomb_only_174mm', {
+        exportSvg: true,
+        requiredTrackHeaders: ['clade', 'host', 'location', 'recombinant'],
+      })
+    );
+
+    // 5. Live outgroup-crop ancestral-state warning on Subtree Focus
+    await page.check('[data-testid="toggle-show-genome-mutations"]');
+    await waitForIdle(page);
+    await page.evaluate(async () => {
+      const qa = (
+        window as unknown as {
+          __VIRALPHY_QA__: {
+            updateViewState: (p: Record<string, unknown>) => void;
+            extractCladeSubtree: (nodeId: number) => Promise<void>;
+          };
+        }
+      ).__VIRALPHY_QA__;
+      qa.updateViewState({ showCladeInspector: true });
+      await qa.extractCladeSubtree(1);
+    });
+    await waitForIdle(page);
+    await expect(page.locator('[data-testid="crop-ancestral-warning"]')).toBeVisible();
+    await expect(page.locator('[data-testid="inspector-crop-warning"]')).toBeVisible();
+    const cropCap = await page.evaluate(() =>
+      (window as unknown as { __VIRALPHY_QA__: { getGeneratedCaption: () => string } })
+        .__VIRALPHY_QA__.getGeneratedCaption()
+    );
+    expect(cropCap).toContain('without cropped context lineages');
+    await page.click('[data-testid="btn-return-full-tree"]');
+    await waitForTipCount(page, 40);
+    await expect(page.locator('[data-testid="crop-ancestral-warning"]')).toHaveCount(0);
+
+    // -----------------------------------------------------------------------
     // Final strict Zero-Egress & Zero-Error Assertions
     // -----------------------------------------------------------------------
     expect(externalRequests, `Unexpected external network requests: ${externalRequests.join(', ')}`).toEqual([]);
@@ -2325,6 +3224,17 @@ test.describe('viralphy Milestone 4 & v0.6 Figure Studio Autonomous E2E, Zero-Eg
       externalRequestCount: externalRequests.length,
       consoleErrorCount: consoleErrors.length,
       pageErrorCount: pageErrors.length,
+      v09OfflinePassed:
+        offlineFailedRequests.length === 0 &&
+        offlineExternalRequests.length === 0 &&
+        offlineConsoleErrors.length === 0 &&
+        offlinePageErrors.length === 0,
+      v09TiffFiles: [
+        'v09_plos_300dpi_rgb.tif',
+        'v09_plos_300dpi_grey.tif',
+        'v09_plos_600dpi_rgb.tif',
+      ],
+      v09ZipFiles: ['v09_eid_separate_panels.zip'],
       benchmark5000Tips: {
         workerParseMs: Number(parseStats5000.metrics.lastWorkerParseMs.toFixed(2)),
         layoutMs: Number(parseStats5000.metrics.lastLayoutMs.toFixed(2)),

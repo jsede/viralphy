@@ -6,6 +6,7 @@ import {
   extractAnnotationMetadata,
   extractSubtree,
   findNodeByDescendantTipIds,
+  generateStructuredCaption,
   getJournalProfile,
   ladderizeTree,
   parseFasta,
@@ -17,29 +18,61 @@ import {
   reconstructParsimonyMutations,
   resolveTipDates,
   shouldAutoEnableMetadataColumn,
+  type RecombinationInterval,
   type VphyTrackConfig,
 } from '@viralphy/core';
 import {
   buildCategoryColorMap,
   buildSceneGraph,
+  buildSeparatePanels,
   buildSourceCategoryColorMap,
+  buildSupplementaryAtlas,
   computeAutoBranchStrokePt,
   computeCladeBrackets,
   computeContiguousRunBrackets,
+  computeEffectiveBitmapPpi,
   computeFitFeasibility,
+  computeMaxRecombinationOverlap,
   computeMonophyleticCladeBrackets,
+  computeRecombinationSwimlaneCount,
   computeTextObb,
+  estimateEmboCaptionHeightMm,
   evaluateJournalPreflight,
   extractDebugSceneSnapshot,
+  extractRecombinationBreakpoints,
   isObbInsideRect,
   obbsOverlap,
+  PANEL_B_NODE_OFFSET,
   resolveCalloutPositions,
   SCENE_LAYER_NAMES,
+  selectRepresentativeBranchMutations,
+  stratifyMutationsAcrossGenome,
   type BBox,
   type DebugSceneSnapshot,
 } from '@viralphy/scene-graph';
-import { SceneSpatialIndex } from '@viralphy/renderer-canvas';
-import { exportSceneToPdf, exportSceneToSvg } from '../index.js';
+import {
+  CVD_SVG_FE_MATRICES,
+  detectProofingColorCollisions,
+  SceneSpatialIndex,
+  simulateColorVisionRgb,
+  simulateHexColor,
+} from '@viralphy/renderer-canvas';
+import {
+  applyHorizontalPredictor,
+  buildPublicationFilenames,
+  compressTiffLzw,
+  computePhysicalPixelDimensions,
+  createZipArchive,
+  decompressTiffLzw,
+  exportSceneToPdf,
+  exportSceneToSvg,
+  exportSceneToTiff,
+  injectPngPhysChunk,
+  parseTiff6Header,
+  parseZipArchive,
+  RasterMemoryLimitError,
+  undoHorizontalPredictor,
+} from '../index.js';
 
 const REPO_ROOT = resolve(process.cwd());
 const FIXTURES_DIR = resolve(REPO_ROOT, 'qa/fixtures/generated');
@@ -2361,9 +2394,9 @@ describe('v0.8 Spotlight Identity, Study Isolates BoldItalic, Journal Preflight 
     expect(pf800.checks.find((c) => c.id === 'ordinary-text-pt')?.status).toBe('passed');
     expect(pf1200.checks.find((c) => c.id === 'ordinary-text-pt')?.status).toBe('passed');
     expect(pf1201.checks.find((c) => c.id === 'ordinary-text-pt')?.status).toBe('failed');
-    // PLOS Liberation Sans must be 'advisory' (NEVER 'failed') and delivery 'working-master'
+    // PLOS Liberation Sans must be 'advisory' (NEVER 'failed') and v0.9 live LZW TIFF delivery is 'passed'
     expect(pf800.checks.find((c) => c.id === 'font-advisory')?.status).toBe('advisory');
-    expect(pf800.checks.find((c) => c.id === 'delivery-policy')?.status).toBe('working-master');
+    expect(pf800.checks.find((c) => c.id === 'delivery-policy')?.status).toBe('passed');
 
     // 3d. ASM Initial Review file size: 17 MB fails (<= 15 MB), 14 MB passes; Revision is working-master
     const pfAsm17 = evaluateJournalPreflight({
@@ -2439,3 +2472,1386 @@ describe('v0.8 Spotlight Identity, Study Isolates BoldItalic, Journal Preflight 
     expect(extractedPdfText).toContain('S117');
   });
 });
+
+describe('v0.9 Multi-Panel Overview+Inset, Strip LZW TIFF 6.0, Separate-Panel ZIP, CVD Proofing & 12-Journal Boundary Gates', () => {
+  const FIX_C_DIR = resolve(REPO_ROOT, 'qa/fixtures/v08_dense_205_stress');
+
+  it('TIFF 6.0 + LZW encoder: bit-exact round-trip across boundary code sizes, 300/600 DPI RGB & Greyscale verified externally by Python Pillow, memory guardrail & AbortSignal cancellation', async () => {
+    // 1. LZW compressor/decompressor boundary lengths (early-change transitions at 511, 1023, 2047, 4095)
+    const boundaryLengths = [0, 1, 17, 253, 254, 255, 256, 257, 510, 511, 512, 1022, 1023, 1024, 4094, 4095, 4096, 8192];
+    for (const len of boundaryLengths) {
+      // Structured ramp + repeating runs + pseudo-random mix
+      const src = new Uint8Array(len);
+      for (let i = 0; i < len; i++) {
+        src[i] = i % 11 < 5 ? (i * 37) & 0xff : (i >> 2) & 0xff;
+      }
+      const compressed = compressTiffLzw(src);
+      const decompressed = decompressTiffLzw(compressed, len);
+      expect(decompressed.byteLength).toBe(len);
+      expect(Buffer.from(decompressed).equals(Buffer.from(src))).toBe(true);
+    }
+
+    // Horizontal differencing predictor round-trip (RGB 3 spp and Greyscale 1 spp)
+    const rgbRow = new Uint8Array([255, 255, 255, 250, 240, 230, 10, 20, 30, 10, 20, 30]);
+    const predRgb = applyHorizontalPredictor(rgbRow, 4, 1, 3);
+    expect(Array.from(undoHorizontalPredictor(predRgb, 4, 1, 3))).toEqual(Array.from(rgbRow));
+
+    // 2. Render identical SceneGraph at 300 DPI and 600 DPI in RGB and Greyscale
+    const tree = parseNewick('(Alpha:0.12,Beta:0.08,(Gamma:0.05,Delta:0.06):0.09);');
+    const scene = buildSceneGraph({
+      tree,
+      layoutMode: 'rectangular',
+      journalPreset: 'custom',
+      widthMm: 85,
+      heightMm: 60,
+    });
+
+    // Deterministic synthetic strip rasterizer (opaque #FFFFFF background + crisp dark slate border & colored stripe)
+    const makeSyntheticStripRasterizer =
+      () =>
+      (
+        _sc: typeof scene,
+        stripY: number,
+        stripH: number,
+        widthPx: number,
+        heightPx: number,
+        _dpi: number
+      ): Uint8ClampedArray => {
+        const rgba = new Uint8ClampedArray(widthPx * stripH * 4);
+        rgba.fill(255); // opaque #FFFFFF white canvas
+        for (let r = 0; r < stripH; r++) {
+          const gy = stripY + r;
+          const rowOff = r * widthPx * 4;
+          for (let x = 0; x < widthPx; x++) {
+            const p = rowOff + x * 4;
+            // Draw colored interior bands (leaving corners 100% opaque white!)
+            if (gy >= 20 && gy < heightPx - 20 && x >= 20 && x < widthPx - 20) {
+              if ((gy % 32) < 4 || (x % 48) < 3) {
+                rgba[p] = 30;
+                rgba[p + 1] = 41;
+                rgba[p + 2] = 59;
+                rgba[p + 3] = 255;
+              } else if (x > widthPx * 0.4 && x < widthPx * 0.6) {
+                rgba[p] = 0;
+                rgba[p + 1] = 114;
+                rgba[p + 2] = 178; // Okabe-Ito blue
+                rgba[p + 3] = 255;
+              }
+            }
+          }
+        }
+        return rgba;
+      };
+
+    const res300Rgb = await exportSceneToTiff(scene, makeSyntheticStripRasterizer(), {
+      dpi: 300,
+      colorMode: 'rgb',
+      compression: 'lzw',
+      rowsPerStrip: 128,
+    });
+    const res600Rgb = await exportSceneToTiff(scene, makeSyntheticStripRasterizer(), {
+      dpi: 600,
+      colorMode: 'rgb',
+      compression: 'lzw',
+      rowsPerStrip: 128,
+    });
+    const res300Grey = await exportSceneToTiff(scene, makeSyntheticStripRasterizer(), {
+      dpi: 300,
+      colorMode: 'greyscale',
+      compression: 'lzw',
+      rowsPerStrip: 128,
+    });
+
+    // Exact physical pixel bounds: 85 × 60 mm at 300 DPI = 1004 × 709 px; at 600 DPI = 2008 × 1417 px
+    expect(res300Rgb.widthPx).toBe(Math.round((85 * 300) / 25.4));
+    expect(res300Rgb.heightPx).toBe(Math.round((60 * 300) / 25.4));
+    expect(res600Rgb.widthPx).toBe(Math.round((85 * 600) / 25.4));
+    expect(res600Rgb.heightPx).toBe(Math.round((60 * 600) / 25.4));
+    expect(Math.abs(res600Rgb.widthPx - res300Rgb.widthPx * 2)).toBeLessThanOrEqual(1);
+    expect(Math.abs(res600Rgb.heightPx - res300Rgb.heightPx * 2)).toBeLessThanOrEqual(1);
+
+    // Strictly ascending Baseline TIFF 6.0 IFD tags & exact metadata
+    const hdr300 = parseTiff6Header(res300Rgb.bytes);
+    const hdr600 = parseTiff6Header(res600Rgb.bytes);
+    const hdrGrey = parseTiff6Header(res300Grey.bytes);
+    for (const h of [hdr300, hdr600, hdrGrey]) {
+      for (let i = 1; i < h.tagIds.length; i++) {
+        expect(h.tagIds[i]!).toBeGreaterThan(h.tagIds[i - 1]!);
+      }
+      expect(h.compression).toBe(5); // LZW
+      expect(h.resolutionUnit).toBe(2); // inches
+      expect(h.orientation).toBe(1);
+    }
+    expect(hdr300.samplesPerPixel).toBe(3);
+    expect(hdr300.photometric).toBe(2); // RGB
+    expect(hdr300.xResolution).toEqual([300, 1]);
+    expect(hdr600.xResolution).toEqual([600, 1]);
+    expect(hdrGrey.samplesPerPixel).toBe(1);
+    expect(hdrGrey.photometric).toBe(1); // BlackIsZero
+
+    // External independent decoder proof via Python Pillow!
+    const tif300Path = resolve(TMP_OUT_DIR, 'v09_unit_300dpi_rgb.tif');
+    const tif600Path = resolve(TMP_OUT_DIR, 'v09_unit_600dpi_rgb.tif');
+    const tifGreyPath = resolve(TMP_OUT_DIR, 'v09_unit_300dpi_grey.tif');
+    writeFileSync(tif300Path, res300Rgb.bytes);
+    writeFileSync(tif600Path, res600Rgb.bytes);
+    writeFileSync(tifGreyPath, res300Grey.bytes);
+
+    const pyAudit = execFileSync(
+      'python3',
+      [
+        '-c',
+        `
+import json, sys
+from PIL import Image
+out = []
+for p in sys.argv[1:]:
+    with Image.open(p) as im:
+        im.load()
+        out.append({
+            "format": im.format,
+            "mode": im.mode,
+            "size": list(im.size),
+            "compression": im.info.get("compression"),
+            "dpi": [round(float(x), 2) for x in im.info.get("dpi", (0, 0))],
+            "corner": im.getpixel((0, 0)),
+        })
+print(json.dumps(out))
+`,
+        tif300Path,
+        tif600Path,
+        tifGreyPath,
+      ],
+      { encoding: 'utf-8' }
+    );
+    const decoded = JSON.parse(pyAudit) as Array<{
+      format: string;
+      mode: string;
+      size: [number, number];
+      compression: string;
+      dpi: [number, number];
+      corner: number | [number, number, number];
+    }>;
+    expect(decoded[0]!.format).toBe('TIFF');
+    expect(decoded[0]!.mode).toBe('RGB');
+    expect(decoded[0]!.compression).toBe('tiff_lzw');
+    expect(decoded[0]!.size).toEqual([res300Rgb.widthPx, res300Rgb.heightPx]);
+    expect(decoded[0]!.dpi).toEqual([300, 300]);
+    expect(decoded[0]!.corner).toEqual([255, 255, 255]);
+
+    expect(decoded[1]!.mode).toBe('RGB');
+    expect(decoded[1]!.compression).toBe('tiff_lzw');
+    expect(decoded[1]!.size).toEqual([res600Rgb.widthPx, res600Rgb.heightPx]);
+    expect(decoded[1]!.dpi).toEqual([600, 600]);
+
+    expect(decoded[2]!.mode).toBe('L');
+    expect(decoded[2]!.compression).toBe('tiff_lzw');
+    expect(decoded[2]!.dpi).toEqual([300, 300]);
+    expect(decoded[2]!.corner).toBe(255);
+
+    // 3. Upfront memory guardrail throws RasterMemoryLimitError without silently lowering DPI
+    await expect(
+      exportSceneToTiff(scene, makeSyntheticStripRasterizer(), {
+        dpi: 600,
+        maxRawBytes: 1024 * 1024, // 1 MiB cap triggers cleanly on 2008x1417 (~10.9 MiB)
+      })
+    ).rejects.toBeInstanceOf(RasterMemoryLimitError);
+
+    // 4. AbortSignal cancellation aborts cleanly mid-strip
+    const abortCtrl = new AbortController();
+    let stripsSeen = 0;
+    await expect(
+      exportSceneToTiff(
+        scene,
+        (sc, sy, sh, w, h, d) => {
+          stripsSeen++;
+          if (stripsSeen === 2) abortCtrl.abort();
+          return makeSyntheticStripRasterizer()(sc, sy, sh, w, h, d);
+        },
+        { dpi: 300, rowsPerStrip: 64, signal: abortCtrl.signal }
+      )
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(stripsSeen).toBe(2);
+
+    // 5. PNG pHYs DPI metadata chunk verified by Python Pillow
+    // Minimal 1×1 white PNG bytes -> inject 300 DPI pHYs -> read back with Pillow
+    const minPngHex = execFileSync(
+      'python3',
+      [
+        '-c',
+        `import io; from PIL import Image; b=io.BytesIO(); Image.new("RGB",(4,4),(255,255,255)).save(b,"PNG"); print(b.getvalue().hex())`,
+      ],
+      { encoding: 'utf-8' }
+    ).trim();
+    const pngWithPhys = injectPngPhysChunk(Uint8Array.from(Buffer.from(minPngHex, 'hex')), 300);
+    const pngPhysPath = resolve(TMP_OUT_DIR, 'v09_unit_phys_300dpi.png');
+    writeFileSync(pngPhysPath, pngWithPhys);
+    const readDpi = JSON.parse(
+      execFileSync(
+        'python3',
+        [
+          '-c',
+          `import json, sys; from PIL import Image; im=Image.open(sys.argv[1]); print(json.dumps([round(x) for x in im.info.get("dpi",(0,0))]))`,
+          pngPhysPath,
+        ],
+        { encoding: 'utf-8' }
+      )
+    ) as [number, number];
+    expect(readDpi).toEqual([300, 300]);
+  });
+
+  it('Overview + Inset composition, shared tipId identity, independent scale bars, scattered-selection honesty, Automatic Inset Suggestion & Supplementary Atlas', async () => {
+    const tree = parseNewick(readFileSync(resolve(FIX_C_DIR, 'tree.nwk'), 'utf-8'));
+    const meta = parseMetadataTable(readFileSync(resolve(FIX_C_DIR, 'metadata.tsv'), 'utf-8'), tree);
+    const lockedColors = buildSourceCategoryColorMap(meta.columns, 'nature-editorial', ['clade', 'state']);
+    const focalTipNames = Array.from({ length: 37 }, (_, k) => `S${String(81 + k).padStart(3, '0')}`);
+
+    // 1. Automatic Inset Suggestion triggers cleanly on dense 37-tip focal cluster inside a 205-tip fixed page
+    const denseSingleScene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      layoutMode: 'rectangular',
+      journalPreset: 'custom',
+      widthMm: 183,
+      heightMm: 140,
+      lockedCategoryColors: lockedColors,
+      spotlight: { mode: 'metadata', column: 'clade', values: ['Focal'] },
+      tracks: [
+        { column: 'clade', visible: true, kind: 'categorical' },
+        { column: 'state', visible: true, kind: 'categorical' },
+      ],
+    });
+    expect(denseSingleScene.insetSuggestion?.suggested).toBe(true);
+    expect(denseSingleScene.insetSuggestion!.crowdingRatio).toBeGreaterThanOrEqual(2.0);
+
+    // 2. Monophyletic Overview + Inset (Nature 183 × 170 mm, lowercase 8 pt bold upright panel letters a, b)
+    const compositeScene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      layoutMode: 'rectangular',
+      journalPreset: 'custom',
+      widthMm: 183,
+      heightMm: 170,
+      lockedCategoryColors: lockedColors,
+      tipFontPtOverride: 5.5,
+      keyFontPtOverride: 5.5,
+      panelFontPtOverride: 8,
+      branchStrokePt: 0.45,
+      journalPanelLetterStyle: 'lowercase',
+      colorBranchesBy: 'clade',
+      tipNodeColorBy: 'state',
+      tracks: [
+        { column: 'clade', visible: true, kind: 'categorical' },
+        { column: 'state', visible: true, kind: 'categorical' },
+      ],
+      multiPanel: {
+        mode: 'overview-inset',
+        orientation: 'side-by-side',
+        splitRatio: 0.38,
+        panelLetterStyle: 'auto',
+        insetCladeTipIds: focalTipNames,
+        overviewHighlightTipIds: focalTipNames,
+        focalLabel: 'λ-Focal',
+        insetShowTracks: true,
+        insetShowMutations: false,
+      },
+    });
+
+    expect(compositeScene.multiPanel).not.toBeNull();
+    expect(compositeScene.multiPanel!.panelA.label).toBe('a');
+    expect(compositeScene.multiPanel!.panelB.label).toBe('b');
+    expect(compositeScene.multiPanel!.panelA.tipCount).toBe(205);
+    expect(compositeScene.multiPanel!.panelB.tipCount).toBe(37);
+    expect(compositeScene.multiPanel!.panelB.isMonophyleticClade).toBe(true);
+    expect(compositeScene.multiPanel!.panelB.containsInterveningTips).toBe(false);
+    expect(compositeScene.multiPanel!.hasIndependentScaleBars).toBe(true);
+    expect(compositeScene.allPanelIdMetrics?.map((p) => p.text)).toEqual(['a', 'b']);
+
+    // Verify Panel B nodeIndex offset avoids tipRows collisions & maintains 0-overlap / 0-clipping geometry invariants!
+    const panelBRows = compositeScene.tipRows.filter((r) => r.nodeIndex >= PANEL_B_NODE_OFFSET);
+    expect(panelBRows).toHaveLength(37);
+    const snapComposite = extractDebugSceneSnapshot(compositeScene);
+    assertGeometryInvariants(snapComposite, 'v09_overview_inset_nature_183mm');
+
+    // Verify Panel B metadata track colours match locked source colours 1:1 by tipId
+    const trackLayer = compositeScene.layers.find((l) => l.name === 'metadata-tracks')!;
+    const panelBCells = trackLayer.nodes.filter(
+      (n) => n.kind === 'rect' && n.meta?.panelId === 'B' && n.meta?.column === 'state' && n.meta?.value
+    );
+    expect(panelBCells.length).toBeGreaterThanOrEqual(30);
+    for (const cell of panelBCells) {
+      if (cell.kind === 'rect') {
+        expect(cell.fill).toBe(lockedColors.state![String(cell.meta!.value)]);
+      }
+    }
+
+    // Export composite Overview+Inset PDF and audit externally via audit_pdf.py (embedded TTF, 0 /Image XObjects)
+    const compPdf = await exportSceneToPdf(compositeScene, { title: 'v09_overview_inset_nature' });
+    const compPdfPath = resolve(TMP_OUT_DIR, 'v09_overview_inset_nature.pdf');
+    writeFileSync(compPdfPath, compPdf);
+    const auditOut = execFileSync('python3', [AUDIT_SCRIPT, compPdfPath], { encoding: 'utf-8' });
+    const auditJson = JSON.parse(auditOut);
+    expect(auditJson.passed).toBe(true);
+    expect(auditJson.imageXObjectCount).toBe(0);
+    const compText = execFileSync('pdftotext', [compPdfPath, '-'], { encoding: 'utf-8' });
+    expect(compText).toContain('S081');
+    expect(compText).toContain('S117');
+
+    // 3. Scattered focal selection (e.g., all NSW tips across multiple clades) NEVER drops intervening tips!
+    const nswTips: string[] = [];
+    for (const idx of tree.tipIndices) {
+      const name = tree.names[idx]!;
+      if (meta.rowsByTipName[name]?.state === 'NSW') nswTips.push(name);
+    }
+    const scatteredScene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      layoutMode: 'rectangular',
+      journalPreset: 'custom',
+      widthMm: 183,
+      heightMm: 170,
+      lockedCategoryColors: lockedColors,
+      tracks: [{ column: 'state', visible: true, kind: 'categorical' }],
+      multiPanel: {
+        mode: 'overview-inset',
+        orientation: 'stacked',
+        splitRatio: 0.4,
+        panelLetterStyle: 'uppercase',
+        insetCladeTipIds: nswTips,
+        overviewHighlightTipIds: nswTips,
+        focalLabel: 'NSW isolates',
+        insetShowTracks: true,
+      },
+    });
+    expect(scatteredScene.multiPanel!.isScatteredFocal).toBe(true);
+    expect(scatteredScene.multiPanel!.overviewHighlightRegionCount).toBeGreaterThanOrEqual(2);
+    // Panel B either zooms a pure subclade OR MRCA with intervening tips intact (never fabricated!)
+    expect(
+      scatteredScene.multiPanel!.panelB.isMonophyleticClade ||
+        scatteredScene.multiPanel!.panelB.containsInterveningTips
+    ).toBe(true);
+
+    // 4. One-Click Supplementary Atlas renders 100% of 205 tip labels at readable 5.5-6 pt cleanly!
+    const atlasScene = buildSupplementaryAtlas({
+      tree,
+      metadata: meta,
+      layoutMode: 'rectangular',
+      journalPreset: 'custom',
+      widthMm: 183,
+      heightMm: 140,
+      lockedCategoryColors: lockedColors,
+      tracks: [{ column: 'state', visible: true, kind: 'categorical' }],
+    });
+    expect(atlasScene.stats.visibleTipLabels).toBe(205);
+    expect(atlasScene.heightMm).toBeGreaterThan(350);
+    const atlasPdf = await exportSceneToPdf(atlasScene, { title: 'v09_supplementary_atlas' });
+    const atlasPdfPath = resolve(TMP_OUT_DIR, 'v09_supplementary_atlas.pdf');
+    writeFileSync(atlasPdfPath, atlasPdf);
+    const atlasAudit = JSON.parse(execFileSync('python3', [AUDIT_SCRIPT, atlasPdfPath], { encoding: 'utf-8' }));
+    expect(atlasAudit.passed).toBe(true);
+    expect(atlasAudit.imageXObjectCount).toBe(0);
+  });
+
+  it('J10: Separate panels (.zip) for EID vs Composite PDF for PNAS + clean alphanumeric filenames', async () => {
+    const tree = parseNewick(readFileSync(resolve(FIX_C_DIR, 'tree.nwk'), 'utf-8'));
+    const meta = parseMetadataTable(readFileSync(resolve(FIX_C_DIR, 'metadata.tsv'), 'utf-8'), tree);
+    const focalTipNames = Array.from({ length: 37 }, (_, k) => `S${String(81 + k).padStart(3, '0')}`);
+
+    const baseInput = {
+      tree,
+      metadata: meta,
+      layoutMode: 'rectangular' as const,
+      journalPreset: 'custom' as const,
+      widthMm: 170,
+      heightMm: 150,
+      tracks: [{ column: 'state', visible: true, kind: 'categorical' as const }],
+      multiPanel: {
+        mode: 'overview-inset' as const,
+        orientation: 'side-by-side' as const,
+        splitRatio: 0.4,
+        panelLetterStyle: 'auto' as const,
+        insetCladeTipIds: focalTipNames,
+        overviewHighlightTipIds: focalTipNames,
+        focalLabel: 'λ-Focal',
+        insetShowTracks: true,
+      },
+    };
+
+    // EID separate panels (.zip) with manuscript number & revision suffix
+    const eidNames = buildPublicationFilenames({
+      formatExt: 'pdf',
+      journalProfileId: 'eid',
+      packaging: { mode: 'separate-zip', figureNumber: 1, manuscriptId: '26-0123', revisionSuffix: 'R1' },
+    });
+    expect(eidNames.panelAFilename).toBe('26-0123-Fig1a-R1.pdf');
+    expect(eidNames.panelBFilename).toBe('26-0123-Fig1b-R1.pdf');
+
+    // PLOS / JEM strict alphanumeric filenames with zero spaces
+    const plosNames = buildPublicationFilenames({
+      formatExt: 'tif',
+      journalProfileId: 'plos-pathogens',
+      packaging: { mode: 'composite', figureNumber: 1, customBasename: 'My Outbreak Fig 1!' },
+    });
+    expect(plosNames.compositeFilename).toBe('MyOutbreakFig1.tif');
+    expect(plosNames.compositeFilename).not.toContain(' ');
+
+    const { panelA, panelB } = buildSeparatePanels(baseInput);
+    expect(panelA.stats.renderedTips).toBe(205);
+    expect(panelB.stats.renderedTips).toBe(37);
+    // Each separate panel carries its own legend/key cleanly
+    expect(panelA.regions.legend).not.toBeNull();
+    expect(panelB.regions.legend).not.toBeNull();
+
+    const [pdfA, pdfB] = await Promise.all([
+      exportSceneToPdf(panelA, { title: 'Panel A' }),
+      exportSceneToPdf(panelB, { title: 'Panel B' }),
+    ]);
+    const zipBytes = createZipArchive([
+      { name: 'Fig1a.pdf', data: pdfA },
+      { name: 'Fig1b.pdf', data: pdfB },
+      { name: 'caption.txt', data: 'Panel A overview (205 tips); Panel B magnified inset (37 tips).' },
+      { name: 'manifest.json', data: JSON.stringify({ panels: ['Fig1a.pdf', 'Fig1b.pdf'] }) },
+    ]);
+
+    // Verify via internal parser AND external Python zipfile + audit_pdf.py!
+    const parsedEntries = parseZipArchive(zipBytes);
+    expect(parsedEntries.map((e) => e.name)).toEqual(['Fig1a.pdf', 'Fig1b.pdf', 'caption.txt', 'manifest.json']);
+    expect(parsedEntries.every((e) => e.crcValid)).toBe(true);
+
+    const zipPath = resolve(TMP_OUT_DIR, 'v09_j10_eid_separate_panels.zip');
+    writeFileSync(zipPath, zipBytes);
+    const pyZipVerify = execFileSync(
+      'python3',
+      [
+        '-c',
+        `
+import json, sys, zipfile, tempfile, subprocess
+with zipfile.ZipFile(sys.argv[1], 'r') as zf:
+    assert zf.testzip() is None
+    names = zf.namelist()
+    audits = {}
+    with tempfile.TemporaryDirectory() as td:
+        for fn in ['Fig1a.pdf', 'Fig1b.pdf']:
+            p = f"{td}/{fn}"
+            with open(p, 'wb') as out:
+                out.write(zf.read(fn))
+            r = subprocess.check_output(['python3', sys.argv[2], p], text=True)
+            audits[fn] = json.loads(r)["passed"]
+    print(json.dumps({"names": names, "audits": audits}))
+`,
+        zipPath,
+        AUDIT_SCRIPT,
+      ],
+      { encoding: 'utf-8' }
+    );
+    const pyZipRes = JSON.parse(pyZipVerify);
+    expect(pyZipRes.names).toEqual(['Fig1a.pdf', 'Fig1b.pdf', 'caption.txt', 'manifest.json']);
+    expect(pyZipRes.audits['Fig1a.pdf']).toBe(true);
+    expect(pyZipRes.audits['Fig1b.pdf']).toBe(true);
+
+    // PNAS Composite PDF: single unified file containing both panels
+    const pnasComposite = buildSceneGraph({ ...baseInput, widthMm: 178 });
+    expect(pnasComposite.multiPanel).not.toBeNull();
+    const pnasPdf = await exportSceneToPdf(pnasComposite, { title: 'PNAS Composite' });
+    expect(pnasPdf.byteLength).toBeGreaterThan(2000);
+  });
+
+  it('Journal Profile boundary gates J03, J04 (Science SC1/SC2), J05 (EMBO caption budget), J06/J18 (PLOS pixel & 10 MB), J08 (Effective PPI) & CVD proofing matrices', () => {
+    const tinyTree = parseNewick('(A:0.1,B:0.1,(C:0.1,D:0.1):0.1);');
+
+    // J03: 0.25 pt stroke passes Nature (>= 0.25), fails BMC (> 0.25), and fails/warns JEM (>= 0.5); 0.3 pt leader warns JEM
+    const s025 = buildSceneGraph({
+      tree: tinyTree,
+      layoutMode: 'rectangular',
+      journalPreset: 'custom',
+      widthMm: 170,
+      heightMm: 120,
+      branchStrokePt: 0.25,
+      tipFontPtOverride: 8,
+      keyFontPtOverride: 8,
+      showTipLeaderLines: false,
+    });
+    expect(
+      evaluateJournalPreflight({ scene: s025, profile: getJournalProfile('nature-main'), activeTipCount: 4, sourceTipCount: 4 })
+        .checks.find((c) => c.id === 'stroke-pt')?.status
+    ).toBe('passed');
+    expect(
+      evaluateJournalPreflight({ scene: s025, profile: getJournalProfile('bmc'), activeTipCount: 4, sourceTipCount: 4 })
+        .checks.find((c) => c.id === 'stroke-pt')?.status
+    ).toBe('failed');
+    expect(
+      evaluateJournalPreflight({ scene: s025, profile: getJournalProfile('jem'), activeTipCount: 4, sourceTipCount: 4 })
+        .checks.find((c) => c.id === 'stroke-pt')?.status
+    ).toBe('advisory');
+
+    // JEM 0.3 pt leader triggers stroke warning; 5 pt sample ID fails ordinary text (>= 8 pt); 176 mm sits in metric-imperial gap
+    const sJem = buildSceneGraph({
+      tree: tinyTree,
+      layoutMode: 'rectangular',
+      journalPreset: 'custom',
+      widthMm: 176,
+      heightMm: 150,
+      branchStrokePt: 0.6,
+      tipFontPtOverride: 8,
+      keyFontPtOverride: 8,
+    });
+    const pfJemLeader = evaluateJournalPreflight({
+      scene: sJem,
+      profile: getJournalProfile('jem'),
+      activeTipCount: 4,
+      sourceTipCount: 4,
+      exportBasename: 'Fig 1 bad',
+      measuredOverrides: { leaderStrokeMinPt: 0.3, leaderStrokeMaxPt: 0.3, ordinaryTextMinPt: 5, ordinaryTextMaxPt: 8 },
+    });
+    expect(pfJemLeader.checks.find((c) => c.id === 'width-range')?.status).toBe('needs-review');
+    expect(pfJemLeader.checks.find((c) => c.id === 'stroke-pt')?.status).toBe('advisory');
+    expect(pfJemLeader.checks.find((c) => c.id === 'ordinary-text-pt')?.status).toBe('failed');
+    expect(pfJemLeader.checks.find((c) => c.id === 'export-basename')?.status).toBe('failed');
+
+    // J04: Science distinguishes SC1 (57/121/184 mm) vs SC2 (90/183 mm), stays needs-review until chosen, warns at 5.5 pt, fails < 5 pt, 10 pt uppercase panel ID passes
+    const sSci183 = buildSceneGraph({
+      tree: tinyTree,
+      layoutMode: 'rectangular',
+      journalPreset: 'custom',
+      widthMm: 183,
+      heightMm: 130,
+      branchStrokePt: 0.4,
+      tipFontPtOverride: 7,
+      keyFontPtOverride: 7,
+      panelLabel: 'A',
+      panelFontPtOverride: 10,
+    });
+    const pfSciUnselected = evaluateJournalPreflight({
+      scene: sSci183,
+      profile: getJournalProfile('science'),
+      layoutSourceId: null,
+      activeTipCount: 4,
+      sourceTipCount: 4,
+    });
+    expect(pfSciUnselected.checks.find((c) => c.id === 'width-preset')?.status).toBe('needs-review');
+    expect(pfSciUnselected.checks.find((c) => c.id === 'panel-id-rule')?.status).toBe('passed');
+
+    const pfSciSc2 = evaluateJournalPreflight({
+      scene: sSci183,
+      profile: getJournalProfile('science'),
+      layoutSourceId: 'sc2',
+      activeTipCount: 4,
+      sourceTipCount: 4,
+      measuredOverrides: { ordinaryTextMinPt: 5.5, ordinaryTextMaxPt: 7, hasRedGreenOnly: true },
+    });
+    expect(pfSciSc2.checks.find((c) => c.id === 'width-preset')?.status).toBe('passed');
+    expect(pfSciSc2.checks.find((c) => c.id === 'ordinary-text-pt')?.status).toBe('advisory'); // 5.5 pt warns vs 6-9 pt SC2 target
+    expect(pfSciSc2.checks.find((c) => c.id === 'colorblind-red-green')?.status).toBe('advisory');
+
+    const pfSciSc1 = evaluateJournalPreflight({
+      scene: sSci183,
+      profile: getJournalProfile('science'),
+      layoutSourceId: 'sc1',
+      activeTipCount: 4,
+      sourceTipCount: 4,
+      measuredOverrides: { ordinaryTextMinPt: 4.9, ordinaryTextMaxPt: 7, branchStrokeMinPt: 0.25, branchStrokeMaxPt: 0.25 },
+    });
+    expect(pfSciSc1.checks.find((c) => c.id === 'width-preset')?.status).toBe('advisory'); // 183 mm != 184 mm SC1
+    expect(pfSciSc1.checks.find((c) => c.id === 'ordinary-text-pt')?.status).toBe('failed'); // < 5 pt SC1
+    expect(pfSciSc1.checks.find((c) => c.id === 'stroke-pt')?.status).toBe('failed'); // < 0.28 pt SC2
+
+    // J05: EMBO caption height estimator — unknown ("Combined height unchecked"), 1 line (7 mm), 5 lines (19 mm) without double-deducting
+    expect(estimateEmboCaptionHeightMm({ widthMm: 180 }).known).toBe(false);
+    expect(estimateEmboCaptionHeightMm({ widthMm: 180, captionLinesOverride: 1 }).heightMm).toBe(7);
+    expect(estimateEmboCaptionHeightMm({ widthMm: 180, captionLinesOverride: 5 }).heightMm).toBe(19);
+
+    const sEmbo220 = buildSceneGraph({
+      tree: tinyTree,
+      layoutMode: 'rectangular',
+      journalPreset: 'custom',
+      widthMm: 180,
+      heightMm: 220,
+      branchStrokePt: 0.5,
+      tipFontPtOverride: 7.5,
+      keyFontPtOverride: 7.5,
+    });
+    const pfEmboUnknown = evaluateJournalPreflight({
+      scene: sEmbo220,
+      profile: getJournalProfile('embo'),
+      activeTipCount: 4,
+      sourceTipCount: 4,
+      captionText: null,
+    });
+    expect(pfEmboUnknown.checks.find((c) => c.id === 'max-height')?.status).toBe('needs-review');
+    expect(pfEmboUnknown.checks.find((c) => c.id === 'max-height')?.observed).toContain('Combined height unchecked');
+
+    // 220 mm artwork + 5 lines (19 mm) = 239 mm > 230 mm -> failed!
+    const pfEmbo5Lines = evaluateJournalPreflight({
+      scene: sEmbo220,
+      profile: getJournalProfile('embo'),
+      activeTipCount: 4,
+      sourceTipCount: 4,
+      emboCaptionLinesOverride: 5,
+    });
+    expect(pfEmbo5Lines.checks.find((c) => c.id === 'max-height')?.status).toBe('failed');
+
+    // 210 mm artwork + 5 lines (19 mm) = 229 mm <= 230 mm -> passed (zero double-deduction!)
+    const sEmbo210 = buildSceneGraph({
+      tree: tinyTree,
+      layoutMode: 'rectangular',
+      journalPreset: 'custom',
+      widthMm: 180,
+      heightMm: 210,
+      branchStrokePt: 0.5,
+      tipFontPtOverride: 7.5,
+      keyFontPtOverride: 7.5,
+    });
+    const pfEmboPass = evaluateJournalPreflight({
+      scene: sEmbo210,
+      profile: getJournalProfile('embo'),
+      activeTipCount: 4,
+      sourceTipCount: 4,
+      emboCaptionLinesOverride: 5,
+    });
+    expect(pfEmboPass.checks.find((c) => c.id === 'max-height')?.status).toBe('passed');
+
+    // J06 / J18: PLOS Pathogens 300 & 600 DPI pixel bounds + < 10 MB pass / exact 10 MB review / > 10 MB fail
+    const sPlos = buildSceneGraph({
+      tree: tinyTree,
+      layoutMode: 'rectangular',
+      journalPreset: 'custom',
+      widthMm: 132,
+      heightMm: 145,
+      tipFontPtOverride: 8,
+      keyFontPtOverride: 8,
+    });
+    const px300 = computePhysicalPixelDimensions(132, 145, 300);
+    const px600 = computePhysicalPixelDimensions(132, 145, 600);
+    const pfPlos300Pass = evaluateJournalPreflight({
+      scene: sPlos,
+      profile: getJournalProfile('plos-pathogens'),
+      activeTipCount: 4,
+      sourceTipCount: 4,
+      exportBasename: 'Fig1.tif',
+      rasterExportMetrics: { format: 'tiff', dpi: 300, pixelWidth: px300.widthPx, pixelHeight: px300.heightPx, bytes: 9.2 * 1024 * 1024 },
+    });
+    expect(pfPlos300Pass.checks.find((c) => c.id === 'raster-pixel-bounds')?.status).toBe('passed');
+    expect(pfPlos300Pass.checks.find((c) => c.id === 'max-file-size-mb')?.status).toBe('passed');
+    expect(pfPlos300Pass.checks.find((c) => c.id === 'delivery-policy')?.status).toBe('passed');
+
+    const pfPlosExact10 = evaluateJournalPreflight({
+      scene: sPlos,
+      profile: getJournalProfile('plos-pathogens'),
+      activeTipCount: 4,
+      sourceTipCount: 4,
+      rasterExportMetrics: { format: 'tiff', dpi: 600, pixelWidth: px600.widthPx, pixelHeight: px600.heightPx, bytes: 10 * 1024 * 1024 },
+    });
+    expect(pfPlosExact10.checks.find((c) => c.id === 'raster-pixel-bounds')?.status).toBe('passed');
+    expect(pfPlosExact10.checks.find((c) => c.id === 'max-file-size-mb')?.status).toBe('needs-review');
+
+    const pfPlosOver10 = evaluateJournalPreflight({
+      scene: sPlos,
+      profile: getJournalProfile('plos-pathogens'),
+      activeTipCount: 4,
+      sourceTipCount: 4,
+      rasterExportMetrics: { format: 'tiff', dpi: 300, pixelWidth: px300.widthPx, pixelHeight: px300.heightPx, bytes: 10.5 * 1024 * 1024 },
+    });
+    expect(pfPlosOver10.checks.find((c) => c.id === 'max-file-size-mb')?.status).toBe('failed');
+
+    // J08: Effective Placed-Bitmap PPI (900 px at 3 in = 300 ppi; 900 px at 6 in = 150 ppi) & pure vector emits ZERO bitmap warnings
+    expect(Math.round(computeEffectiveBitmapPpi(900, 900, 76.2, 76.2).minEffectivePpi)).toBe(300);
+    expect(Math.round(computeEffectiveBitmapPpi(900, 900, 152.4, 152.4).minEffectivePpi)).toBe(150);
+
+    const pfPureVector = evaluateJournalPreflight({
+      scene: sEmbo210,
+      profile: getJournalProfile('embo'),
+      activeTipCount: 4,
+      sourceTipCount: 4,
+      emboCaptionLinesOverride: 2,
+    });
+    expect(pfPureVector.checks.some((c) => c.id === 'placed-bitmap-ppi' || c.id === 'raster-effective-ppi')).toBe(false);
+
+    const pfLowBitmap = evaluateJournalPreflight({
+      scene: sEmbo210,
+      profile: getJournalProfile('embo'),
+      activeTipCount: 4,
+      sourceTipCount: 4,
+      placedBitmaps: [{ pixelWidth: 900, pixelHeight: 900, placedWidthMm: 152.4, placedHeightMm: 152.4 }],
+    });
+    expect(pfLowBitmap.checks.find((c) => c.id === 'placed-bitmap-ppi')?.status).toBe('advisory');
+
+    // CVD & Greyscale Proofing matrix verification
+    for (const mode of ['greyscale', 'deuteranopia', 'protanopia', 'tritanopia'] as const) {
+      expect(CVD_SVG_FE_MATRICES[mode].split(' ')).toHaveLength(20);
+      expect(simulateColorVisionRgb(255, 255, 255, mode)).toEqual([255, 255, 255]);
+      expect(simulateColorVisionRgb(0, 0, 0, mode)).toEqual([0, 0, 0]);
+    }
+    expect(simulateHexColor('#FF0000', 'greyscale')).toMatch(/^#([0-9A-F]{2})\1\1$/);
+    // Pure red + pure green collide under Deuteranopia, whereas Okabe-Ito Blue + Orange stay clearly separable
+    const redGreenCollisions = detectProofingColorCollisions(
+      [
+        { label: 'Red', color: '#D03030' },
+        { label: 'Green', color: '#309A30' },
+      ],
+      'deuteranopia',
+      45
+    );
+    expect(redGreenCollisions.length).toBeGreaterThan(0);
+    const okabeCollisions = detectProofingColorCollisions(
+      [
+        { label: 'Blue', color: '#0072B2' },
+        { label: 'Orange', color: '#E69F00' },
+      ],
+      'deuteranopia',
+      45
+    );
+    expect(okabeCollisions).toHaveLength(0);
+  });
+
+  it('Dense recombination display modes: Breakpoint Dots & Gaussian Density + Rug in lollipop-strip and snp-matrix pass vector audits', async () => {
+    const tree = parseNewick(readFixture('recomb_viral_30kb/tree.nwk'));
+    const meta = parseMetadataTable(readFixture('recomb_viral_30kb/metadata.tsv'), tree);
+    const aln = parseFasta(readFixture('recomb_viral_30kb/alignment.fasta'));
+    const features = parseGff3(readFixture('recomb_viral_30kb/genome.gff3'));
+    const parsimony = reconstructParsimonyMutations(tree, aln, features);
+
+    // 16 heavily overlapping synthetic events clustered around 14–15 kb, 21–21.6 kb (Spike 5'), 25.2–25.6 kb (Spike 3'), and 29 kb
+    const denseRecomb: RecombinationInterval[] = [
+      { id: 'R01', start: 14100, end: 21400, recombinant: 'Syn01' },
+      { id: 'R02', start: 14350, end: 25300, recombinant: 'Syn02' },
+      { id: 'R03', start: 14600, end: 29200, recombinant: 'Syn03' },
+      { id: 'R04', start: 15200, end: 21520, recombinant: 'Syn04' },
+      { id: 'R05', start: 17800, end: 25450, recombinant: 'Syn05' },
+      { id: 'R06', start: 20600, end: 25200, recombinant: 'Syn06' },
+      { id: 'R07', start: 20850, end: 25550, recombinant: 'Syn07' },
+      { id: 'R08', start: 21100, end: 28900, recombinant: 'Syn08' },
+      { id: 'R09', start: 21250, end: 25380, recombinant: 'Syn09' },
+      { id: 'R10', start: 21480, end: 26100, recombinant: 'Syn10' },
+      { id: 'R11', start: 21560, end: 25420, recombinant: 'Syn11' },
+      { id: 'R12', start: 22900, end: 27900, recombinant: 'Syn12' },
+      { id: 'R13', start: 23100, end: 29400, recombinant: 'Syn13' },
+      { id: 'R14', start: 24900, end: 28850, recombinant: 'Syn14' },
+      { id: 'R15', start: 25310, end: 29150, recombinant: 'Syn15' },
+      { id: 'R16', start: 25460, end: 29500, recombinant: 'Syn16' },
+    ];
+
+    expect(computeMaxRecombinationOverlap(denseRecomb)).toBeGreaterThanOrEqual(8);
+    const bps = extractRecombinationBreakpoints(denseRecomb, 1, aln.length);
+    expect(bps).toHaveLength(32);
+    // Point-only event (start === end) emits strictly 1 breakpoint (no duplicate)
+    expect(extractRecombinationBreakpoints([{ id: 'P1', start: 10000, end: 10000 }], 1, 30000)).toHaveLength(1);
+
+    const tracks: VphyTrackConfig[] = [
+      { column: 'clade', visible: true, kind: 'categorical' },
+      { column: 'recombinant', visible: true, kind: 'categorical' },
+    ];
+
+    // 1. Lollipop Strip + Breakpoint Dots ('breakpoints')
+    const dotsScene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      alignment: aln,
+      features,
+      recombination: denseRecomb,
+      parsimony,
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      widthMm: 174,
+      heightMm: 130,
+      genomeTrackMode: 'lollipop-strip',
+      lollipopPosition: 'top',
+      showRecombination: true,
+      recombinationStyle: 'breakpoints',
+      tracks,
+      showLegends: true,
+    });
+    const dotsGenomeLayer = dotsScene.layers.find((l) => l.name === 'genome-map')!;
+    const dotCircles = dotsGenomeLayer.nodes.filter(
+      (n) => n.kind === 'circle' && n.id.startsWith('lollipop-recomb-bp-dot-')
+    );
+    expect(dotCircles).toHaveLength(32);
+    assertGeometryInvariants(extractDebugSceneSnapshot(dotsScene), 'dense_recomb_dots', ['clade', 'recombinant']);
+    const dotsPdf = await exportSceneToPdf(dotsScene, { title: 'Dense Recomb Breakpoint Dots' });
+    const dotsPdfPath = resolve(TMP_OUT_DIR, 'v09_dense_recomb_dots.pdf');
+    writeFileSync(dotsPdfPath, dotsPdf);
+    const dotsAudit = JSON.parse(execFileSync('python3', [AUDIT_SCRIPT, dotsPdfPath], { encoding: 'utf-8' }));
+    expect(dotsAudit.passed).toBe(true);
+    expect(dotsAudit.imageXObjectCount).toBe(0);
+
+    // 2. Lollipop Strip + Breakpoint Density Curve + Rug ('density')
+    const densScene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      alignment: aln,
+      features,
+      recombination: denseRecomb,
+      parsimony,
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      widthMm: 174,
+      heightMm: 130,
+      genomeTrackMode: 'lollipop-strip',
+      lollipopPosition: 'top',
+      showRecombination: true,
+      recombinationStyle: 'density',
+      tracks,
+      showLegends: true,
+    });
+    const densGenomeLayer = densScene.layers.find((l) => l.name === 'genome-map')!;
+    expect(densGenomeLayer.nodes.some((n) => n.kind === 'path' && n.id === 'lollipop-recomb-dens-area')).toBe(true);
+    expect(densGenomeLayer.nodes.some((n) => n.kind === 'path' && n.id === 'lollipop-recomb-dens-curve')).toBe(true);
+    expect(
+      densGenomeLayer.nodes.filter((n) => n.kind === 'line' && n.id.startsWith('lollipop-recomb-dens-rug-'))
+    ).toHaveLength(32);
+    // Legend includes mini density curve icon + 'Breakpoint density'
+    const legendLayer = densScene.layers.find((l) => l.name === 'legends')!;
+    expect(legendLayer.nodes.some((n) => n.id.startsWith('legend-density-fill-'))).toBe(true);
+    assertGeometryInvariants(extractDebugSceneSnapshot(densScene), 'dense_recomb_density', ['clade', 'recombinant']);
+    const densPdf = await exportSceneToPdf(densScene, { title: 'Dense Recomb Density' });
+    const densPdfPath = resolve(TMP_OUT_DIR, 'v09_dense_recomb_density.pdf');
+    writeFileSync(densPdfPath, densPdf);
+    const densAudit = JSON.parse(execFileSync('python3', [AUDIT_SCRIPT, densPdfPath], { encoding: 'utf-8' }));
+    expect(densAudit.passed).toBe(true);
+    expect(densAudit.imageXObjectCount).toBe(0);
+
+    // 3. SNP-Matrix mode + Density (vertical dashed breakpoint lines over SNP matrix, zero opaque slab rects)
+    const snpDensScene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      alignment: aln,
+      features,
+      recombination: denseRecomb,
+      parsimony,
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      widthMm: 174,
+      heightMm: 130,
+      genomeTrackMode: 'snp-matrix',
+      showSnpTrack: true,
+      showGenomeMap: true,
+      showRecombination: true,
+      recombinationStyle: 'density',
+      tracks,
+      showLegends: true,
+    });
+    const snpLayer = snpDensScene.layers.find((l) => l.name === 'snp-highlighter')!;
+    expect(snpLayer.nodes.some((n) => n.id.startsWith('snp-recomb-band-'))).toBe(false);
+    expect(snpLayer.nodes.some((n) => n.id.startsWith('snp-recomb-bp-'))).toBe(true);
+    assertGeometryInvariants(extractDebugSceneSnapshot(snpDensScene), 'dense_recomb_snp_density', [
+      'clade',
+      'recombinant',
+    ]);
+
+    // 4. Structured captions reflect the chosen recombination encoding cleanly
+    const capDots = generateStructuredCaption({
+      tipCount: tree.tipCount,
+      collapsedCladeCount: 0,
+      layoutMode: 'rectangular',
+      branchGeometry: 'orthogonal',
+      widthMm: 174,
+      heightMm: 130,
+      branchUnit: 'substitutions',
+      supportDisplayMode: 'node-dots',
+      supportType: 'bootstrap',
+      supportScale: '0-1',
+      supportThreshold: 0.7,
+      hasHpdBars: false,
+      palette: 'nature-editorial',
+      visibleTrackColumns: ['clade'],
+      branchMutationMode: 'off',
+      branchMutationFilter: 'nonsyn-aa',
+      branchMutationSynapomorphiesOnly: true,
+      branchMutationMaxPerBranch: 3,
+      genomeTrackMode: 'lollipop-strip',
+      hasGff3Features: true,
+      recombinationCount: denseRecomb.length,
+      recombinationStyle: 'breakpoints',
+    });
+    expect(capDots.text).toContain('16 events');
+    expect(capDots.text).toContain('stacked markers');
+
+    const capDens = generateStructuredCaption({
+      tipCount: tree.tipCount,
+      collapsedCladeCount: 0,
+      layoutMode: 'rectangular',
+      branchGeometry: 'orthogonal',
+      widthMm: 174,
+      heightMm: 130,
+      branchUnit: 'substitutions',
+      supportDisplayMode: 'node-dots',
+      supportType: 'bootstrap',
+      supportScale: '0-1',
+      supportThreshold: 0.7,
+      hasHpdBars: false,
+      palette: 'nature-editorial',
+      visibleTrackColumns: ['clade'],
+      branchMutationMode: 'off',
+      branchMutationFilter: 'nonsyn-aa',
+      branchMutationSynapomorphiesOnly: true,
+      branchMutationMaxPerBranch: 3,
+      genomeTrackMode: 'lollipop-strip',
+      hasGff3Features: true,
+      recombinationCount: denseRecomb.length,
+      recombinationStyle: 'density',
+    });
+    expect(capDens.text).toContain('Gaussian kernel profile');
+    expect(capDens.text).toContain('rug ticks');
+  });
+
+  it('Decoupled Genome Strip (ORFs/Mutations/Recomb), dense SNP stratification/Density/Dots, gene filter, priority-gene pills, short-ORF callouts & recombination swimlanes pass vector audits', async () => {
+    const dir = resolve(REPO_ROOT, 'qa/fixtures/generated/recomb_viral_30kb');
+    const tree = parseNewick(readFileSync(resolve(dir, 'tree.nwk'), 'utf-8'));
+    const meta = parseMetadataTable(readFileSync(resolve(dir, 'metadata.tsv'), 'utf-8'), tree);
+
+    // Build a synthetic 29.9 kb 11-ORF coronavirus GFF3 with narrow accessory ORFs (NS3, E, NS6, NS7a, ORFx, NS7b)
+    const gffText = [
+      '##gff-version 3',
+      'SYN_COV\tsyn\tCDS\t266\t13468\t.\t+\t0\tID=ORF1a;Name=ORF1a',
+      'SYN_COV\tsyn\tCDS\t13468\t21555\t.\t+\t0\tID=ORF1b;Name=ORF1b',
+      'SYN_COV\tsyn\tCDS\t21563\t25384\t.\t+\t0\tID=S;Name=S',
+      'SYN_COV\tsyn\tCDS\t25393\t26220\t.\t+\t0\tID=NS3;Name=NS3',
+      'SYN_COV\tsyn\tCDS\t26245\t26472\t.\t+\t0\tID=E;Name=E',
+      'SYN_COV\tsyn\tCDS\t26523\t27191\t.\t+\t0\tID=M;Name=M',
+      'SYN_COV\tsyn\tCDS\t27202\t27387\t.\t+\t0\tID=NS6;Name=NS6',
+      'SYN_COV\tsyn\tCDS\t27394\t27759\t.\t+\t0\tID=NS7a;Name=NS7a',
+      'SYN_COV\tsyn\tCDS\t27756\t27887\t.\t+\t0\tID=NS7b;Name=NS7b',
+      'SYN_COV\tsyn\tCDS\t27894\t28259\t.\t+\t0\tID=ORFx;Name=ORFx',
+      'SYN_COV\tsyn\tCDS\t28274\t29533\t.\t+\t0\tID=N;Name=N',
+    ].join('\n');
+    const features = parseGff3(gffText);
+
+    // Build a synthetic dense 30 kb FASTA alignment with ~200 clade-defining synapomorphy non-synonymous
+    // mutations distributed across ORF1a (80), ORF1b (35), S (45), NS3 (15), M (10), N (15)
+    const genomeLen = 29900;
+    const baseChars = new Array<string>(genomeLen).fill('A');
+    for (let i = 0; i < genomeLen; i++) {
+      // Repeating GCA (Ala) codon frame so mutating pos0 G->T changes Ala->Ser (non-synonymous!)
+      const mod = i % 3;
+      baseChars[i] = mod === 0 ? 'G' : mod === 1 ? 'C' : 'A';
+    }
+    const tipNames = Array.from(tree.tipIndices, (id) => tree.names[id]!);
+    const tipSeqs = new Map<string, string[]>();
+    for (const nm of tipNames) tipSeqs.set(nm, [...baseChars]);
+
+    // Pick 3 distinct large internal clades on the tree and inject clade-defining non-synonymous mutations
+    const internalClades: number[] = [];
+    for (let u = 0; u < tree.nodeCount; u++) {
+      if (!tree.isTip[u] && u !== tree.rootIndex) {
+        const sub = extractSubtree(tree, u);
+        if (sub.tipCount >= 6 && sub.tipCount <= 22) internalClades.push(u);
+      }
+    }
+    expect(internalClades.length).toBeGreaterThanOrEqual(2);
+    const targetCladeA = internalClades[0]!;
+    const targetCladeB = internalClades[internalClades.length - 1]!;
+    const subA = extractSubtree(tree, targetCladeA);
+    const subB = extractSubtree(tree, targetCladeB);
+    const cladeATips = new Set(Array.from(subA.tipIndices, (i) => subA.names[i]!));
+    const cladeBTips = new Set(Array.from(subB.tipIndices, (i) => subB.names[i]!));
+
+    const injectMutSites = (start1: number, end1: number, count: number, tips: Set<string>, altBase: string) => {
+      // Align 1-based site to CDS codon position 1 (phase 0: (site - start1) % 3 === 0)
+      const totalCodons = Math.floor((end1 - start1) / 3);
+      const stepCodons = Math.max(1, Math.floor(totalCodons / (count + 1)));
+      for (let k = 1; k <= count; k++) {
+        const site1 = start1 + k * stepCodons * 3;
+        if (site1 + 2 > end1) break;
+        const idx0 = site1 - 1;
+        for (const nm of tips) {
+          const arr = tipSeqs.get(nm);
+          if (arr) arr[idx0] = altBase;
+        }
+      }
+    };
+
+    // Spread 190+ non-synonymous mutations across the entire 30 kb genome (NOT just 5' end!)
+    injectMutSites(266, 13468, 75, cladeATips, 'T');   // ORF1a
+    injectMutSites(13468, 21555, 35, cladeATips, 'T'); // ORF1b
+    injectMutSites(21563, 25384, 42, cladeATips, 'T'); // S (Spike)
+    injectMutSites(25393, 26220, 14, cladeBTips, 'C'); // NS3
+    injectMutSites(26523, 27191, 10, cladeBTips, 'C'); // M
+    injectMutSites(28274, 29533, 18, cladeATips, 'T'); // N
+
+    const fastaText = tipNames.map((nm) => `>${nm}\n${tipSeqs.get(nm)!.join('')}`).join('\n');
+    const aln = parseFasta(fastaText);
+    const parsimony = reconstructParsimonyMutations(tree, aln, features);
+
+    const overlappingRecomb: RecombinationInterval[] = [
+      { id: 'R1', start: 2100, end: 11200, recombinant: 'RecA' },
+      { id: 'R2', start: 5400, end: 14800, recombinant: 'RecB' },
+      { id: 'R3', start: 9600, end: 18500, recombinant: 'RecC' },
+      { id: 'R4', start: 19200, end: 25200, recombinant: 'RecD' },
+      { id: 'R5', start: 21400, end: 26800, recombinant: 'RecE' },
+      { id: 'R6', start: 22100, end: 28900, recombinant: 'RecF' },
+      { id: 'R7', start: 24900, end: 29400, recombinant: 'RecG' },
+    ];
+    expect(computeRecombinationSwimlaneCount(overlappingRecomb, 1, genomeLen, 450)).toBeGreaterThanOrEqual(3);
+
+    const tracks: VphyTrackConfig[] = meta.columns
+      .filter((c) => c.name === 'clade' || c.name === 'recombinant')
+      .map((c) => ({ column: c.name, visible: true, kind: 'categorical' as const }));
+
+    // 1. Decoupled strip: ORFs + Recombination (Swimlanes) with Mutations OFF!
+    const decoupledScene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      alignment: aln,
+      features,
+      recombination: overlappingRecomb,
+      parsimony,
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      widthMm: 174,
+      heightMm: 135,
+      genomeTrackMode: 'off',
+      showGenomeMap: true,
+      showGenomeMutations: false,
+      showRecombination: true,
+      recombinationStyle: 'swimlanes',
+      lollipopPosition: 'top',
+      tracks,
+      showLegends: true,
+    });
+    const decGenome = decoupledScene.layers.find((l) => l.name === 'genome-map')!;
+    expect(decoupledScene.stats.lollipopMutationCount).toBe(0);
+    expect(decGenome.nodes.some((n) => n.id.startsWith('lollipop-dot-'))).toBe(false);
+    expect(decGenome.nodes.some((n) => n.id.startsWith('lollipop-stem-'))).toBe(false);
+    expect(decGenome.nodes.some((n) => n.id.startsWith('lollipop-orf-box-'))).toBe(true);
+    // Short accessory ORFs get non-overlapping staggered callout labels!
+    const calloutLbls = decGenome.nodes.filter((n) => n.kind === 'text' && n.id.startsWith('lollipop-orf-callout-lbl-'));
+    expect(calloutLbls.length).toBeGreaterThanOrEqual(3);
+    for (let a = 0; a < calloutLbls.length; a++) {
+      for (let b = a + 1; b < calloutLbls.length; b++) {
+        const ba = calloutLbls[a]!.bbox;
+        const bb = calloutLbls[b]!.bbox;
+        const overlaps = ba.minX < bb.maxX && ba.maxX > bb.minX && ba.minY < bb.maxY && ba.maxY > bb.minY;
+        expect(overlaps).toBe(false);
+      }
+    }
+    // Recombination swimlanes pack onto multiple distinct non-overlapping horizontal lanes
+    // with comfortable ~half-ORF bar height (~5.4 pt vs 9.4–11 pt ORF bars) and dedicated Recombination sub-header!
+    const laneRects = decGenome.nodes.filter((n) => n.kind === 'rect' && n.id.startsWith('lollipop-recomb-lane-'));
+    expect(laneRects.length).toBe(overlappingRecomb.length);
+    for (const lr of laneRects) {
+      const h = lr.bbox.maxY - lr.bbox.minY;
+      expect(h).toBeGreaterThanOrEqual(5.0);
+      expect(h).toBeLessThanOrEqual(5.6);
+    }
+    const decStripTitle = decGenome.nodes.find((n) => n.kind === 'text' && n.id === 'lollipop-strip-title');
+    const decStripSub = decGenome.nodes.find((n) => n.kind === 'text' && n.id === 'lollipop-strip-sub');
+    expect(decStripTitle?.kind === 'text' ? decStripTitle.text : '').toBe('Genome Map & Recombination');
+    expect(decStripSub?.kind === 'text' ? decStripSub.text : '').toContain('11 ORFs');
+    expect(decStripSub?.kind === 'text' ? decStripSub.text : '').toContain('7 recomb');
+    // No redundant second 'Recombination' sub-header when top header already carries the layer name & count!
+    expect(decGenome.nodes.some((n) => n.kind === 'text' && n.id === 'lollipop-recomb-title')).toBe(false);
+    expect(decGenome.nodes.some((n) => n.kind === 'text' && n.id === 'lollipop-recomb-sub')).toBe(false);
+
+    const distinctLaneYs = new Set(laneRects.map((r) => Math.round(r.bbox.minY * 10)));
+    expect(distinctLaneYs.size).toBeGreaterThanOrEqual(3);
+    // No two bars on the same swimlane overlap horizontally!
+    for (let a = 0; a < laneRects.length; a++) {
+      for (let b = a + 1; b < laneRects.length; b++) {
+        const ba = laneRects[a]!.bbox;
+        const bb = laneRects[b]!.bbox;
+        if (Math.abs(ba.minY - bb.minY) < 0.2) {
+          expect(ba.maxX <= bb.minX || bb.maxX <= ba.minX).toBe(true);
+        }
+      }
+    }
+    assertGeometryInvariants(extractDebugSceneSnapshot(decoupledScene), 'decoupled_orf_swimlanes', ['clade', 'recombinant']);
+
+    // 2. Dense Mutations — Lollipops mode stratifies evenly across 5', middle, and 3' (NO 5'-end bunching!)
+    const stratifiedScene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      alignment: aln,
+      features,
+      recombination: overlappingRecomb,
+      parsimony,
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      widthMm: 174,
+      heightMm: 155,
+      genomeTrackMode: 'lollipop-strip',
+      showGenomeMap: true,
+      showGenomeMutations: true,
+      genomeMutationStyle: 'lollipops',
+      showRecombination: true,
+      recombinationStyle: 'swimlanes',
+      branchMutationMode: 'major-clades',
+      branchMutationFilter: 'nonsyn-aa',
+      branchMutationSynapomorphiesOnly: true,
+      tracks,
+      showLegends: true,
+    });
+    expect(stratifiedScene.totalQualifyingStripMutations ?? 0).toBeGreaterThanOrEqual(140);
+    expect(stratifiedScene.displayedStripMutations).toBe(28);
+    expect((stratifiedScene.geneMutationCounts ?? []).map((g) => g.gene)).toEqual(
+      expect.arrayContaining(['ORF1a', 'ORF1b', 'S', 'N'])
+    );
+    const stratGenome = stratifiedScene.layers.find((l) => l.name === 'genome-map')!;
+    const stratTitle = stratGenome.nodes.find((n) => n.kind === 'text' && n.id === 'lollipop-strip-title');
+    const stratSub = stratGenome.nodes.find((n) => n.kind === 'text' && n.id === 'lollipop-strip-sub');
+    expect(stratTitle?.kind === 'text' ? stratTitle.text : '').toBe('Genome Map, Mutations & Recombination');
+    expect(stratSub?.kind === 'text' ? stratSub.text : '').toContain('7 recomb');
+    expect(stratGenome.nodes.some((n) => n.kind === 'text' && n.id === 'lollipop-recomb-title')).toBe(false);
+
+    const stratSites = stratGenome.nodes
+      .filter((n) => n.kind === 'circle' && n.id.startsWith('lollipop-dot-') && n.meta?.genomeSite)
+      .map((n) => n.meta!.genomeSite!);
+    expect(stratSites.some((s) => s < 10000)).toBe(true);
+    expect(stratSites.some((s) => s >= 10000 && s <= 21500)).toBe(true);
+    expect(stratSites.some((s) => s > 21500)).toBe(true);
+    // Priority-gene sorting on deep branch pills surfaces Spike/N ahead of only 5'-most ORF1a sites!
+    const deepBranchMuts = parsimony.branchMutations[targetCladeA] ?? [];
+    const repMuts = selectRepresentativeBranchMutations(
+      deepBranchMuts.filter((m) => m.aaLabel && !m.isSynonymous).map((m) => ({ mut: m, label: m.aaLabel! })),
+      3
+    );
+    expect(repMuts.some((it) => it.mut.gene === 'S')).toBe(true);
+    expect(stratifyMutationsAcrossGenome([], 1, genomeLen, 28)).toEqual([]);
+
+    // 3. Dense Mutations — Full-Genome Density (Histogram + Gaussian KDE + Rug) plots 100% of sites
+    const densityScene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      alignment: aln,
+      features,
+      recombination: overlappingRecomb,
+      parsimony,
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      widthMm: 174,
+      heightMm: 155,
+      genomeTrackMode: 'lollipop-strip',
+      showGenomeMap: true,
+      showGenomeMutations: true,
+      genomeMutationStyle: 'density',
+      showRecombination: true,
+      recombinationStyle: 'swimlanes',
+      tracks,
+      showLegends: true,
+    });
+    expect(densityScene.displayedStripMutations).toBe(densityScene.totalQualifyingStripMutations);
+    const densGenome = densityScene.layers.find((l) => l.name === 'genome-map')!;
+    const densTitle = densGenome.nodes.find((n) => n.kind === 'text' && n.id === 'lollipop-strip-title');
+    const densSub = densGenome.nodes.find((n) => n.kind === 'text' && n.id === 'lollipop-strip-sub');
+    expect(densTitle?.kind === 'text' ? densTitle.text : '').toBe(
+      'Genome Map, Mutation Density & Recombination'
+    );
+    expect(densSub?.kind === 'text' ? densSub.text : '').toContain('7 recomb');
+    expect(densGenome.nodes.some((n) => n.kind === 'text' && n.id === 'lollipop-recomb-title')).toBe(false);
+    expect(densGenome.nodes.some((n) => n.kind === 'rect' && n.id.startsWith('mut-dens-bin-'))).toBe(true);
+    expect(densGenome.nodes.some((n) => n.kind === 'path' && n.id === 'mut-dens-area')).toBe(true);
+    expect(densGenome.nodes.some((n) => n.kind === 'path' && n.id === 'mut-dens-curve')).toBe(true);
+    expect(densGenome.nodes.some((n) => n.kind === 'line' && n.id.startsWith('mut-dens-rug-'))).toBe(true);
+    assertGeometryInvariants(extractDebugSceneSnapshot(densityScene), 'dense_mutations_density_swimlanes', ['clade', 'recombinant']);
+    const densPdfBytes = await exportSceneToPdf(densityScene, { title: 'Dense Mutations Density + Swimlanes' });
+    const densPdfPath = resolve(TMP_OUT_DIR, 'v09_dense_mutations_density_swimlanes.pdf');
+    writeFileSync(densPdfPath, densPdfBytes);
+    const densAudit = JSON.parse(execFileSync('python3', [AUDIT_SCRIPT, densPdfPath], { encoding: 'utf-8' }));
+    expect(densAudit.passed).toBe(true);
+    expect(densAudit.imageXObjectCount).toBe(0);
+
+    // 4. Dense Mutations — Dots beeswarm + Per-Gene Focus Filter ('S') + standalone Recombination-only header check
+    const dotsSpikeScene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      alignment: aln,
+      features,
+      recombination: overlappingRecomb,
+      parsimony,
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      widthMm: 174,
+      heightMm: 145,
+      genomeTrackMode: 'lollipop-strip',
+      showGenomeMap: true,
+      showGenomeMutations: true,
+      genomeMutationStyle: 'dots',
+      mutationGeneFilter: 'S',
+      showRecombination: false,
+      tracks,
+      showLegends: true,
+    });
+    const dotsGenome = dotsSpikeScene.layers.find((l) => l.name === 'genome-map')!;
+    const dotsTitle = dotsGenome.nodes.find((n) => n.kind === 'text' && n.id === 'lollipop-strip-title');
+    expect(dotsTitle?.kind === 'text' ? dotsTitle.text : '').toBe('Genome Map & Mutations');
+    expect(dotsGenome.nodes.some((n) => n.kind === 'text' && n.id === 'lollipop-recomb-title')).toBe(false);
+    const spikeDots = dotsGenome.nodes.filter((n) => n.kind === 'circle' && n.id.startsWith('lollipop-dot-'));
+    expect(spikeDots.length).toBeGreaterThanOrEqual(30);
+    // Every plotted dot is inside Spike (21563..25384) and geneMutationCounts still preserves all genes!
+    expect(spikeDots.every((d) => (d.meta?.genomeSite ?? 0) >= 21563 && (d.meta?.genomeSite ?? 0) <= 25384)).toBe(true);
+    expect((dotsSpikeScene.geneMutationCounts ?? []).length).toBeGreaterThanOrEqual(4);
+    assertGeometryInvariants(extractDebugSceneSnapshot(dotsSpikeScene), 'dense_mutations_dots_spike', ['clade', 'recombinant']);
+
+    // 5. Recombination-only standalone strip (ORFs OFF, Mutations OFF) has top title 'Recombination' and single detail line
+    const recombOnlyScene = buildSceneGraph({
+      tree,
+      metadata: meta,
+      alignment: aln,
+      features,
+      recombination: overlappingRecomb,
+      parsimony,
+      layoutMode: 'rectangular',
+      journalPreset: 'double-column',
+      widthMm: 174,
+      heightMm: 135,
+      genomeTrackMode: 'off',
+      showGenomeMap: false,
+      showGenomeMutations: false,
+      showRecombination: true,
+      recombinationStyle: 'swimlanes',
+      tracks,
+      showLegends: true,
+    });
+    const recOnlyGenome = recombOnlyScene.layers.find((l) => l.name === 'genome-map')!;
+    const recOnlyTitle = recOnlyGenome.nodes.find((n) => n.kind === 'text' && n.id === 'lollipop-strip-title');
+    const recOnlySub = recOnlyGenome.nodes.find((n) => n.kind === 'text' && n.id === 'lollipop-strip-sub');
+    expect(recOnlyTitle?.kind === 'text' ? recOnlyTitle.text : '').toBe('Recombination');
+    expect(recOnlySub?.kind === 'text' ? recOnlySub.text : '').toContain('7 recomb events');
+    expect(recOnlyGenome.nodes.some((n) => n.kind === 'text' && n.id === 'lollipop-recomb-title')).toBe(false);
+    assertGeometryInvariants(extractDebugSceneSnapshot(recombOnlyScene), 'recomb_only_swimlanes', ['clade', 'recombinant']);
+  });
+
+  it('supports adaptive swimlane labels (auto/event/donor/off) and donor-parent tree-matched coloring with dashed proxies and clean PDF parity', async () => {
+    const fixDir = resolve(FIXTURES_DIR, 'recomb_viral_30kb');
+    const tree = parseNewick(readFileSync(resolve(fixDir, 'tree.nwk'), 'utf-8'));
+    const tipNames = tree.names.filter((_, i) => tree.isTip[i]);
+    const meta = parseMetadataTable(readFileSync(resolve(fixDir, 'metadata.tsv'), 'utf-8'), tree);
+    const features = parseGff3(readFileSync(resolve(fixDir, 'genome.gff3'), 'utf-8'));
+
+    // Mirror real-world long compound recombinant headers with narrow 1–4 kb spans + RDP Unknown (proxy) + bare Unknown
+    const t0 = tipNames[0]!;
+    const t1 = tipNames[1]!;
+    const t2 = tipNames[2]!;
+    const t3 = tipNames[3]!;
+    const t4 = tipNames[4]!;
+    const cladeATip = tipNames.find((nm) => meta.rowsByTipName[nm]?.['clade'] === 'Clade_A') ?? t0;
+    const cladeBTip = tipNames.find((nm) => meta.rowsByTipName[nm]?.['clade'] === 'Clade_B') ?? t1;
+    const cladeCTip = tipNames.find((nm) => meta.rowsByTipName[nm]?.['clade'] === 'Clade_C') ?? t2;
+
+    const realisticRecomb: RecombinationInterval[] = [
+      { id: '1', start: 13800, end: 27400, majorParent: cladeATip, minorParent: `SYN_HDR_${cladeCTip}_PV01`, recombinant: `SYN_HDR_${t0}_PV001`, method: 'RDP5', pValue: 1.2e-18 },
+      { id: '2', start: 20400, end: 24600, majorParent: cladeATip, minorParent: `SYN_HDR_${cladeBTip}_PV02`, recombinant: `SYN_HDR_${t1}_PV002`, method: '3SEQ', pValue: 2.4e-14 },
+      { id: '3', start: 20600, end: 22800, majorParent: cladeBTip, minorParent: `Unknown (${cladeCTip})`, recombinant: `SYN_HDR_${t2}_PV003`, method: 'RDP5', pValue: 4.5e-09 },
+      { id: '4', start: 20600, end: 21600, majorParent: cladeATip, minorParent: 'Unknown', recombinant: `SYN_HDR_${t3}_PV004`, method: 'GARD', pValue: 1.8e-06 },
+      { id: '5', start: 27400, end: 29800, majorParent: cladeATip, minorParent: 'Clade_C', recombinant: `SYN_HDR_${t4}_PV005`, method: 'RDP5', pValue: 6.1e-11 },
+    ];
+
+    const baseOpts = {
+      tree,
+      metadata: meta,
+      features,
+      recombination: realisticRecomb,
+      layoutMode: 'rectangular' as const,
+      journalPreset: 'double-column' as const,
+      widthMm: 174,
+      heightMm: 145,
+      genomeTrackMode: 'off' as const,
+      showGenomeMap: true,
+      showGenomeMutations: false,
+      showRecombination: true,
+      recombinationStyle: 'swimlanes' as const,
+      colorBranchesBy: 'clade',
+      showLegends: true,
+    };
+
+    // 1. Auto mode + Donor (minor-parent) coloring: all 5 bars labeled with ZERO overlaps, matched to short tree tip names!
+    const donorAutoScene = buildSceneGraph({
+      ...baseOpts,
+      recombinationLabelMode: 'auto',
+      recombinationColorBy: 'minor-parent',
+    });
+    expect(donorAutoScene.recombinationColorSummary?.resolvedColumn).toBe('clade');
+    expect(donorAutoScene.recombinationColorSummary?.matchedCount).toBe(4);
+    expect(donorAutoScene.recombinationColorSummary?.proxyCount).toBe(1);
+    expect(donorAutoScene.recombinationColorSummary?.unknownCount).toBe(1);
+
+    const gLayer = donorAutoScene.layers.find((l) => l.name === 'genome-map')!;
+    const lblNodes = gLayer.nodes.filter((n) => n.kind === 'text' && n.id.startsWith('lollipop-recomb-lane-lbl-'));
+    // Every single one of the 5 bars receives a clean non-overlapping label (inside OR open same-lane flank OR compact E#)!
+    expect(lblNodes.length).toBe(5);
+    const lblTexts = lblNodes.map((n) => (n.kind === 'text' ? n.text : ''));
+    // Matched short tree tip IDs appear instead of bloated raw compound FASTA strings!
+    expect(lblTexts).toContain(t0);
+    expect(lblTexts).toContain(t1);
+    expect(lblTexts.some((t) => t.startsWith('SYN_HDR_'))).toBe(false);
+    // Zero overlaps among swimlane labels AND within content bounds
+    for (let a = 0; a < lblNodes.length; a++) {
+      const ba = lblNodes[a]!.bbox;
+      expect(ba.minX).toBeGreaterThanOrEqual(donorAutoScene.regions.content.minX - 0.5);
+      expect(ba.maxX).toBeLessThanOrEqual(donorAutoScene.regions.content.maxX + 0.5);
+      for (let b = a + 1; b < lblNodes.length; b++) {
+        const bb = lblNodes[b]!.bbox;
+        const overlaps = ba.minX < bb.maxX && ba.maxX > bb.minX && ba.minY < bb.maxY && ba.maxY > bb.minY;
+        expect(overlaps).toBe(false);
+      }
+    }
+
+    // RDP Unknown (Proxy) event #3 (idx 2) renders as a dashed path border!
+    const proxyPath = gLayer.nodes.find((n) => n.kind === 'path' && n.id.includes('-lane-') && n.meta?.recombIndex === 2);
+    expect(proxyPath?.kind === 'path' && Boolean(proxyPath.dash?.length)).toBe(true);
+
+    // Bare Unknown event #4 (idx 3) renders in honest neutral grey (#F1F5F9 / #94A3B8)!
+    const unkRect = gLayer.nodes.find((n) => n.kind === 'rect' && n.meta?.recombIndex === 3);
+    expect(unkRect?.kind === 'rect' ? unkRect.fill : '').toBe('#F1F5F9');
+    expect(unkRect?.kind === 'rect' ? unkRect.stroke : '').toBe('#94A3B8');
+
+    // Matched donor bar stroke hex matches the tree's exact branch/legend color for Clade_C!
+    const donor0Rect = gLayer.nodes.find((n) => n.kind === 'rect' && n.meta?.recombIndex === 0);
+    const branchLayer = donorAutoScene.layers.find((l) => l.name === 'branches')!;
+    const branchStrokes = new Set(
+      branchLayer.nodes
+        .filter((n) => n.kind === 'line' || n.kind === 'path')
+        .map((n) => (n.kind === 'line' ? n.stroke : n.stroke ?? ''))
+    );
+    expect(donor0Rect?.kind === 'rect' && branchStrokes.has(donor0Rect.stroke ?? '')).toBe(true);
+
+    // Legend mentions Donor · clade + Unmatched without duplicating the clade swatches
+    expect(donorAutoScene.visibleLegendTexts.some((t) => t.includes('Donor') && t.includes('clade'))).toBe(true);
+    expect(donorAutoScene.visibleLegendTexts.some((t) => t.includes('Unmatched'))).toBe(true);
+
+    // Export vector PDF and audit 0 /Image XObjects + embedded TTF
+    const donorPdfBytes = await exportSceneToPdf(donorAutoScene, { title: 'Donor Colored Swimlanes' });
+    const donorPdfPath = resolve(TMP_OUT_DIR, 'v09_donor_colored_swimlanes.pdf');
+    writeFileSync(donorPdfPath, donorPdfBytes);
+    const donorAudit = JSON.parse(execFileSync('python3', [AUDIT_SCRIPT, donorPdfPath], { encoding: 'utf-8' }));
+    expect(donorAudit.passed).toBe(true);
+    expect(donorAudit.imageXObjectCount).toBe(0);
+
+    // 2. Event ID mode: uniform crisp E1..E5 badges on every bar
+    const eventModeScene = buildSceneGraph({
+      ...baseOpts,
+      recombinationLabelMode: 'event',
+      recombinationColorBy: 'minor-parent',
+    });
+    const evLbls = eventModeScene.layers
+      .find((l) => l.name === 'genome-map')!
+      .nodes.filter((n) => n.kind === 'text' && n.id.startsWith('lollipop-recomb-lane-lbl-'))
+      .map((n) => (n.kind === 'text' ? n.text : ''));
+    expect(evLbls.sort()).toEqual(['E1', 'E2', 'E3', 'E4', 'E5']);
+
+    // 3. Donor label mode: displays resolved donor clades (including ~Clade_C proxy and ? unknown)
+    const donorLblScene = buildSceneGraph({
+      ...baseOpts,
+      recombinationLabelMode: 'donor',
+      recombinationColorBy: 'minor-parent',
+    });
+    const donorLbls = donorLblScene.layers
+      .find((l) => l.name === 'genome-map')!
+      .nodes.filter((n) => n.kind === 'text' && n.id.startsWith('lollipop-recomb-lane-lbl-'))
+      .map((n) => (n.kind === 'text' ? n.text : ''));
+    expect(donorLbls).toContain('Clade_C');
+    expect(donorLbls).toContain('Clade_B');
+    expect(donorLbls).toContain('~Clade_C');
+    expect(donorLbls).toContain('?');
+
+    // 4. Off label mode: zero text labels on recombination bars
+    const offLblScene = buildSceneGraph({
+      ...baseOpts,
+      recombinationLabelMode: 'off',
+      recombinationColorBy: 'minor-parent',
+    });
+    const offLbls = offLblScene.layers
+      .find((l) => l.name === 'genome-map')!
+      .nodes.filter((n) => n.kind === 'text' && n.id.startsWith('lollipop-recomb-lane-lbl-'));
+    expect(offLbls.length).toBe(0);
+  });
+});
+

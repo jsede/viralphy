@@ -32,8 +32,12 @@ import {
   type BranchMutationFilterMode,
   type ContinuousPaletteName,
   type EditorialPaletteId,
+  type GenomeMutationDisplayStyle,
   type GenomeTrackMode,
   type LollipopPosition,
+  type RecombinationColorBy,
+  type RecombinationDisplayStyle,
+  type RecombinationLabelMode,
   type SpotlightMode,
   type SpotlightTrackLayout,
   type StudyIsolatesMode,
@@ -46,7 +50,11 @@ import {
   type TipLabelFormatConfig,
   type TipLabelMode,
 } from '@viralphy/core';
-import { buildCategoryColorMap, CURATED_SWATCH_COLORS } from '@viralphy/scene-graph';
+import {
+  buildCategoryColorMap,
+  computeMaxRecombinationOverlap,
+  CURATED_SWATCH_COLORS,
+} from '@viralphy/scene-graph';
 import { getBuiltInDemos } from '../demos/datasets.js';
 import { useWorkbenchStore } from '../store/workbenchStore.js';
 
@@ -65,6 +73,7 @@ export const LeftSidebar: React.FC = () => {
   const scene = useWorkbenchStore((s) => s.scene);
   const metadata = useWorkbenchStore((s) => s.metadata);
   const alignment = useWorkbenchStore((s) => s.alignment);
+  const parsimony = useWorkbenchStore((s) => s.parsimony);
   const features = useWorkbenchStore((s) => s.features);
   const recombination = useWorkbenchStore((s) => s.recombination);
   const searchMatches = useWorkbenchStore((s) => s.searchMatches);
@@ -100,6 +109,9 @@ export const LeftSidebar: React.FC = () => {
   const zoomGenomeWindow = useWorkbenchStore((s) => s.zoomGenomeWindow);
   const selectNode = useWorkbenchStore((s) => s.selectNode);
   const setCustomCladeLabel = useWorkbenchStore((s) => s.setCustomCladeLabel);
+  const enableOverviewInset = useWorkbenchStore((s) => s.enableOverviewInset);
+  const disableOverviewInset = useWorkbenchStore((s) => s.disableOverviewInset);
+  const updateMultiPanel = useWorkbenchStore((s) => s.updateMultiPanel);
 
   // Collapsible DEMO DATASETS accordion: auto-collapses once user files are loaded
   const [demoOpen, setDemoOpen] = useState(true);
@@ -147,7 +159,16 @@ export const LeftSidebar: React.FC = () => {
   const pinnedMutationCount = viewState.pinnedMutationNodeIds?.length ?? 0;
   const activeGenomeTrackMode: GenomeTrackMode =
     viewState.genomeTrackMode ?? (viewState.showSnpTrack ? 'snp-matrix' : 'off');
+  const activeShowGenomeMutations: boolean =
+    viewState.showGenomeMutations !== undefined
+      ? Boolean(viewState.showGenomeMutations)
+      : activeGenomeTrackMode === 'lollipop-strip';
+  const activeGenomeMutationStyle: GenomeMutationDisplayStyle =
+    viewState.genomeMutationStyle ?? 'lollipops';
+  const activeMutationGeneFilter: string | null = viewState.mutationGeneFilter ?? null;
   const activeLollipopPosition: LollipopPosition = viewState.lollipopPosition ?? 'top';
+  const geneMutationCounts = scene?.geneMutationCounts ?? [];
+  const totalQualifyingStripMutations = scene?.totalQualifyingStripMutations ?? 0;
   const activeSpotlightMode: SpotlightMode = viewState.spotlight?.mode ?? 'off';
   const activeSpotlightTrackLayout: SpotlightTrackLayout =
     viewState.spotlightTrackLayout ?? 'callout-cells';
@@ -673,6 +694,132 @@ export const LeftSidebar: React.FC = () => {
         {viewState.layoutMode === 'circular' && (
           <div className="field-hint" style={{ marginTop: 4 }} data-testid="circular-style-hint">
             Circular view: branch style, tip alignment, clade shading &amp; mutation pills apply to Rectangular views.
+          </div>
+        )}
+
+        {/* Two-Panel Composition Mode (Single Panel | Overview + Inset) */}
+        <div className="field-row" style={{ marginTop: 7 }}>
+          <span>Composition</span>
+          <div className="segmented" role="group" aria-label="Figure composition mode">
+            <button
+              type="button"
+              data-testid="composition-single"
+              style={{ padding: '2px 7px', fontSize: 10.5 }}
+              className={viewState.multiPanel?.mode !== 'overview-inset' ? 'active' : ''}
+              onClick={() => disableOverviewInset()}
+              disabled={!tree}
+            >
+              Single Panel
+            </button>
+            <button
+              type="button"
+              data-testid="composition-overview-inset"
+              style={{ padding: '2px 7px', fontSize: 10.5 }}
+              className={viewState.multiPanel?.mode === 'overview-inset' ? 'active' : ''}
+              onClick={() => enableOverviewInset()}
+              disabled={!tree || (tree?.tipCount ?? 0) < 4}
+              title="Linked Panel A (full overview) + Panel B (magnified inset) with shared key and independent scale bars"
+            >
+              Overview + Inset
+            </button>
+          </div>
+        </div>
+
+        {viewState.multiPanel?.mode === 'overview-inset' && (
+          <div className="diag-box" style={{ marginTop: 5, gap: 5 }} data-testid="multipanel-controls">
+            <div className="field-row" style={{ margin: 0 }}>
+              <span style={{ fontSize: 11 }}>Layout</span>
+              <div className="segmented" role="group" aria-label="Multi-panel orientation">
+                <button
+                  type="button"
+                  data-testid="multipanel-orient-side-by-side"
+                  style={{ padding: '2px 6px', fontSize: 10 }}
+                  className={viewState.multiPanel.orientation === 'side-by-side' ? 'active' : ''}
+                  onClick={() => updateMultiPanel({ orientation: 'side-by-side' })}
+                >
+                  Side-by-Side
+                </button>
+                <button
+                  type="button"
+                  data-testid="multipanel-orient-stacked"
+                  style={{ padding: '2px 6px', fontSize: 10 }}
+                  className={viewState.multiPanel.orientation === 'stacked' ? 'active' : ''}
+                  onClick={() => updateMultiPanel({ orientation: 'stacked' })}
+                >
+                  Stacked
+                </button>
+              </div>
+            </div>
+
+            <div className="field-row" style={{ margin: 0 }}>
+              <span style={{ fontSize: 11 }}>
+                Panel A share ({Math.round((viewState.multiPanel.splitRatio ?? 0.38) * 100)}%)
+              </span>
+              <input
+                type="range"
+                data-testid="multipanel-split-slider"
+                min={25}
+                max={55}
+                step={1}
+                style={{ width: 92 }}
+                value={Math.round((viewState.multiPanel.splitRatio ?? 0.38) * 100)}
+                onChange={(e) =>
+                  updateMultiPanel({ splitRatio: Number(e.target.value) / 100 })
+                }
+              />
+            </div>
+
+            <div className="field-row" style={{ margin: 0 }}>
+              <span style={{ fontSize: 11 }}>Panel Letters</span>
+              <select
+                data-testid="multipanel-letter-style"
+                className="select-compact"
+                style={{ maxWidth: 104, height: 22, fontSize: 10.5 }}
+                value={viewState.multiPanel.panelLetterStyle ?? 'auto'}
+                onChange={(e) =>
+                  updateMultiPanel({
+                    panelLetterStyle: e.target.value as 'auto' | 'lowercase' | 'uppercase',
+                  })
+                }
+              >
+                <option value="auto">Auto (Journal)</option>
+                <option value="lowercase">a, b (Nature)</option>
+                <option value="uppercase">A, B (EMBO/Sci)</option>
+              </select>
+            </div>
+
+            <label className="checkbox-row" style={{ padding: 0, fontSize: 11 }}>
+              <span>Show Panel B metadata tracks</span>
+              <input
+                type="checkbox"
+                data-testid="toggle-panelb-tracks"
+                checked={viewState.multiPanel.insetShowTracks !== false}
+                onChange={(e) => updateMultiPanel({ insetShowTracks: e.target.checked })}
+              />
+            </label>
+
+            {alignment && (
+              <label className="checkbox-row" style={{ padding: 0, fontSize: 11 }}>
+                <span>Panel B inline branch mutations</span>
+                <input
+                  type="checkbox"
+                  data-testid="toggle-panelb-mutations"
+                  checked={Boolean(viewState.multiPanel.insetShowMutations)}
+                  onChange={(e) => updateMultiPanel({ insetShowMutations: e.target.checked })}
+                />
+              </label>
+            )}
+
+            {scene?.multiPanel && (
+              <div className="mono" style={{ fontSize: 10, color: 'var(--ink-muted)', lineHeight: 1.35 }}>
+                Panel {scene.multiPanel.panelA.label}: {scene.multiPanel.panelA.tipCount} tips · Panel{' '}
+                {scene.multiPanel.panelB.label}: {scene.multiPanel.panelB.tipCount} tips
+                {scene.multiPanel.hasIndependentScaleBars ? ' · independent scale bars' : ''}
+                {scene.multiPanel.isScatteredFocal
+                  ? ' · Scattered selection: all focal regions highlighted honestly in Panel A (no intervening tips dropped).'
+                  : ''}
+              </div>
+            )}
           </div>
         )}
 
@@ -1811,7 +1958,8 @@ export const LeftSidebar: React.FC = () => {
               </select>
             </div>
 
-            {(activeBranchMutationMode !== 'off' || activeGenomeTrackMode === 'lollipop-strip') &&
+            {(activeBranchMutationMode !== 'off' ||
+              (activeGenomeTrackMode !== 'snp-matrix' && activeShowGenomeMutations)) &&
               viewState.layoutMode !== 'circular' && (
                 <div className="diag-box" style={{ marginTop: 4, gap: 5 }} data-testid="branch-mutation-options">
                   {!isProteinAlignment && (
@@ -2034,6 +2182,7 @@ export const LeftSidebar: React.FC = () => {
 
           {viewState.tracks.map((tr, trIdx) => {
             const colMeta = colMetaByName.get(tr.column);
+            const isCoords = colMeta?.semanticRole === 'coordinates';
             const uniqueVals = colMeta?.uniqueValues ?? [];
             const uniqueCount = uniqueVals.length;
             const isHighCard = tr.kind === 'categorical' && uniqueCount > 12;
@@ -2072,9 +2221,11 @@ export const LeftSidebar: React.FC = () => {
                     />
                     <span
                       title={
-                        tr.kind === 'categorical'
-                          ? `${tr.column} (${uniqueCount} unique values${isHighCard ? ' — skipped by default to avoid legend overflow' : ''})`
-                          : `${tr.column} (continuous)`
+                        isCoords
+                          ? `${tr.column} (geographic coordinates detected — skipped by default to keep legends clean)`
+                          : tr.kind === 'categorical'
+                            ? `${tr.column} (${uniqueCount} unique values${isHighCard ? ' — skipped by default to avoid legend overflow' : ''})`
+                            : `${tr.column} (continuous)`
                       }
                     >
                       {tr.column}
@@ -2119,16 +2270,27 @@ export const LeftSidebar: React.FC = () => {
                       </>
                     )}
                     {tr.kind === 'continuous' ? (
-                      <select
-                        className="select-compact"
-                        style={{ height: 22, fontSize: 10.5, padding: '0 4px' }}
-                        value={tr.palette ?? 'Blues'}
-                        onChange={(e) => setTrackPalette(tr.column, e.target.value as ContinuousPaletteName)}
-                      >
-                        <option value="Blues">Blues</option>
-                        <option value="YlGnBu">YlGnBu</option>
-                        <option value="ViridisSoft">ViridisSoft</option>
-                      </select>
+                      <>
+                        {isCoords && (
+                          <span
+                            className="track-kind-pill"
+                            data-testid={`track-coord-badge-${tr.column}`}
+                            title="Geographic coordinates detected — auto-disabled by default"
+                          >
+                            coord
+                          </span>
+                        )}
+                        <select
+                          className="select-compact"
+                          style={{ height: 22, fontSize: 10.5, padding: '0 4px' }}
+                          value={tr.palette ?? 'Blues'}
+                          onChange={(e) => setTrackPalette(tr.column, e.target.value as ContinuousPaletteName)}
+                        >
+                          <option value="Blues">Blues</option>
+                          <option value="YlGnBu">YlGnBu</option>
+                          <option value="ViridisSoft">ViridisSoft</option>
+                        </select>
+                      </>
                     ) : (
                       <>
                         {canEditColors && (
@@ -2154,9 +2316,16 @@ export const LeftSidebar: React.FC = () => {
                         )}
                         <span
                           className={`track-kind-pill ${hasOverflow ? 'track-kind-warn' : ''}`}
-                          title={hasOverflow ? 'Legend categories overflowed — expand legend or omit key' : undefined}
+                          data-testid={isCoords ? `track-coord-badge-${tr.column}` : undefined}
+                          title={
+                            isCoords
+                              ? 'Geographic coordinates detected — auto-disabled by default to keep legends clean'
+                              : hasOverflow
+                                ? 'Legend categories overflowed — expand legend or omit key'
+                                : undefined
+                          }
                         >
-                          {tr.hideLegend ? 'no key' : isHighCard ? 'high' : 'cat'}
+                          {isCoords ? 'coord' : tr.hideLegend ? 'no key' : isHighCard ? 'high' : 'cat'}
                         </span>
                       </>
                     )}
@@ -2348,7 +2517,7 @@ export const LeftSidebar: React.FC = () => {
               <option value="snp-matrix" disabled={!alignment}>
                 {isProteinAlignment ? 'Residue Matrix' : 'SNP Matrix'}
               </option>
-              <option value="lollipop-strip">Lollipop Strip</option>
+              <option value="lollipop-strip">Genome Strip</option>
               <option value="off">Off</option>
             </select>
           </div>
@@ -2380,57 +2549,454 @@ export const LeftSidebar: React.FC = () => {
             </div>
           )}
 
-          {activeGenomeTrackMode === 'lollipop-strip' && viewState.layoutMode !== 'circular' && (
-            <div className="field-row" style={{ marginTop: 0, marginBottom: 6 }}>
-              <span style={{ color: 'var(--ink-muted)' }}>Lollipop Anchor</span>
-              <div className="segmented" role="group" aria-label="Genome lollipop strip anchor">
-                <button
-                  type="button"
-                  data-testid="lollipop-pos-top"
-                  style={{ padding: '2px 7px', fontSize: 10.5 }}
-                  className={activeLollipopPosition === 'top' ? 'active' : ''}
-                  onClick={() => updateViewState({ lollipopPosition: 'top' })}
-                >
-                  Top
-                </button>
-                <button
-                  type="button"
-                  data-testid="lollipop-pos-bottom"
-                  style={{ padding: '2px 7px', fontSize: 10.5 }}
-                  className={activeLollipopPosition === 'bottom' ? 'active' : ''}
-                  onClick={() => updateViewState({ lollipopPosition: 'bottom' })}
-                >
-                  Bottom
-                </button>
-              </div>
-            </div>
-          )}
-
-          {activeGenomeTrackMode === 'snp-matrix' &&
-            viewState.layoutMode !== 'circular' &&
-            (!isProteinAlignment || features.length > 0) && (
-              <label className="checkbox-row">
-                <span>GFF3 ORF Map ({features.length})</span>
-                <input
-                  type="checkbox"
-                  checked={viewState.showGenomeMap}
-                  onChange={(e) => updateViewState({ showGenomeMap: e.target.checked })}
-                  disabled={features.length === 0}
-                />
-              </label>
-            )}
-
-          {(!isProteinAlignment || recombination.length > 0) && (
+          {/* Independent horizontal Genome Strip / SNP Header layer toggles */}
+          {viewState.layoutMode !== 'circular' && (!isProteinAlignment || features.length > 0) && (
             <label className="checkbox-row">
-              <span>Recombination ({recombination.length})</span>
+              <span>GFF3 Gene Map ({features.length})</span>
               <input
                 type="checkbox"
-                checked={viewState.showRecombination}
-                onChange={(e) => updateViewState({ showRecombination: e.target.checked })}
-                disabled={recombination.length === 0 || viewState.layoutMode === 'circular'}
+                data-testid="toggle-show-genome-map"
+                checked={viewState.showGenomeMap}
+                onChange={(e) => updateViewState({ showGenomeMap: e.target.checked })}
+                disabled={features.length === 0}
               />
             </label>
           )}
+
+          {viewState.layoutMode !== 'circular' &&
+            activeGenomeTrackMode !== 'snp-matrix' &&
+            (alignment || parsimony) && (
+              <>
+                <label className="checkbox-row">
+                  <span>
+                    {isProteinAlignment ? 'Protein Substitutions' : 'Mutations / SNPs'}
+                    {totalQualifyingStripMutations > 0 ? ` (${totalQualifyingStripMutations})` : ''}
+                  </span>
+                  <input
+                    type="checkbox"
+                    data-testid="toggle-show-genome-mutations"
+                    checked={activeShowGenomeMutations}
+                    onChange={(e) =>
+                      updateViewState({
+                        showGenomeMutations: e.target.checked,
+                        ...(e.target.checked && activeGenomeTrackMode === 'off'
+                          ? { genomeTrackMode: 'lollipop-strip', showSnpTrack: false }
+                          : {}),
+                      })
+                    }
+                  />
+                </label>
+
+                {activeShowGenomeMutations && (
+                  <>
+                    <div
+                      className="field-row"
+                      style={{
+                        marginTop: 2,
+                        marginBottom:
+                          totalQualifyingStripMutations > 40 && activeGenomeMutationStyle === 'lollipops'
+                            ? 3
+                            : 6,
+                      }}
+                    >
+                      <span>Mutation View</span>
+                      <div className="segmented" role="group" aria-label="Genome mutation display style">
+                        <button
+                          type="button"
+                          data-testid="mut-style-lollipops"
+                          style={{ padding: '2px 5px', fontSize: 10 }}
+                          className={activeGenomeMutationStyle === 'lollipops' ? 'active' : ''}
+                          title="Labeled mutation lollipops stratified evenly across the entire genome"
+                          onClick={() => updateViewState({ genomeMutationStyle: 'lollipops' })}
+                        >
+                          Lollipops
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="mut-style-dots"
+                          style={{ padding: '2px 5px', fontSize: 10 }}
+                          className={activeGenomeMutationStyle === 'dots' ? 'active' : ''}
+                          title="Unlabeled beeswarm dot plot across the full genome (hover to inspect site)"
+                          onClick={() => updateViewState({ genomeMutationStyle: 'dots' })}
+                        >
+                          Dots
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="mut-style-density"
+                          style={{ padding: '2px 5px', fontSize: 10 }}
+                          className={activeGenomeMutationStyle === 'density' ? 'active' : ''}
+                          title="Full-genome binned histogram + smooth Gaussian KDE curve + rug ticks across 100% of qualifying mutations"
+                          onClick={() => updateViewState({ genomeMutationStyle: 'density' })}
+                        >
+                          Density
+                        </button>
+                      </div>
+                    </div>
+
+                    {totalQualifyingStripMutations > 40 && activeGenomeMutationStyle === 'lollipops' && (
+                      <div
+                        className="field-hint"
+                        style={{ marginTop: 0, marginBottom: 6 }}
+                        data-testid="mut-dense-hint"
+                      >
+                        {totalQualifyingStripMutations} qualifying mutations (stratified across genome) — try{' '}
+                        <button
+                          type="button"
+                          className="inline-link-btn"
+                          style={{
+                            padding: 0,
+                            fontSize: 'inherit',
+                            textDecoration: 'underline',
+                            cursor: 'pointer',
+                            background: 'none',
+                            border: 'none',
+                            color: 'var(--accent)',
+                          }}
+                          onClick={() => updateViewState({ genomeMutationStyle: 'density' })}
+                        >
+                          Density
+                        </button>{' '}
+                        or{' '}
+                        <button
+                          type="button"
+                          className="inline-link-btn"
+                          style={{
+                            padding: 0,
+                            fontSize: 'inherit',
+                            textDecoration: 'underline',
+                            cursor: 'pointer',
+                            background: 'none',
+                            border: 'none',
+                            color: 'var(--accent)',
+                          }}
+                          onClick={() => updateViewState({ genomeMutationStyle: 'dots' })}
+                        >
+                          Dots
+                        </button>
+                        .
+                      </div>
+                    )}
+                  </>
+                )}
+              </>
+            )}
+
+          {viewState.layoutMode !== 'circular' &&
+            (activeShowGenomeMutations || activeBranchMutationMode !== 'off') &&
+            geneMutationCounts.length > 0 && (
+              <div style={{ marginBottom: 6 }} data-testid="gene-filter-chips">
+                <div
+                  style={{
+                    fontSize: 10,
+                    color: 'var(--ink-muted)',
+                    marginBottom: 3,
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                  }}
+                >
+                  <span>Focus Gene</span>
+                  {activeMutationGeneFilter && (
+                    <button
+                      type="button"
+                      style={{
+                        padding: 0,
+                        fontSize: 9.5,
+                        background: 'none',
+                        border: 'none',
+                        color: 'var(--accent)',
+                        cursor: 'pointer',
+                        textDecoration: 'underline',
+                      }}
+                      onClick={() => updateViewState({ mutationGeneFilter: null })}
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 3 }}>
+                  <button
+                    type="button"
+                    data-testid="gene-filter-chip-all"
+                    className={`btn btn-xs ${!activeMutationGeneFilter ? 'btn-toggle active' : ''}`}
+                    style={{ padding: '1px 5px', fontSize: 9.5 }}
+                    onClick={() => updateViewState({ mutationGeneFilter: null })}
+                  >
+                    All ({totalQualifyingStripMutations})
+                  </button>
+                  {geneMutationCounts.map((gm) => {
+                    const isActive =
+                      activeMutationGeneFilter?.toLowerCase() === gm.gene.toLowerCase();
+                    return (
+                      <button
+                        key={gm.gene}
+                        type="button"
+                        data-testid={`gene-filter-chip-${gm.gene}`}
+                        className={`btn btn-xs ${isActive ? 'btn-toggle active' : ''}`}
+                        style={{ padding: '1px 5px', fontSize: 9.5 }}
+                        title={`Filter genome mutations and branch pills to ${gm.gene} (${gm.count} qualifying mutations)`}
+                        onClick={() =>
+                          updateViewState({ mutationGeneFilter: isActive ? null : gm.gene })
+                        }
+                      >
+                        {gm.gene}:{gm.count}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+          {(!isProteinAlignment || recombination.length > 0) && (
+            <>
+              <label className="checkbox-row">
+                <span>Recombination ({recombination.length})</span>
+                <input
+                  type="checkbox"
+                  data-testid="toggle-show-recombination"
+                  checked={viewState.showRecombination}
+                  onChange={(e) => updateViewState({ showRecombination: e.target.checked })}
+                  disabled={recombination.length === 0 || viewState.layoutMode === 'circular'}
+                />
+              </label>
+
+              {viewState.showRecombination &&
+                recombination.length > 0 &&
+                viewState.layoutMode !== 'circular' &&
+                !isProteinAlignment && (() => {
+                  const activeRecombStyle: RecombinationDisplayStyle =
+                    viewState.recombinationStyle ?? 'intervals';
+                  const activeRecombLabelMode: RecombinationLabelMode =
+                    viewState.recombinationLabelMode ?? 'auto';
+                  const activeRecombColorBy: RecombinationColorBy =
+                    viewState.recombinationColorBy ?? 'fixed';
+                  const maxOverlap = computeMaxRecombinationOverlap(recombination);
+                  const recombColorSummary = scene?.recombinationColorSummary ?? null;
+                  const hasMinorParents = recombination.some((r) => Boolean(r.minorParent?.trim()));
+                  const hasMajorParents = recombination.some((r) => Boolean(r.majorParent?.trim()));
+                  const showRecombColPicker =
+                    activeRecombColorBy !== 'fixed' ||
+                    ((activeRecombStyle === 'intervals' || activeRecombStyle === 'swimlanes') &&
+                      activeRecombLabelMode === 'donor');
+                  const colorRolePlural =
+                    activeRecombColorBy === 'minor-parent'
+                      ? 'donors'
+                      : activeRecombColorBy === 'recombinant'
+                        ? 'recombinants'
+                        : 'major parents';
+                  return (
+                    <>
+                      <div className="field-row" style={{ marginBottom: maxOverlap >= 3 && activeRecombStyle === 'intervals' ? 3 : 6 }}>
+                        <span>Recomb View</span>
+                        <div className="segmented" role="group" aria-label="Recombination display style">
+                          <button
+                            type="button"
+                            data-testid="recomb-style-intervals"
+                            style={{ padding: '2px 5px', fontSize: 9.5 }}
+                            className={activeRecombStyle === 'intervals' ? 'active' : ''}
+                            title="Horizontal filled span bars on a single row"
+                            onClick={() => updateViewState({ recombinationStyle: 'intervals' })}
+                          >
+                            Regions
+                          </button>
+                          <button
+                            type="button"
+                            data-testid="recomb-style-swimlanes"
+                            style={{ padding: '2px 5px', fontSize: 9.5 }}
+                            className={activeRecombStyle === 'swimlanes' ? 'active' : ''}
+                            title="Interval-graph swimlane packing separating overlapping recombination spans onto non-overlapping lanes"
+                            onClick={() => updateViewState({ recombinationStyle: 'swimlanes' })}
+                          >
+                            Lanes
+                          </button>
+                          <button
+                            type="button"
+                            data-testid="recomb-style-breakpoints"
+                            style={{ padding: '2px 5px', fontSize: 9.5 }}
+                            className={activeRecombStyle === 'breakpoints' ? 'active' : ''}
+                            title="Beeswarm-stacked dots at exact 5′ and 3′ breakpoint positions"
+                            onClick={() => updateViewState({ recombinationStyle: 'breakpoints' })}
+                          >
+                            Dots
+                          </button>
+                          <button
+                            type="button"
+                            data-testid="recomb-style-density"
+                            style={{ padding: '2px 5px', fontSize: 9.5 }}
+                            className={activeRecombStyle === 'density' ? 'active' : ''}
+                            title="Smooth Gaussian kernel breakpoint density curve + discrete breakpoint rug ticks"
+                            onClick={() => updateViewState({ recombinationStyle: 'density' })}
+                          >
+                            Density
+                          </button>
+                        </div>
+                      </div>
+                      {maxOverlap >= 3 && activeRecombStyle === 'intervals' && (
+                        <div
+                          className="field-hint"
+                          style={{ marginTop: 0, marginBottom: 6 }}
+                          data-testid="recomb-overlap-hint"
+                        >
+                          Up to {maxOverlap} overlapping regions — try{' '}
+                          <button
+                            type="button"
+                            className="inline-link-btn"
+                            style={{ padding: 0, fontSize: 'inherit', textDecoration: 'underline', cursor: 'pointer', background: 'none', border: 'none', color: 'var(--accent)' }}
+                            onClick={() => updateViewState({ recombinationStyle: 'swimlanes' })}
+                          >
+                            Lanes
+                          </button>
+                          ,{' '}
+                          <button
+                            type="button"
+                            className="inline-link-btn"
+                            style={{ padding: 0, fontSize: 'inherit', textDecoration: 'underline', cursor: 'pointer', background: 'none', border: 'none', color: 'var(--accent)' }}
+                            onClick={() => updateViewState({ recombinationStyle: 'breakpoints' })}
+                          >
+                            Dots
+                          </button>
+                          , or{' '}
+                          <button
+                            type="button"
+                            className="inline-link-btn"
+                            style={{ padding: 0, fontSize: 'inherit', textDecoration: 'underline', cursor: 'pointer', background: 'none', border: 'none', color: 'var(--accent)' }}
+                            onClick={() => updateViewState({ recombinationStyle: 'density' })}
+                          >
+                            Density
+                          </button>
+                          .
+                        </div>
+                      )}
+
+                      {(activeRecombStyle === 'intervals' || activeRecombStyle === 'swimlanes') && (
+                        <div className="field-row" style={{ marginTop: 0, marginBottom: 5 }}>
+                          <span style={{ color: 'var(--ink-muted)' }}>Recomb Labels</span>
+                          <select
+                            data-testid="recomb-label-mode"
+                            className="select-compact"
+                            style={{ maxWidth: 136, height: 22, fontSize: 10.5 }}
+                            value={activeRecombLabelMode}
+                            title="Choose what labels appear on recombination bars (hover any bar for full parent/breakpoint details)"
+                            onChange={(e) =>
+                              updateViewState({
+                                recombinationLabelMode: e.target.value as RecombinationLabelMode,
+                              })
+                            }
+                          >
+                            <option value="auto">Auto (smart fit)</option>
+                            <option value="recombinant">Recombinant name</option>
+                            <option value="event">Event ID (E1, E2…)</option>
+                            <option value="donor">Donor clade / parent</option>
+                            <option value="off">Off (unlabeled)</option>
+                          </select>
+                        </div>
+                      )}
+
+                      <div className="field-row" style={{ marginTop: 0, marginBottom: showRecombColPicker ? 4 : 6 }}>
+                        <span style={{ color: 'var(--ink-muted)' }}>Recomb Colour</span>
+                        <select
+                          data-testid="recomb-color-by"
+                          className="select-compact"
+                          style={{ maxWidth: 136, height: 22, fontSize: 10.5 }}
+                          value={activeRecombColorBy}
+                          title="Colour recombination bars, dots, and rug ticks to match a parent or recombinant clade on the phylogeny"
+                          onChange={(e) =>
+                            updateViewState({
+                              recombinationColorBy: e.target.value as RecombinationColorBy,
+                            })
+                          }
+                        >
+                          <option value="fixed">Fixed coral</option>
+                          <option value="minor-parent" disabled={!hasMinorParents}>
+                            Donor (minor parent){!hasMinorParents ? ' (none)' : ''}
+                          </option>
+                          <option value="recombinant">Recombinant</option>
+                          <option value="major-parent" disabled={!hasMajorParents}>
+                            Major parent{!hasMajorParents ? ' (none)' : ''}
+                          </option>
+                        </select>
+                      </div>
+
+                      {showRecombColPicker && (
+                        <div className="field-row" style={{ marginTop: 0, marginBottom: activeRecombColorBy !== 'fixed' ? 3 : 6 }}>
+                          <span style={{ color: 'var(--ink-muted)' }}>Match Tree Key</span>
+                          <select
+                            data-testid="recomb-color-column"
+                            className="select-compact"
+                            style={{ maxWidth: 136, height: 22, fontSize: 10.5 }}
+                            value={viewState.recombinationColorColumn ?? ''}
+                            title="Categorical metadata column used to match recombination colours 1:1 with the phylogeny"
+                            onChange={(e) =>
+                              updateViewState({
+                                recombinationColorColumn: e.target.value || null,
+                              })
+                            }
+                          >
+                            <option value="">Auto (match tree)</option>
+                            {categoricalCols.map((c) => (
+                              <option key={c.name} value={c.name}>
+                                {c.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+
+                      {activeRecombColorBy !== 'fixed' && recombColorSummary && (
+                        <div
+                          className="field-hint"
+                          style={{ marginTop: 0, marginBottom: 6 }}
+                          data-testid="recomb-color-summary"
+                        >
+                          {!recombColorSummary.resolvedColumn
+                            ? 'No categorical colour key active — select Match Tree Key or colour tree branches.'
+                            : `Matched ${recombColorSummary.matchedCount}/${recombColorSummary.totalCount} ${colorRolePlural} → ${recombColorSummary.resolvedColumn}${
+                                recombColorSummary.proxyCount > 0
+                                  ? ` (${recombColorSummary.proxyCount} proxy dashed)`
+                                  : ''
+                              }${
+                                recombColorSummary.matchedCount < recombColorSummary.totalCount
+                                  ? ` · ${recombColorSummary.totalCount - recombColorSummary.matchedCount} unmatched grey`
+                                  : ''
+                              }.`}
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
+            </>
+          )}
+
+          {activeGenomeTrackMode !== 'snp-matrix' &&
+            viewState.layoutMode !== 'circular' &&
+            (activeShowGenomeMutations ||
+              (viewState.showGenomeMap && features.length > 0) ||
+              (viewState.showRecombination && recombination.length > 0)) && (
+              <div className="field-row" style={{ marginTop: 0, marginBottom: 6 }}>
+                <span style={{ color: 'var(--ink-muted)' }}>Strip Anchor</span>
+                <div className="segmented" role="group" aria-label="Genome strip anchor">
+                  <button
+                    type="button"
+                    data-testid="lollipop-pos-top"
+                    style={{ padding: '2px 7px', fontSize: 10.5 }}
+                    className={activeLollipopPosition === 'top' ? 'active' : ''}
+                    onClick={() => updateViewState({ lollipopPosition: 'top' })}
+                  >
+                    Top
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="lollipop-pos-bottom"
+                    style={{ padding: '2px 7px', fontSize: 10.5 }}
+                    className={activeLollipopPosition === 'bottom' ? 'active' : ''}
+                    onClick={() => updateViewState({ lollipopPosition: 'bottom' })}
+                  >
+                    Bottom
+                  </button>
+                </div>
+              </div>
+            )}
 
           {activeGenomeTrackMode === 'snp-matrix' &&
             viewState.layoutMode !== 'circular' &&

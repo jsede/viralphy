@@ -1,11 +1,20 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ZoomIn, ZoomOut, Maximize, MoveHorizontal, X, ArrowLeft } from 'lucide-react';
-import { resolveNodeSupport, supportTypeDisplayLabel } from '@viralphy/core';
-import type { BBox } from '@viralphy/scene-graph';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ZoomIn, ZoomOut, Maximize, MoveHorizontal, X, ArrowLeft, Eye, Layers, AlertTriangle } from 'lucide-react';
+import {
+  formatCompactRecombEventId,
+  formatTipDisplayLabel,
+  resolveNodeSupport,
+  resolveRecombinationTaxonToCategory,
+  supportTypeDisplayLabel,
+  type ProofingMode,
+} from '@viralphy/core';
+import { PANEL_B_NODE_OFFSET, type BBox } from '@viralphy/scene-graph';
 import {
   computeActualSizeCamera,
   computeFitCamera,
   computeFitWidthCamera,
+  CVD_SVG_FE_MATRICES,
+  PROOFING_MODE_LABELS,
   renderSceneToCanvas,
   SceneSpatialIndex,
   screenToScenePt,
@@ -62,19 +71,29 @@ export const TreeViewport: React.FC = () => {
 
   const scene = useWorkbenchStore((s) => s.scene);
   const tree = useWorkbenchStore((s) => s.tree);
+  const sourceTree = useWorkbenchStore((s) => s.sourceTree);
+  const metadata = useWorkbenchStore((s) => s.metadata);
   const alignment = useWorkbenchStore((s) => s.alignment);
   const features = useWorkbenchStore((s) => s.features);
+  const recombination = useWorkbenchStore((s) => s.recombination);
   const parsimony = useWorkbenchStore((s) => s.parsimony);
   const fullTreeSnapshot = useWorkbenchStore((s) => s.fullTreeSnapshot);
   const scopedCounts = useWorkbenchStore((s) => s.scopedCounts);
   const searchMatches = useWorkbenchStore((s) => s.searchMatches);
   const clickMode = useWorkbenchStore((s) => s.clickMode);
   const viewportFitMode = useWorkbenchStore((s) => s.viewportFitMode);
+  const proofingMode = useWorkbenchStore((s) => s.proofingMode);
+  const insetSuggestionDismissed = useWorkbenchStore((s) => s.insetSuggestionDismissed);
   const viewState = useWorkbenchStore((s) => s.viewState);
   const tipLabelMode = viewState.tipLabelMode ?? 'auto';
   const toast = useWorkbenchStore((s) => s.toast);
   const cameraResetNonce = useWorkbenchStore((s) => s.cameraResetNonce);
   const setViewportFitMode = useWorkbenchStore((s) => s.setViewportFitMode);
+  const setProofingMode = useWorkbenchStore((s) => s.setProofingMode);
+  const dismissInsetSuggestion = useWorkbenchStore((s) => s.dismissInsetSuggestion);
+  const enableOverviewInset = useWorkbenchStore((s) => s.enableOverviewInset);
+  const exportTiff = useWorkbenchStore((s) => s.exportTiff);
+  const updateViewState = useWorkbenchStore((s) => s.updateViewState);
   const selectNode = useWorkbenchStore((s) => s.selectNode);
   const clearSelections = useWorkbenchStore((s) => s.clearSelections);
   const returnToFullTree = useWorkbenchStore((s) => s.returnToFullTree);
@@ -82,6 +101,57 @@ export const TreeViewport: React.FC = () => {
   const toggleCollapseNode = useWorkbenchStore((s) => s.toggleCollapseNode);
   const setHighlightedTips = useWorkbenchStore((s) => s.setHighlightedTips);
   const zoomGenomeWindow = useWorkbenchStore((s) => s.zoomGenomeWindow);
+
+  const tipIndexByName = useMemo(() => {
+    const map = new Map<string, number>();
+    if (!tree) return map;
+    for (let i = 0; i < tree.nodeCount; i++) {
+      if (tree.isTip[i] && tree.names[i]) {
+        map.set(tree.names[i]!, i);
+      }
+    }
+    return map;
+  }, [tree]);
+
+  const displayLabelByTipId = useMemo(() => {
+    const map = new Map<string, string>();
+    const fmt = viewState.tipLabelFormat ?? null;
+    if (tree) {
+      for (let u = 0; u < tree.nodeCount; u++) {
+        if (!tree.isTip[u]) continue;
+        const nm = tree.names[u];
+        if (nm) map.set(nm, formatTipDisplayLabel(nm, fmt, metadata));
+      }
+    }
+    if (metadata) {
+      for (const rawTipId of Object.keys(metadata.rowsByTipName)) {
+        if (!map.has(rawTipId)) {
+          map.set(rawTipId, formatTipDisplayLabel(rawTipId, fmt, metadata));
+        }
+      }
+    }
+    return map;
+  }, [tree, metadata, viewState.tipLabelFormat]);
+
+  const resolveHitTreeNodeIndex = useCallback(
+    (meta?: { readonly nodeIndex?: number; readonly tipName?: string; readonly panelId?: 'A' | 'B' }): number | undefined => {
+      if (!meta || !tree) return undefined;
+      if (meta.panelId === 'B' || (meta.nodeIndex !== undefined && meta.nodeIndex >= PANEL_B_NODE_OFFSET)) {
+        if (meta.tipName) return tipIndexByName.get(meta.tipName);
+        return undefined;
+      }
+      return meta.nodeIndex;
+    },
+    [tree, tipIndexByName]
+  );
+
+  const firstShapeEligibleCol = useMemo(() => {
+    return (
+      metadata?.columns.find(
+        (c) => c.kind === 'categorical' && (c.uniqueValues?.length ?? 0) >= 2 && (c.uniqueValues?.length ?? 0) <= 6
+      )?.name ?? null
+    );
+  }, [metadata]);
 
   const hasActiveSelections =
     viewState.selectedNodeId !== null ||
@@ -316,7 +386,103 @@ export const TreeViewport: React.FC = () => {
       return lines;
     }
     if (meta.role === 'recomb-bar') {
-      lines.push(`Recombination: ${String(meta.value ?? meta.featureId ?? '')}`);
+      const recIdx =
+        meta.recombIndex !== undefined &&
+        meta.recombIndex >= 0 &&
+        meta.recombIndex < recombination.length
+          ? meta.recombIndex
+          : meta.featureId
+            ? recombination.findIndex((r) => r.id === meta.featureId)
+            : -1;
+      const rec = recIdx >= 0 ? recombination[recIdx] : undefined;
+      if (!rec) {
+        lines.push(`Recombination: ${String(meta.value ?? meta.featureId ?? '')}`);
+        if (meta.genomeSite) {
+          lines.push(`Breakpoint: ${meta.genomeSite.toLocaleString()} bp`);
+        }
+        return lines;
+      }
+
+      const compactId = formatCompactRecombEventId(rec, recIdx);
+      const idPart =
+        compactId !== rec.id ? `Event ${compactId} (${rec.id})` : `Event ${rec.id}`;
+      const methodPart = rec.method ? ` · ${rec.method}` : '';
+      const pvalPart =
+        rec.pValue !== undefined
+          ? ` · p = ${rec.pValue < 1e-3 ? rec.pValue.toExponential(1) : rec.pValue.toPrecision(3)}`
+          : '';
+      lines.push(`${idPart}${methodPart}${pvalPart}`);
+
+      const spanBp = Math.max(1, rec.end - rec.start + 1);
+      const spanStr = spanBp >= 1000 ? `${(spanBp / 1000).toFixed(1)} kb` : `${spanBp} bp`;
+      const hitOrfs = features
+        .filter((f) => f.start <= rec.end && f.end >= rec.start)
+        .map((f) => f.name);
+      const orfSummary =
+        hitOrfs.length > 5
+          ? `${hitOrfs.slice(0, 5).join(', ')} +${hitOrfs.length - 5}`
+          : hitOrfs.join(', ');
+      lines.push(
+        `Region: ${rec.start.toLocaleString()}–${rec.end.toLocaleString()} bp (${spanStr})${orfSummary ? ` · ${orfSummary}` : ''}`
+      );
+
+      if (meta.genomeSite) {
+        const bpLabel =
+          meta.recombEndKind === 'point'
+            ? 'Breakpoint'
+            : `${meta.recombEndKind ?? ''} breakpoint`.trim();
+        lines.push(`${bpLabel}: ${meta.genomeSite.toLocaleString()} bp`);
+      }
+
+      const activeColorCol =
+        scene?.recombinationColorSummary?.resolvedColumn ??
+        viewState.recombinationColorColumn ??
+        viewState.colorBranchesBy ??
+        viewState.tipNodeColorBy ??
+        null;
+      const lookupCtx = {
+        tree,
+        metadata,
+        column: activeColorCol,
+        displayLabelByTipId,
+      };
+
+      if (rec.recombinant) {
+        const res = resolveRecombinationTaxonToCategory(rec.recombinant, lookupCtx);
+        const notes: string[] = [];
+        if (res.matchedTipDisplay && res.matchedTipDisplay !== rec.recombinant) {
+          notes.push(`tip ${res.matchedTipDisplay}`);
+        }
+        if (res.category && activeColorCol) {
+          notes.push(`${activeColorCol}: ${res.category}`);
+        }
+        lines.push(`Recombinant: ${rec.recombinant}${notes.length > 0 ? ` (${notes.join(' · ')})` : ''}`);
+      }
+      if (rec.minorParent) {
+        const res = resolveRecombinationTaxonToCategory(rec.minorParent, lookupCtx);
+        const suffix = res.detail && res.detail !== rec.minorParent ? ` (${res.detail})` : '';
+        lines.push(`Donor (minor): ${rec.minorParent}${suffix}`);
+      }
+      if (rec.majorParent) {
+        const res = resolveRecombinationTaxonToCategory(rec.majorParent, lookupCtx);
+        const suffix = res.detail && res.detail !== rec.majorParent ? ` (${res.detail})` : '';
+        lines.push(`Major parent: ${rec.majorParent}${suffix}`);
+      }
+      if (rec.affectedTips && rec.affectedTips.length > 0) {
+        const preview =
+          rec.affectedTips.length > 3
+            ? `${rec.affectedTips.slice(0, 3).join(', ')} +${rec.affectedTips.length - 3}`
+            : rec.affectedTips.join(', ');
+        lines.push(`Affected tips (${rec.affectedTips.length}): ${preview}`);
+      }
+      if (
+        rec.label &&
+        rec.label.trim() &&
+        rec.label.trim() !== rec.id &&
+        rec.label.trim() !== rec.recombinant
+      ) {
+        lines.push(`Note: ${rec.label.trim()}`);
+      }
       return lines;
     }
     if (meta.tipName) {
@@ -433,7 +599,10 @@ export const TreeViewport: React.FC = () => {
     if (hit) {
       const lines = describeHit(hit);
       if (lines.length > 0) {
-        setTooltip({ x: Math.min(rect.width - 220, x + 12), y: Math.max(8, y - 10), lines });
+        const estH = Math.min(240, lines.length * 16 + 18);
+        const clampedX = Math.max(8, Math.min(rect.width - 332, x + 12));
+        const clampedY = Math.max(8, Math.min(rect.height - estH - 8, y - 10));
+        setTooltip({ x: clampedX, y: clampedY, lines });
         return;
       }
     }
@@ -450,7 +619,7 @@ export const TreeViewport: React.FC = () => {
       const hits = spatialRef.current.searchBox(brushRectRef.current);
       const tipIds = new Set<number>();
       for (const h of hits) {
-        const nid = h.node.meta?.nodeIndex;
+        const nid = resolveHitTreeNodeIndex(h.node.meta);
         if (nid !== undefined && tree?.isTip[nid]) tipIds.add(nid);
       }
       setHighlightedTips(Array.from(tipIds));
@@ -467,7 +636,7 @@ export const TreeViewport: React.FC = () => {
           zoomGenomeWindow([feat.start, feat.end]);
         }
       } else {
-        const nid = hit?.node.meta?.nodeIndex;
+        const nid = resolveHitTreeNodeIndex(hit?.node.meta);
         if (nid !== undefined) {
           if (clickMode === 'reroot' && tree && nid !== tree.rootIndex) {
             void runRerootAtBranch(nid, 0.5);
@@ -491,19 +660,44 @@ export const TreeViewport: React.FC = () => {
     const rect = e.currentTarget.getBoundingClientRect();
     const { xPt, yPt } = screenToScenePt(e.clientX - rect.left, e.clientY - rect.top, cameraRef.current);
     const hit = spatialRef.current.hitTestPoint(xPt, yPt, Math.max(2.5, 6 / cameraRef.current.scale));
-    const nid = hit?.node.meta?.nodeIndex;
+    const nid = resolveHitTreeNodeIndex(hit?.node.meta);
     if (nid !== undefined && tree && !tree.isTip[nid]) {
       toggleCollapseNode(nid);
     }
   };
 
+  const showInsetSuggestion = Boolean(
+    scene?.insetSuggestion?.suggested && !scene.multiPanel && !insetSuggestionDismissed
+  );
+
   return (
     <div ref={containerRef} className="viewport-container">
+      {/* Zero-egress inline linear-RGB SVG colour-vision & greyscale proofing filters */}
+      <svg
+        aria-hidden="true"
+        style={{ position: 'absolute', width: 0, height: 0, pointerEvents: 'none', overflow: 'hidden' }}
+      >
+        <defs>
+          {(Object.entries(CVD_SVG_FE_MATRICES) as Array<[Exclude<ProofingMode, 'normal'>, string]>).map(
+            ([modeKey, values]) => (
+              <filter
+                key={modeKey}
+                id={`viralphy-proofing-${modeKey}`}
+                colorInterpolationFilters="linearRGB"
+              >
+                <feColorMatrix type="matrix" values={values} />
+              </filter>
+            )
+          )}
+        </defs>
+      </svg>
+
       <canvas
         ref={canvasRef}
         id="tree-canvas"
         data-testid="tree-canvas"
         className={`viewport-canvas ${dragging ? 'dragging' : ''} ${clickMode === 'reroot' ? 'reroot-mode' : ''}`}
+        style={proofingMode !== 'normal' ? { filter: `url(#viralphy-proofing-${proofingMode})` } : undefined}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
@@ -517,24 +711,132 @@ export const TreeViewport: React.FC = () => {
         onDoubleClick={handleDoubleClick}
       />
 
-      {fullTreeSnapshot && tree && (
-        <div className="floating-subtree-banner" data-testid="subtree-banner" role="status">
+      {/* Active Colour-Vision / Greyscale Proofing Banner (preview-only notice + quick actions) */}
+      {proofingMode !== 'normal' && (
+        <div className="floating-proofing-banner" data-testid="proofing-active-banner" role="status">
+          <Eye size={12} />
           <span>
-            Subtree: <strong className="mono">{scopedCounts.active.totalTips.toLocaleString()}</strong> /{' '}
-            <span className="mono">{scopedCounts.source.totalTips.toLocaleString()}</span> tips
+            <strong>Proofing: {PROOFING_MODE_LABELS[proofingMode]}</strong> · preview only (exports keep original colours)
           </span>
           <button
             type="button"
-            className="btn-return-full"
-            data-testid="btn-return-full-tree"
-            onClick={() => void returnToFullTree()}
-            title="Restore the full phylogeny with previous collapses, clade labels, and mutation pins"
+            className="btn-proofing-action"
+            data-testid="btn-proofing-greyscale-tiff"
+            onClick={() => void exportTiff({ colorMode: 'greyscale' })}
+            title="Export a true 8-bit Greyscale LZW TIFF directly"
           >
-            <ArrowLeft size={11} />
-            Return to Full Tree
+            8-bit Greyscale TIFF
+          </button>
+          {firstShapeEligibleCol && !viewState.tipNodeShapeBy && (
+            <button
+              type="button"
+              className="btn-proofing-action"
+              data-testid="btn-proofing-enable-shapes"
+              onClick={() => updateViewState({ tipNodeShapeBy: firstShapeEligibleCol })}
+              title={`Add secondary tip marker shapes using "${firstShapeEligibleCol}" so categories stay separable`}
+            >
+              Add Tip Shapes
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn-proofing-exit"
+            data-testid="btn-proofing-exit"
+            onClick={() => setProofingMode('normal')}
+            aria-label="Exit proofing mode"
+          >
+            Normal <X size={11} />
           </button>
         </div>
       )}
+
+      {/* Non-intrusive Automatic Overview + Inset Design Helper Pill */}
+      {showInsetSuggestion && (
+        <div className="floating-inset-suggestion" data-testid="inset-suggestion-pill" role="status">
+          <Layers size={12} color="#0072B2" />
+          <span>Dense focal cluster — try Overview + Inset (Panel A + B)</span>
+          <button
+            type="button"
+            className="btn-inset-accept"
+            data-testid="btn-accept-inset-suggestion"
+            onClick={() => enableOverviewInset()}
+          >
+            Compose A + B
+          </button>
+          <button
+            type="button"
+            className="btn-inset-dismiss"
+            data-testid="btn-dismiss-inset-suggestion"
+            onClick={dismissInsetSuggestion}
+            aria-label="Dismiss Overview + Inset suggestion"
+          >
+            <X size={11} />
+          </button>
+        </div>
+      )}
+
+      {(() => {
+        const isCropped = Boolean(
+          fullTreeSnapshot !== null || (sourceTree && tree && sourceTree.tipCount > tree.tipCount)
+        );
+        const refTipExcluded = Boolean(
+          viewState.referenceTipName &&
+            tree &&
+            !tree.tipIndices.some((id) => tree.names[id] === viewState.referenceTipName)
+        );
+        const showAncestralWarn = Boolean((isCropped && parsimony) || refTipExcluded);
+        if (!fullTreeSnapshot && !showAncestralWarn) return null;
+        return (
+          <div className="floating-subtree-banner" data-testid="subtree-banner" role="status">
+            {fullTreeSnapshot && tree ? (
+              <span>
+                Subtree: <strong className="mono">{scopedCounts.active.totalTips.toLocaleString()}</strong> /{' '}
+                <span className="mono">{scopedCounts.source.totalTips.toLocaleString()}</span> tips
+              </span>
+            ) : (
+              <span>
+                Pruned: <strong className="mono">{scopedCounts.active.totalTips.toLocaleString()}</strong> /{' '}
+                <span className="mono">{scopedCounts.source.totalTips.toLocaleString()}</span> tips
+              </span>
+            )}
+            {showAncestralWarn && (
+              <span
+                data-testid="crop-ancestral-warning"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 3,
+                  padding: '1px 6px',
+                  borderRadius: 4,
+                  background: '#FEF3C7',
+                  color: '#92400E',
+                  border: '1px solid #F59E0B',
+                  fontSize: 10.5,
+                  fontWeight: 500,
+                }}
+                title="Reconstructed parsimony mutations are polarized relative to the cropped subtree root; excluded outgroups no longer inform basal ancestral states."
+              >
+                <AlertTriangle size={11} />
+                {refTipExcluded
+                  ? `Ancestral root cropped · ref '${viewState.referenceTipName}' excluded`
+                  : 'Ancestral states polarized to cropped root (outgroups excluded)'}
+              </span>
+            )}
+            {fullTreeSnapshot && (
+              <button
+                type="button"
+                className="btn-return-full"
+                data-testid="btn-return-full-tree"
+                onClick={() => void returnToFullTree()}
+                title="Restore the full phylogeny with previous collapses, clade labels, and mutation pins"
+              >
+                <ArrowLeft size={11} />
+                Return to Full Tree
+              </button>
+            )}
+          </div>
+        );
+      })()}
 
       {hasActiveSelections && (
         <button
@@ -556,7 +858,11 @@ export const TreeViewport: React.FC = () => {
       )}
 
       {tooltip && (
-        <div className="hover-tooltip" style={{ left: tooltip.x, top: tooltip.y }}>
+        <div
+          className="hover-tooltip"
+          data-testid="hover-tooltip"
+          style={{ left: tooltip.x, top: tooltip.y }}
+        >
           {tooltip.lines.map((line, i) => (
             <div key={i} style={{ fontWeight: i === 0 ? 700 : 400 }}>
               {line}
@@ -599,6 +905,24 @@ export const TreeViewport: React.FC = () => {
         >
           100%
         </button>
+        <span className="viewport-divider" aria-hidden="true" />
+        <label className="viewport-proofing-select-wrap" title="Non-destructive Colour-Vision / Greyscale Proofing (preview only)">
+          <Eye size={11} color={proofingMode === 'normal' ? 'var(--ink-muted)' : 'var(--accent)'} />
+          <select
+            data-testid="select-proofing-mode"
+            className="select-compact"
+            aria-label="Colour-vision and greyscale view proofing"
+            style={{ height: 22, fontSize: 10.5, maxWidth: 112 }}
+            value={proofingMode}
+            onChange={(e) => setProofingMode(e.target.value as ProofingMode)}
+          >
+            <option value="normal">Proof: Normal</option>
+            <option value="greyscale">Greyscale</option>
+            <option value="deuteranopia">Deuteranopia</option>
+            <option value="protanopia">Protanopia</option>
+            <option value="tritanopia">Tritanopia</option>
+          </select>
+        </label>
       </div>
 
       {scene && (
@@ -607,15 +931,17 @@ export const TreeViewport: React.FC = () => {
             {scene.widthMm.toFixed(1).replace(/\.0$/, '')} × {scene.heightMm.toFixed(1).replace(/\.0$/, '')} mm ({scene.widthPt.toFixed(1)} × {scene.heightPt.toFixed(1)} pt)
           </span>
           <span data-testid="viewport-label-readout">
-            {scene.resolvedTipLabelMode === 'clade-brackets' && scene.bracketSummary
-              ? scene.bracketSummary.captionText
-              : scene.resolvedTipLabelMode === 'focal'
-                ? `${scopedCounts.rendered.visibleLabels}/${scopedCounts.rendered.totalFocalCandidates} focal callouts`
-                : scene.resolvedTipLabelMode === 'off'
-                  ? 'labels off'
-                  : scopedCounts.rendered.collapsedCladeUnits > 0
-                    ? `${scopedCounts.rendered.visibleTips} visible tips + ${scopedCounts.rendered.collapsedCladeUnits} collapsed (${scopedCounts.rendered.collapsedUnderlyingTips} tips) · ${scopedCounts.rendered.visibleLabels} labels`
-                    : `${scopedCounts.rendered.visibleLabels}/${scopedCounts.rendered.visibleGraphicalUnits} labels shown`}
+            {scene.multiPanel
+              ? `Panel ${scene.multiPanel.panelA.label} (${scene.multiPanel.panelA.tipCount} tips) + Panel ${scene.multiPanel.panelB.label} (${scene.multiPanel.panelB.tipCount}-tip inset)${scene.multiPanel.hasIndependentScaleBars ? ' · dual scales' : ''}`
+              : scene.resolvedTipLabelMode === 'clade-brackets' && scene.bracketSummary
+                ? scene.bracketSummary.captionText
+                : scene.resolvedTipLabelMode === 'focal'
+                  ? `${scopedCounts.rendered.visibleLabels}/${scopedCounts.rendered.totalFocalCandidates} focal callouts`
+                  : scene.resolvedTipLabelMode === 'off'
+                    ? 'labels off'
+                    : scopedCounts.rendered.collapsedCladeUnits > 0
+                      ? `${scopedCounts.rendered.visibleTips} visible tips + ${scopedCounts.rendered.collapsedCladeUnits} collapsed (${scopedCounts.rendered.collapsedUnderlyingTips} tips) · ${scopedCounts.rendered.visibleLabels} labels`
+                      : `${scopedCounts.rendered.visibleLabels}/${scopedCounts.rendered.visibleGraphicalUnits} labels shown`}
             {scene.circularRingCount > 0 ? ` · ${scene.circularRingCount} ring${scene.circularRingCount === 1 ? '' : 's'}` : ''}
           </span>
           <span>Scroll pan · Ctrl+Wheel zoom · Shift+Drag brush</span>

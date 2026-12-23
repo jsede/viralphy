@@ -89,6 +89,59 @@ export function boundedLevenshtein(a: string, b: string, maxDist: number): numbe
   return prev[lb]!;
 }
 
+const COORD_HEADER_RE =
+  /(?:^|[\s_.-])(lat|latitude|lon|lng|long|longitude|coord|coords|coordinates|gps|geo_?loc(?:ation)?_?coord|lat_?lon|latlon)(?:$|[\s_.-])/i;
+const COORD_PAIR_VALUE_RE =
+  /^\s*[+-]?\d{1,3}(?:\.\d+)?\s*(?:°\s*(?:\d{1,2}['′]\s*(?:\d{1,2}(?:\.\d+)?["″]\s*)?)?[NS]|[NS])\s*[,;/\s]+\s*[+-]?\d{1,3}(?:\.\d+)?\s*(?:°\s*(?:\d{1,2}['′]\s*(?:\d{1,2}(?:\.\d+)?["″]\s*)?)?[EW]|[EW])\s*$/i;
+const DECIMAL_PAIR_VALUE_RE =
+  /^\s*([+-]?\d{1,2}(?:\.\d+)?)\s*,\s*([+-]?\d{1,3}(?:\.\d+)?)\s*$/;
+const SINGLE_DMS_VALUE_RE =
+  /^\s*\d{1,3}(?:\.\d+)?\s*°\s*(?:\d{1,2}['′]\s*(?:\d{1,2}(?:\.\d+)?["″]\s*)?)?[NSEW]\s*$/i;
+
+/**
+ * Detect geographic latitude/longitude / GPS coordinate metadata columns by header semantics
+ * and/or formatted coordinate values (e.g. `27.23°S, 153.10°E`, `-27.23, 153.10`, numeric lat/lon).
+ */
+export function detectCoordinateColumn(
+  columnName: string,
+  nonEmptyValues: readonly string[],
+  numericStats?: { allNumeric: boolean; min: number; max: number }
+): boolean {
+  if (nonEmptyValues.length === 0) return false;
+  let coordMatches = 0;
+  for (let i = 0; i < nonEmptyValues.length; i++) {
+    const v = nonEmptyValues[i]!;
+    if (COORD_PAIR_VALUE_RE.test(v) || SINGLE_DMS_VALUE_RE.test(v)) {
+      coordMatches++;
+      continue;
+    }
+    const dec = DECIMAL_PAIR_VALUE_RE.exec(v);
+    if (dec) {
+      const a = Number(dec[1]);
+      const b = Number(dec[2]);
+      if (Number.isFinite(a) && Number.isFinite(b) && Math.abs(a) <= 90 && Math.abs(b) <= 180) {
+        coordMatches++;
+      }
+    }
+  }
+  const matchFrac = coordMatches / nonEmptyValues.length;
+  if (matchFrac >= 0.7) return true;
+
+  const headerLooksLikeCoord = COORD_HEADER_RE.test(columnName);
+  if (headerLooksLikeCoord) {
+    if (matchFrac >= 0.35) return true;
+    if (numericStats && numericStats.allNumeric && numericStats.min >= -180 && numericStats.max <= 180) {
+      // Distinguish pure lat/lon columns (e.g. latitude [-90, 90], longitude [-180, 180])
+      const lname = columnName.toLowerCase();
+      const isLat = /(?:^|[\s_.-])(lat|latitude)(?:$|[\s_.-])/i.test(lname);
+      if (!isLat || (numericStats.min >= -90 && numericStats.max <= 90)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 export function parseMetadataTable(input: string, tree?: PhyloTree | null, explicitIdColumn?: string): MetadataTable {
   const rawLines = input.split(/\r?\n/).filter((l) => l.trim().length > 0);
   if (rawLines.length < 1) {
@@ -167,6 +220,7 @@ export function parseMetadataTable(input: string, tree?: PhyloTree | null, expli
     let minVal = Infinity;
     let maxVal = -Infinity;
     const uniqueSet = new Set<string>();
+    const nonEmptyValues: string[] = [];
 
     for (let r = 0; r < rawRows.length; r++) {
       const raw = (rawRows[r]![c] ?? '').trim();
@@ -175,6 +229,7 @@ export function parseMetadataTable(input: string, tree?: PhyloTree | null, expli
         continue;
       }
       nonEmptyCount++;
+      nonEmptyValues.push(raw);
       uniqueSet.add(raw);
       const num = Number(raw);
       if (Number.isFinite(num)) {
@@ -186,6 +241,12 @@ export function parseMetadataTable(input: string, tree?: PhyloTree | null, expli
         dateCount++;
       }
     }
+
+    const isCoordinates = detectCoordinateColumn(name, nonEmptyValues, {
+      allNumeric: nonEmptyCount > 0 && numericCount === nonEmptyCount,
+      min: minVal,
+      max: maxVal,
+    });
 
     let kind: MetadataColumnKind = 'categorical';
     const looksLikeDateName = lname.includes('date') || lname.includes('time') || lname === 'year';
@@ -208,6 +269,7 @@ export function parseMetadataTable(input: string, tree?: PhyloTree | null, expli
       min: kind === 'continuous' && Number.isFinite(minVal) ? minVal : undefined,
       max: kind === 'continuous' && Number.isFinite(maxVal) ? maxVal : undefined,
       missingCount,
+      semanticRole: isCoordinates ? 'coordinates' : undefined,
     });
   }
 

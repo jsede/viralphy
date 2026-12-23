@@ -12,8 +12,11 @@ import type {
   BranchMutationFilterMode,
   BranchUnit,
   EditorialPaletteId,
+  GenomeMutationDisplayStyle,
   GenomeTrackMode,
   MetadataTable,
+  RecombinationColorBy,
+  RecombinationDisplayStyle,
   ResolvedSupportScale,
   SnpTrackMode,
   SpotlightFilter,
@@ -100,6 +103,20 @@ export interface FigureCaptionSubtreeInfo {
   readonly fullTreeTips: number;
 }
 
+export interface FigureCaptionMultiPanelInfo {
+  readonly panelALabel: string;
+  readonly panelBLabel: string;
+  readonly panelATipCount: number;
+  readonly panelBTipCount: number;
+  readonly panelAScaleBar?: number | null;
+  readonly panelBScaleBar?: number | null;
+  readonly hasIndependentScaleBars: boolean;
+  readonly focalLabel?: string | null;
+  readonly isScatteredFocal?: boolean;
+  readonly overviewHighlightRegionCount?: number;
+  readonly panelBContainsInterveningTips?: boolean;
+}
+
 export interface FigureCaptionInput {
   readonly tipCount: number;
   readonly collapsedCladeCount: number;
@@ -140,11 +157,21 @@ export interface FigureCaptionInput {
   readonly genomeLengthBp?: number | null;
   readonly genomeWindow?: readonly [number, number] | null;
   readonly hasGff3Features?: boolean;
+  readonly showGenomeMap?: boolean;
+  readonly showGenomeMutations?: boolean;
+  readonly genomeMutationStyle?: GenomeMutationDisplayStyle;
+  readonly mutationGeneFilter?: string | null;
+  readonly recombinationCount?: number;
+  readonly recombinationStyle?: RecombinationDisplayStyle;
+  readonly recombinationColorBy?: RecombinationColorBy;
+  readonly recombinationColorColumn?: string | null;
+  readonly isOutgroupCropped?: boolean;
   readonly alignmentAlphabet?: AlignmentAlphabet;
   readonly compressLongBranches?: boolean;
   readonly truncatedBranchCount?: number;
   readonly referenceTipName?: string | null;
   readonly subtreeInfo?: FigureCaptionSubtreeInfo | null;
+  readonly multiPanelInfo?: FigureCaptionMultiPanelInfo | null;
 }
 
 export type CaptionClauseId =
@@ -260,15 +287,31 @@ export function generateStructuredCaption(input: FigureCaptionInput): Structured
       : '';
 
   const article = /^[aeiou]/i.test(layoutDesc) ? 'an' : 'a';
-  const subjectLead = input.subtreeInfo
-    ? `Focused subtree of ${input.subtreeInfo.extractedTips.toLocaleString('en-US')} tips (from a ${input.subtreeInfo.fullTreeTips.toLocaleString('en-US')}-tip phylogeny)`
-    : `Phylogenetic tree of ${input.tipCount.toLocaleString('en-US')} tips`;
 
-  clauses.push({
-    id: 'dataset-scope',
-    label: 'Dataset & scope',
-    text: `${subjectLead} rendered as ${article} ${layoutDesc}${collapseNote} (${Math.round(input.widthMm)} × ${Math.round(input.heightMm)} mm).`,
-  });
+  if (input.multiPanelInfo) {
+    const mp = input.multiPanelInfo;
+    const focalDesc = mp.focalLabel ? ` (${mp.focalLabel})` : '';
+    const scatteredNote = mp.isScatteredFocal
+      ? mp.panelBContainsInterveningTips
+        ? ` Focal taxa span ${mp.overviewHighlightRegionCount ?? 2} regions highlighted in panel ${mp.panelALabel}; panel ${mp.panelBLabel} retains all intervening taxa within the enclosing clade without pruning.`
+        : ` All focal regions are highlighted in panel ${mp.panelALabel}, with the focal monophyletic clade magnified in panel ${mp.panelBLabel}.`
+      : '';
+    clauses.push({
+      id: 'dataset-scope',
+      label: 'Dataset & scope',
+      text: `Two-panel overview and inset phylogeny (${Math.round(input.widthMm)} × ${Math.round(input.heightMm)} mm). Panel ${mp.panelALabel}: overview of ${mp.panelATipCount.toLocaleString('en-US')} tips rendered as ${article} ${layoutDesc}${collapseNote}, with the focal region${focalDesc} boxed. Panel ${mp.panelBLabel}: magnified inset of the ${mp.panelBTipCount.toLocaleString('en-US')}-tip focal clade with aligned tip labels and shared colour/shape key.${scatteredNote}`,
+    });
+  } else {
+    const subjectLead = input.subtreeInfo
+      ? `Focused subtree of ${input.subtreeInfo.extractedTips.toLocaleString('en-US')} tips (from a ${input.subtreeInfo.fullTreeTips.toLocaleString('en-US')}-tip phylogeny)`
+      : `Phylogenetic tree of ${input.tipCount.toLocaleString('en-US')} tips`;
+
+    clauses.push({
+      id: 'dataset-scope',
+      label: 'Dataset & scope',
+      text: `${subjectLead} rendered as ${article} ${layoutDesc}${collapseNote} (${Math.round(input.widthMm)} × ${Math.round(input.heightMm)} mm).`,
+    });
+  }
 
   // 2. Scale & units clause (emitted only when confirmed or cladogram)
   const scaleParts: string[] = [];
@@ -281,30 +324,57 @@ export function generateStructuredCaption(input: FigureCaptionInput): Structured
         input.branchUnit === 'years'
           ? 'calendar time in years'
           : 'genetic distance in substitutions per site';
-      const barVal =
-        input.showScaleBar !== false &&
-        typeof input.scaleBarLengthValue === 'number' &&
-        input.scaleBarLengthValue > 0
-          ? formatScaleBarNumber(input.scaleBarLengthValue)
-          : '';
-      if (barVal) {
-        const barUnit =
-          input.branchUnit === 'years'
-            ? Number(barVal) === 1
-              ? 'year'
-              : 'years'
-            : 'substitutions per site';
-        scaleParts.push(
-          `Branch lengths represent ${unitPhrase} (scale bar = ${barVal} ${barUnit}).`
-        );
+      const unitForVal = (valStr: string) =>
+        input.branchUnit === 'years'
+          ? Number(valStr) === 1
+            ? 'year'
+            : 'years'
+          : 'substitutions per site';
+
+      if (input.multiPanelInfo && input.showScaleBar !== false) {
+        const mp = input.multiPanelInfo;
+        const barA =
+          typeof mp.panelAScaleBar === 'number' && mp.panelAScaleBar > 0
+            ? formatScaleBarNumber(mp.panelAScaleBar)
+            : '';
+        const barB =
+          typeof mp.panelBScaleBar === 'number' && mp.panelBScaleBar > 0
+            ? formatScaleBarNumber(mp.panelBScaleBar)
+            : '';
+        if (barA && barB) {
+          scaleParts.push(
+            mp.hasIndependentScaleBars
+              ? `Branch lengths represent ${unitPhrase} with independent scale bars (panel ${mp.panelALabel} = ${barA} ${unitForVal(barA)}; panel ${mp.panelBLabel} = ${barB} ${unitForVal(barB)}).`
+              : `Branch lengths represent ${unitPhrase} (scale bars: panel ${mp.panelALabel} = ${barA}, panel ${mp.panelBLabel} = ${barB} ${unitForVal(barB)}).`
+          );
+        } else if (barA || barB) {
+          const single = barA || barB;
+          scaleParts.push(
+            `Branch lengths represent ${unitPhrase} (scale bar = ${single} ${unitForVal(single)}).`
+          );
+        } else {
+          scaleParts.push(`Branch lengths represent ${unitPhrase}.`);
+        }
       } else {
-        scaleParts.push(`Branch lengths represent ${unitPhrase}.`);
-        if (input.showScaleBar === false) {
-          omittedPrompts.push({
-            clauseId: 'scale-units',
-            reason: 'Scale bar is currently hidden.',
-            suggestion: 'Enable the scale bar before citing a numeric scale length.',
-          });
+        const barVal =
+          input.showScaleBar !== false &&
+          typeof input.scaleBarLengthValue === 'number' &&
+          input.scaleBarLengthValue > 0
+            ? formatScaleBarNumber(input.scaleBarLengthValue)
+            : '';
+        if (barVal) {
+          scaleParts.push(
+            `Branch lengths represent ${unitPhrase} (scale bar = ${barVal} ${unitForVal(barVal)}).`
+          );
+        } else {
+          scaleParts.push(`Branch lengths represent ${unitPhrase}.`);
+          if (input.showScaleBar === false) {
+            omittedPrompts.push({
+              clauseId: 'scale-units',
+              reason: 'Scale bar is currently hidden.',
+              suggestion: 'Enable the scale bar before citing a numeric scale length.',
+            });
+          }
         }
       }
     } else {
@@ -456,14 +526,52 @@ export function generateStructuredCaption(input: FigureCaptionInput): Structured
 
   // 6. Genomics clause
   const showBranchMuts = Boolean(input.branchMutationMode && input.branchMutationMode !== 'off');
-  const showLollipop = input.genomeTrackMode === 'lollipop-strip' && input.layoutMode !== 'circular';
   const showSnp = input.genomeTrackMode === 'snp-matrix' && input.layoutMode !== 'circular';
+  const showStripMuts =
+    input.layoutMode !== 'circular' &&
+    !showSnp &&
+    (input.showGenomeMutations ?? input.genomeTrackMode === 'lollipop-strip');
+  const showStripOrfs =
+    input.layoutMode !== 'circular' &&
+    !showSnp &&
+    Boolean(input.hasGff3Features) &&
+    (input.showGenomeMap ?? input.genomeTrackMode === 'lollipop-strip');
   const isProtein = input.alignmentAlphabet === 'aa';
   const refNote = input.referenceTipName
     ? `, numbered relative to reference ${input.referenceTipName}`
     : '';
 
-  if (showBranchMuts || showLollipop) {
+  const recombCount =
+    !isProtein && input.layoutMode !== 'circular' ? (input.recombinationCount ?? 0) : 0;
+  const recombStyle = input.recombinationStyle ?? 'intervals';
+  const recombColorRole =
+    input.recombinationColorBy === 'minor-parent'
+      ? 'minor (donor) parent'
+      : input.recombinationColorBy === 'recombinant'
+        ? 'recombinant isolate'
+        : input.recombinationColorBy === 'major-parent'
+          ? 'major (backbone) parent'
+          : null;
+  const recombColorPhrase =
+    recombColorRole && input.recombinationColorColumn
+      ? `, coloured by ${recombColorRole} ${input.recombinationColorColumn} matching the phylogeny`
+      : '';
+  const recombSentence =
+    recombCount > 0
+      ? recombStyle === 'density'
+        ? ` Recombination breakpoint density across ${recombCount.toLocaleString('en-US')} event${recombCount === 1 ? '' : 's'} is plotted beneath the genome schematic as a Gaussian kernel profile with individual breakpoint rug ticks${recombColorPhrase}.`
+        : recombStyle === 'breakpoints'
+          ? ` Individual 5′ and 3′ recombination breakpoints across ${recombCount.toLocaleString('en-US')} event${recombCount === 1 ? '' : 's'} are plotted as stacked markers beneath the genome schematic${recombColorPhrase}.`
+          : recombStyle === 'swimlanes'
+            ? ` Recombination intervals (n = ${recombCount.toLocaleString('en-US')}) are packed into non-overlapping swimlanes beneath the genome schematic${recombColorPhrase}.`
+            : ` Recombination intervals (n = ${recombCount.toLocaleString('en-US')}) are shown beneath the genome schematic${recombColorPhrase}.`
+      : '';
+  const cropPolarizationNote =
+    input.isOutgroupCropped
+      ? ' Ancestral states were reconstructed on the focused subtree without cropped context lineages.'
+      : '';
+
+  if (showBranchMuts || showStripMuts) {
     const scope =
       input.branchMutationMode === 'pinned'
         ? 'user-pinned internal branches'
@@ -479,6 +587,7 @@ export function generateStructuredCaption(input: FigureCaptionInput): Structured
     const ciDesc = input.branchMutationSynapomorphiesOnly
       ? ' (CI = 1.0 synapomorphies only)'
       : ' (including homoplasies)';
+    const geneFilterDesc = input.mutationGeneFilter ? ` within ${input.mutationGeneFilter}` : '';
     const capDesc = showBranchMuts
       ? `, capped at ${input.branchMutationMaxPerBranch} labels per branch`
       : '';
@@ -487,13 +596,18 @@ export function generateStructuredCaption(input: FigureCaptionInput): Structured
         ? ` (${input.genomeLengthBp.toLocaleString('en-US')} aa)`
         : ` (${(input.genomeLengthBp / 1000).toFixed(1)} kb)`
       : '';
-    const lollipopDesc = showLollipop
-      ? ` and mapped onto the ${isProtein ? 'protein' : input.hasGff3Features ? 'GFF3 ORF genome' : 'genome'} lollipop strip${lenDesc}`
-      : '';
+    const mutStyle = input.genomeMutationStyle ?? 'lollipops';
+    const stripStyleLabel =
+      mutStyle === 'density'
+        ? 'genome-wide mutation density profile'
+        : mutStyle === 'dots'
+          ? 'genome-wide stacked mutation markers'
+          : `${isProtein ? 'protein' : input.hasGff3Features ? 'GFF3 ORF genome' : 'genome'} lollipop strip`;
+    const stripDesc = showStripMuts ? ` and mapped onto the ${stripStyleLabel}${lenDesc}` : '';
     clauses.push({
       id: 'genomics',
       label: 'Mutations & genome track',
-      text: `Defining ${filterDesc} on ${scope} were reconstructed via ${fitchDesc}${ciDesc}${capDesc}${refNote}${lollipopDesc}.`,
+      text: `Defining ${filterDesc}${geneFilterDesc} on ${scope} were reconstructed via ${fitchDesc}${ciDesc}${capDesc}${refNote}${stripDesc}.${cropPolarizationNote}${recombSentence}`,
     });
   } else if (showSnp) {
     const modeDesc = isProtein
@@ -509,11 +623,23 @@ export function generateStructuredCaption(input: FigureCaptionInput): Structured
           ? ` (${input.genomeLengthBp.toLocaleString('en-US')} aa alignment)`
           : ` (${(input.genomeLengthBp / 1000).toFixed(1)} kb genome)`
         : '';
-    const mapDesc = !isProtein && input.hasGff3Features ? ' aligned beneath the GFF3 ORF schematic' : '';
+    const mapDesc = !isProtein && input.hasGff3Features && input.showGenomeMap !== false ? ' aligned beneath the GFF3 ORF schematic' : '';
     clauses.push({
       id: 'genomics',
       label: 'Variant highlighter',
-      text: `Per-tip ${modeDesc} variants relative to the alignment consensus are plotted across the ${isProtein ? 'protein variant' : 'SNP'} highlighter${winDesc}${refNote}${mapDesc}.`,
+      text: `Per-tip ${modeDesc} variants relative to the alignment consensus are plotted across the ${isProtein ? 'protein variant' : 'SNP'} highlighter${winDesc}${refNote}${mapDesc}.${recombSentence}`,
+    });
+  } else if (showStripOrfs || recombCount > 0) {
+    const parts: string[] = [];
+    if (showStripOrfs) {
+      const lenDesc = input.genomeLengthBp ? ` (${(input.genomeLengthBp / 1000).toFixed(1)} kb)` : '';
+      parts.push(`The GFF3 viral genome organization${lenDesc} is displayed in the companion genome strip.`);
+    }
+    if (recombSentence) parts.push(recombSentence.trim());
+    clauses.push({
+      id: 'genomics',
+      label: 'Genome organization & recombination',
+      text: parts.join(' '),
     });
   }
 
@@ -546,9 +672,11 @@ export function generateAltText(input: FigureCaptionInput): string {
         : input.layoutMode === 'cladogram'
           ? 'Cladogram'
           : 'Rectangular';
-  const scopePart = input.subtreeInfo
-    ? `${layoutWord} phylogenetic tree showing a focused subtree of ${input.subtreeInfo.extractedTips.toLocaleString('en-US')} tips (from ${input.subtreeInfo.fullTreeTips.toLocaleString('en-US')} total tips)`
-    : `${layoutWord} phylogenetic tree with ${input.tipCount.toLocaleString('en-US')} tips`;
+  const scopePart = input.multiPanelInfo
+    ? `Two-panel phylogenetic figure: panel ${input.multiPanelInfo.panelALabel} shows a ${layoutWord.toLowerCase()} overview tree of ${input.multiPanelInfo.panelATipCount.toLocaleString('en-US')} tips with a highlighted focal box, and panel ${input.multiPanelInfo.panelBLabel} shows a magnified inset of ${input.multiPanelInfo.panelBTipCount.toLocaleString('en-US')} tips`
+    : input.subtreeInfo
+      ? `${layoutWord} phylogenetic tree showing a focused subtree of ${input.subtreeInfo.extractedTips.toLocaleString('en-US')} tips (from ${input.subtreeInfo.fullTreeTips.toLocaleString('en-US')} total tips)`
+      : `${layoutWord} phylogenetic tree with ${input.tipCount.toLocaleString('en-US')} tips`;
   const collapsePart =
     input.collapsedCladeCount > 0
       ? `, with ${input.collapsedCladeCount} collapsed clade triangle${input.collapsedCladeCount === 1 ? '' : 's'}`
@@ -586,7 +714,11 @@ export function generateAltText(input: FigureCaptionInput): string {
     );
   }
   if (input.showScaleBar !== false && input.layoutMode !== 'cladogram') {
-    visualBits.push('a horizontal distance scale bar');
+    visualBits.push(
+      input.multiPanelInfo?.hasIndependentScaleBars
+        ? 'independent horizontal distance scale bars for each panel'
+        : 'a horizontal distance scale bar'
+    );
   }
 
   const tail = visualBits.length > 0 ? `. Visual features include ${visualBits.join('; ')}.` : '.';

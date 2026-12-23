@@ -14,6 +14,7 @@ import {
   getSubtreeTips,
   reconstructBranchTraitStates,
   resolveNodeSupport,
+  resolveRecombinationEvents,
   safeBranchLength,
   supportTypeDisplayLabel,
   translateCodon,
@@ -27,12 +28,16 @@ import {
   type ContinuousPaletteName,
   type EditorialPaletteId,
   type GenomeFeature,
+  type GenomeMutationDisplayStyle,
   type GenomeTrackMode,
   type LollipopPosition,
   type MetadataColumn,
   type MetadataTable,
   type PhyloTree,
+  type RecombinationColorBy,
+  type RecombinationDisplayStyle,
   type RecombinationInterval,
+  type RecombinationLabelMode,
   type ResolvedSupportScale,
   type SpotlightTrackLayout,
   type SupportDisplayMode,
@@ -52,12 +57,20 @@ import {
 } from './arcs.js';
 import { fitTextToWidth, measureTextPt } from './fonts.js';
 import {
-  estimateLollipopStripHeight,
+  appendOrfTrackNodes,
+  appendRecombinationTrackNodes,
+  computeGeneMutationCounts,
+  computeRecombinationSwimlaneCount,
+  estimateGenomeStripHeight,
+  estimateShortOrfCalloutHeightPt,
+  extractRecombinationBreakpoints,
+  getRecombinationBandHeightPt,
   layoutBranchMutationPills,
   layoutGenomeLollipopStrip,
   selectQualifyingBranchMutations,
   type BranchSegmentObstacle,
   type DisplayedMutationRecord,
+  type RecombinationEventVisualStyle,
 } from './mutations.js';
 import {
   AA_BIOCHEM_COLORS,
@@ -65,13 +78,23 @@ import {
   BINARY_NEGATIVE_FILL,
   buildCategoryColorMap,
   CONTINUOUS_PALETTES,
+  darkenHexForText,
   getEditorialPalette,
   isBinaryFlagColumn,
   JOURNAL_PRESETS,
+  mixHexWithWhite,
   NA_CELL_FILL,
   NA_CELL_STROKE,
   sampleContinuousPalette,
 } from './palettes.js';
+import {
+  buildOverviewInsetCompositeScene,
+  buildSeparatePanelScenes,
+  buildSupplementaryAtlasScene,
+  pickDefaultInsetClade,
+  type LegendOnlyOutput,
+  type SeparatePanelScenesResult,
+} from './multipanel.js';
 import { computeFitFeasibility } from './preflight.js';
 import { buildCategoryShapeMap, makeTipShapePrimitive } from './shapes.js';
 import {
@@ -88,10 +111,12 @@ import {
   type DebugTextBox,
   type FontStyle,
   type FontWeight,
+  type InsetSuggestionReport,
   type LayoutInput,
   type LegendOverflowItem,
   type PanelIdMetrics,
   type Point2D,
+  type RecombinationColorSummary,
   type ResolvedTipLabelMode,
   type SceneGraph,
   type SceneLayer,
@@ -630,7 +655,7 @@ function classifyTextSemanticRole(node: SceneText): SceneTextSemanticRole {
   return 'axis';
 }
 
-function computeSceneTelemetry(
+export function computeSceneTelemetry(
   layers: readonly SceneLayer[],
   widthPt: number,
   heightPt: number
@@ -638,6 +663,7 @@ function computeSceneTelemetry(
   textRoleSizes: TextRoleSizeSummary[];
   strokeClassWidths: StrokeClassWidthSummary[];
   panelIdMetrics: PanelIdMetrics | null;
+  allPanelIdMetrics: PanelIdMetrics[];
   inkBoundsPt: BBox;
 } {
   const roleMap = new Map<
@@ -646,15 +672,28 @@ function computeSceneTelemetry(
   >();
   const strokeMap = new Map<SceneStrokeClass, { minPt: number; maxPt: number; count: number }>();
   let panelIdMetrics: PanelIdMetrics | null = null;
+  const allPanelIdMetrics: PanelIdMetrics[] = [];
 
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
 
-  const visit = (node: SceneNode): void => {
+  const recordStroke = (sc: SceneStrokeClass, sw: number) => {
+    if (!Number.isFinite(sw) || sw <= 0) return;
+    const prev = strokeMap.get(sc);
+    if (!prev) {
+      strokeMap.set(sc, { minPt: sw, maxPt: sw, count: 1 });
+    } else {
+      if (sw < prev.minPt) prev.minPt = sw;
+      if (sw > prev.maxPt) prev.maxPt = sw;
+      prev.count += 1;
+    }
+  };
+
+  const visit = (node: SceneNode, layerName: SceneLayerName): void => {
     if (node.kind === 'group') {
-      for (const ch of node.children) visit(ch);
+      for (const ch of node.children) visit(ch, layerName);
       return;
     }
     if (node.meta?.role !== 'background') {
@@ -680,15 +719,18 @@ function computeSceneTelemetry(
         prev.count += 1;
         if (isRotated) prev.rotatedCount += 1;
       }
-      if (role === 'panelId' && !panelIdMetrics) {
+      if (role === 'panelId') {
         const trimmed = node.text.trim();
-        panelIdMetrics = {
+        const metric: PanelIdMetrics = {
           text: trimmed,
           fontSizePt: node.fontSize,
           fontWeight: node.fontWeight,
           fontStyle: node.fontStyle ?? 'normal',
           isLowercase: trimmed.length > 0 && trimmed === trimmed.toLowerCase() && /[a-z]/.test(trimmed),
+          isUppercase: trimmed.length > 0 && trimmed === trimmed.toUpperCase() && /[A-Z]/.test(trimmed),
         };
+        if (!panelIdMetrics) panelIdMetrics = metric;
+        allPanelIdMetrics.push(metric);
       }
     } else if (node.kind === 'line' || (node.kind === 'path' && node.stroke && node.strokeWidth)) {
       const sw = node.strokeWidth;
@@ -698,20 +740,20 @@ function computeSceneTelemetry(
         else if (node.meta?.role === 'callout-line' || node.id.startsWith('leader-')) sc = 'leader';
         else if (node.meta?.role === 'axis-line' || node.meta?.role === 'scale-bar') sc = 'axis';
         else if (node.meta?.role === 'clade-bracket') sc = 'bracket';
-        const prev = strokeMap.get(sc);
-        if (!prev) {
-          strokeMap.set(sc, { minPt: sw, maxPt: sw, count: 1 });
-        } else {
-          if (sw < prev.minPt) prev.minPt = sw;
-          if (sw > prev.maxPt) prev.maxPt = sw;
-          prev.count += 1;
+        else if (layerName === 'legends' || node.meta?.role === 'legend-box' || node.meta?.role === 'legend-item') {
+          sc = 'key-border';
         }
+        recordStroke(sc, sw);
+      }
+    } else if (node.kind === 'rect' && node.stroke && node.strokeWidth) {
+      if (layerName === 'legends' || node.meta?.role === 'legend-box' || node.meta?.role === 'legend-item') {
+        recordStroke('key-border', node.strokeWidth);
       }
     }
   };
 
   for (const layer of layers) {
-    for (const node of layer.nodes) visit(node);
+    for (const node of layer.nodes) visit(node, layer.name);
   }
 
   const inkBoundsPt: BBox = Number.isFinite(minX)
@@ -728,6 +770,7 @@ function computeSceneTelemetry(
       ...stats,
     })),
     panelIdMetrics,
+    allPanelIdMetrics,
     inkBoundsPt,
   };
 }
@@ -798,6 +841,7 @@ type LegendSymbolKind =
   | 'circle-filled'
   | 'circle-open'
   | 'hpd-bar'
+  | 'density-curve'
   | 'line-thick'
   | 'line-mid'
   | 'line-thin'
@@ -809,7 +853,13 @@ type LegendSymbolKind =
   | 'shape-pentagon';
 
 function isWideLegendSymbol(sym?: LegendSymbolKind): boolean {
-  return sym === 'hpd-bar' || sym === 'line-thick' || sym === 'line-mid' || sym === 'line-thin';
+  return (
+    sym === 'hpd-bar' ||
+    sym === 'density-curve' ||
+    sym === 'line-thick' ||
+    sym === 'line-mid' ||
+    sym === 'line-thin'
+  );
 }
 
 interface LegendItemSpec {
@@ -1182,6 +1232,45 @@ function layoutLegends(
               meta: { role: 'legend-item' },
             });
             symW = bw;
+          } else if (sym === 'density-curve') {
+            const dw = swatchSize * 1.85;
+            const dh = Math.max(3.6, swatchSize * 0.92);
+            const yBot = rowCenterY + dh / 2;
+            const yTop = rowCenterY - dh / 2;
+            const col = p.color ?? RECOMB_COLOR;
+            const fmt = (n: number) => n.toFixed(2);
+            const curvePts = [
+              [x, yBot],
+              [x + dw * 0.22, yBot - dh * 0.22],
+              [x + dw * 0.42, yTop + dh * 0.12],
+              [x + dw * 0.58, yBot - dh * 0.48],
+              [x + dw * 0.76, yTop + dh * 0.28],
+              [x + dw, yBot],
+            ] as const;
+            const topD = curvePts.map(([px, py], k) => `${k === 0 ? 'M' : 'L'} ${fmt(px)} ${fmt(py)}`).join(' ');
+            const areaD = `${topD} Z`;
+            const db = makeBBox(x, yTop, x + dw, yBot);
+            nodes.push({
+              kind: 'path',
+              id: `legend-density-fill-${idx}`,
+              d: areaD,
+              fill: col,
+              opacity: 0.24,
+              bbox: db,
+              meta: { role: 'legend-item' },
+            });
+            nodes.push({
+              kind: 'path',
+              id: `legend-density-line-${idx}`,
+              d: topD,
+              stroke: col,
+              strokeWidth: 0.75,
+              lineJoin: 'round',
+              lineCap: 'round',
+              bbox: db,
+              meta: { role: 'legend-item' },
+            });
+            symW = dw;
           } else if (sym === 'line-thick' || sym === 'line-mid' || sym === 'line-thin') {
             const lw = swatchSize * 1.85;
             const strokeW = sym === 'line-thick' ? 0.95 : sym === 'line-mid' ? 0.55 : 0.32;
@@ -1304,7 +1393,34 @@ function layoutLegends(
   };
 }
 
+export function buildSeparatePanels(input: LayoutInput): SeparatePanelScenesResult {
+  return buildSeparatePanelScenes(input, (i) => buildSinglePanelSceneGraph(i));
+}
+
+export function buildSupplementaryAtlas(input: LayoutInput): SceneGraph {
+  return buildSupplementaryAtlasScene(input, (i) => buildSinglePanelSceneGraph(i));
+}
+
 export function buildSceneGraph(input: LayoutInput): SceneGraph {
+  if (input.multiPanel?.mode === 'overview-inset' && input.tree.tipCount >= 2) {
+    return buildOverviewInsetCompositeScene(
+      input,
+      (i) => buildSinglePanelSceneGraph(i),
+      (i) => {
+        const cap: { out?: LegendOnlyOutput } = {};
+        buildSinglePanelSceneGraph(i, cap);
+        return cap.out!;
+      },
+      computeSceneTelemetry
+    );
+  }
+  return buildSinglePanelSceneGraph(input);
+}
+
+function buildSinglePanelSceneGraph(
+  input: LayoutInput,
+  legendOnlyCapture?: { out?: LegendOnlyOutput }
+): SceneGraph {
   const { tree } = input;
   const preset = JOURNAL_PRESETS[input.journalPreset] ?? JOURNAL_PRESETS['double-column'];
   const widthMm = input.widthMm ?? preset.widthMm;
@@ -1533,12 +1649,14 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
   const branchStrokePt = input.journalPreset === 'custom' ? 0.65 * scaleFactor : preset.branchStrokePt;
 
   // Compact publication page margins reclaiming dead horizontal margin space (especially at 85 mm)
-  const marginsPt = {
-    top: Math.max(6, Math.min(11, widthPt * 0.02)),
-    right: Math.max(6, Math.min(11, widthPt * 0.018)),
-    bottom: Math.max(6, Math.min(11, widthPt * 0.02)),
-    left: Math.max(6, Math.min(11, widthPt * 0.018)),
-  };
+  const marginsPt = input.customMarginsPt
+    ? { ...input.customMarginsPt }
+    : {
+        top: Math.max(6, Math.min(11, widthPt * 0.02)),
+        right: Math.max(6, Math.min(11, widthPt * 0.018)),
+        bottom: Math.max(6, Math.min(11, widthPt * 0.02)),
+        left: Math.max(6, Math.min(11, widthPt * 0.018)),
+      };
 
   const contentW = Math.max(40, widthPt - marginsPt.left - marginsPt.right);
 
@@ -1571,17 +1689,15 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
     input.genomeTrackMode ?? (input.showSnpTrack ? 'snp-matrix' : 'off');
   const effectiveGenomeTrackMode: GenomeTrackMode =
     input.layoutMode === 'circular' ? 'off' : rawGenomeTrackMode;
+  const hasGff3Features = Boolean(input.features && input.features.length > 0);
   const showSnpTrack = Boolean(
     effectiveGenomeTrackMode === 'snp-matrix' && input.alignment && input.layoutMode !== 'circular'
   );
-  const showLollipopStrip = Boolean(
-    effectiveGenomeTrackMode === 'lollipop-strip' &&
-      input.layoutMode !== 'circular' &&
-      (input.alignment || (input.features && input.features.length > 0))
-  );
+  const genomeMutationStyle: GenomeMutationDisplayStyle = input.genomeMutationStyle ?? 'lollipops';
+  const mutationGeneFilter: string | null = input.mutationGeneFilter?.trim() || null;
+
   const lollipopPosition: LollipopPosition = input.lollipopPosition ?? 'top';
 
-  const hasGff3Features = Boolean(input.features && input.features.length > 0);
   const branchMutationMode: BranchMutationCalloutMode =
     input.layoutMode === 'circular' ? 'off' : (input.branchMutationMode ?? 'off');
   const branchMutationFilter: BranchMutationFilterMode =
@@ -1593,14 +1709,55 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
   );
   const pinnedMutationNodeIds = input.pinnedMutationNodeIds ?? new Set<number>();
 
-  const showGenomeMap = Boolean(
-    input.showGenomeMap &&
-      showSnpTrack &&
-      !isProteinAlignment &&
-      ((input.features && input.features.length > 0) || (input.recombination && input.recombination.length > 0))
-  );
   const showRecombination = Boolean(
-    !isProteinAlignment && input.showRecombination && input.recombination && input.recombination.length > 0
+    !isProteinAlignment &&
+      input.layoutMode !== 'circular' &&
+      input.showRecombination &&
+      input.recombination &&
+      input.recombination.length > 0
+  );
+  const recombinationStyle: RecombinationDisplayStyle = input.recombinationStyle ?? 'intervals';
+  const recombinationLabelMode: RecombinationLabelMode = input.recombinationLabelMode ?? 'auto';
+  const recombinationColorBy: RecombinationColorBy = input.recombinationColorBy ?? 'fixed';
+  const requestedRecombColorCol =
+    input.recombinationColorColumn && input.recombinationColorColumn.trim()
+      ? input.recombinationColorColumn.trim()
+      : null;
+
+  // Decoupled horizontal Genome Strip layers:
+  // Users can independently toggle GFF3 Gene Map, Genome Mutations/SNPs, and Recombination
+  // in any combination without forcing them together.
+  const requestedStripMutations =
+    input.showGenomeMutations !== undefined
+      ? Boolean(input.showGenomeMutations)
+      : effectiveGenomeTrackMode === 'lollipop-strip';
+  const requestedStripOrfs =
+    input.showGenomeMap !== undefined
+      ? Boolean(input.showGenomeMap)
+      : effectiveGenomeTrackMode === 'lollipop-strip';
+
+  const showStripMutations = Boolean(
+    input.layoutMode !== 'circular' &&
+      !showSnpTrack &&
+      requestedStripMutations &&
+      (input.alignment || input.parsimony)
+  );
+  const showStripOrfs = Boolean(
+    input.layoutMode !== 'circular' &&
+      !showSnpTrack &&
+      requestedStripOrfs &&
+      (hasGff3Features || (isProteinAlignment && showStripMutations))
+  );
+  const showStripRecomb = Boolean(
+    input.layoutMode !== 'circular' && !showSnpTrack && showRecombination
+  );
+  const showGenomeStrip = showStripMutations || showStripOrfs || showStripRecomb;
+
+  // SNP-Matrix top header schematic (shown above SNP matrix when ORFs or Recombination enabled)
+  const showGenomeMap = Boolean(
+    showSnpTrack &&
+      !isProteinAlignment &&
+      ((input.showGenomeMap && hasGff3Features) || showRecombination)
   );
   const highlightedTips = input.highlightedTipIds ?? new Set<number>();
   const searchMatchedTips = input.searchMatchedTipIds ?? new Set<number>();
@@ -2237,6 +2394,180 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
 
   const hasTipMarkers = tipColorCol !== null || tipShapeCol !== null;
 
+  // Resolve recombination event display labels & donor/recombinant/major-parent category colors
+  // reusing the EXACT category color map of the phylogeny so box hues match tree branches/tracks 1:1.
+  let recombColorCol: string | null = null;
+  let recombCategoryColors: Record<string, string> | null = null;
+  let recombVisualStyles: RecombinationEventVisualStyle[] | undefined;
+  let recombinationColorSummary: RecombinationColorSummary | null = null;
+  const recombMatchedCategories = new Set<string>();
+
+  if (showRecombination && input.recombination && input.recombination.length > 0) {
+    const needCategoryLookup =
+      recombinationColorBy !== 'fixed' || recombinationLabelMode === 'donor';
+
+    if (needCategoryLookup) {
+      const firstCatTrack = resolvedTracks.find(
+        (t) => t.config.kind === 'categorical' && t.categoryColors
+      );
+      const autoCol =
+        branchColorCol ??
+        (tipColorKind === 'categorical' ? tipColorCol : null) ??
+        (showCladeWashes && bracketColumnName ? bracketColumnName : null) ??
+        firstCatTrack?.config.column ??
+        null;
+      const candidateCol = requestedRecombColorCol ?? autoCol;
+
+      if (candidateCol) {
+        if (branchColorCol === candidateCol && branchCategoryColors) {
+          recombColorCol = candidateCol;
+          recombCategoryColors = branchCategoryColors;
+        } else if (tipColorCol === candidateCol && tipCategoryColors) {
+          recombColorCol = candidateCol;
+          recombCategoryColors = tipCategoryColors;
+        } else {
+          const matchingTrack = resolvedTracks.find(
+            (t) => t.config.column === candidateCol && t.categoryColors
+          );
+          if (matchingTrack?.categoryColors) {
+            recombColorCol = candidateCol;
+            recombCategoryColors = matchingTrack.categoryColors;
+          } else {
+            const uniq = new Set<string>();
+            if (metaTable) {
+              const colMeta = metaTable.columns.find((c) => c.name === candidateCol);
+              if (colMeta?.uniqueValues) {
+                for (const v of colMeta.uniqueValues) uniq.add(v);
+              }
+            }
+            for (let u = 0; u < n; u++) {
+              const tv = tree.annotations[u]?.traits[candidateCol];
+              if (typeof tv === 'string' && tv.trim()) uniq.add(tv.trim());
+            }
+            if (uniq.size > 0) {
+              recombColorCol = candidateCol;
+              recombCategoryColors = buildCategoryColorMap(
+                Array.from(uniq).sort(),
+                getColumnColorOverrides(candidateCol),
+                0,
+                candidateCol,
+                paletteId
+              );
+            }
+          }
+        }
+      }
+    }
+
+    const displayLabelByTipId = new Map<string, string>();
+    for (let u = 0; u < n; u++) {
+      if (!tree.isTip[u]) continue;
+      const rawName = tree.names[u];
+      if (!rawName) continue;
+      displayLabelByTipId.set(
+        rawName,
+        formatTipDisplayLabel(rawName, tipLabelFormat, metaTable)
+      );
+    }
+    if (metaTable) {
+      for (const rawTipId of Object.keys(metaTable.rowsByTipName)) {
+        if (!displayLabelByTipId.has(rawTipId)) {
+          displayLabelByTipId.set(
+            rawTipId,
+            formatTipDisplayLabel(rawTipId, tipLabelFormat, metaTable)
+          );
+        }
+      }
+    }
+
+    const batch = resolveRecombinationEvents(input.recombination, recombinationColorBy, {
+      tree,
+      metadata: metaTable,
+      column: recombColorCol,
+      validCategories: recombCategoryColors ? Object.keys(recombCategoryColors) : undefined,
+      displayLabelByTipId,
+    });
+
+    const useCategoryPalette =
+      recombinationColorBy !== 'fixed' && recombColorCol !== null && recombCategoryColors !== null;
+
+    recombVisualStyles = batch.events.map((ev) => {
+      const donorM = ev.minorParentMatch;
+      const donorLabel = donorM.category
+        ? `${donorM.isProxyUnknown ? '~' : ''}${donorM.category}`
+        : donorM.matchedTipDisplay
+          ? `${donorM.isProxyUnknown ? '~' : ''}${donorM.matchedTipDisplay}`
+          : donorM.status === 'unknown'
+            ? '?'
+            : donorM.cleaned || '?';
+
+      if (!useCategoryPalette || !recombCategoryColors) {
+        return {
+          fill: '#FCA5A5',
+          stroke: RECOMB_COLOR,
+          textColor: '#991B1B',
+          dotFill: RECOMB_COLOR,
+          stemStroke: '#FCA5A5',
+          rugStroke: '#B91C1C',
+          strokeWidth: 0.45,
+          isProxyUnknown: false,
+          compactId: ev.compactId,
+          recombinantLabel: ev.recombinantDisplay,
+          donorLabel,
+          resolvedCategory: null,
+        };
+      }
+
+      const activeM = ev.activeColorMatch;
+      const cat = activeM?.category ?? null;
+      const baseHex = cat ? recombCategoryColors[cat] ?? null : null;
+      if (cat && baseHex) {
+        recombMatchedCategories.add(cat);
+        return {
+          fill: mixHexWithWhite(baseHex, 0.3),
+          stroke: baseHex,
+          textColor: darkenHexForText(baseHex, 0.44),
+          dotFill: baseHex,
+          stemStroke: mixHexWithWhite(baseHex, 0.5),
+          rugStroke: baseHex,
+          strokeWidth: 0.55,
+          isProxyUnknown: Boolean(activeM?.isProxyUnknown),
+          compactId: ev.compactId,
+          recombinantLabel: ev.recombinantDisplay,
+          donorLabel,
+          resolvedCategory: cat,
+        };
+      }
+
+      // Honest neutral slate for unknown / unmatched / ambiguous parent references
+      return {
+        fill: '#F1F5F9',
+        stroke: '#94A3B8',
+        textColor: '#475569',
+        dotFill: '#94A3B8',
+        stemStroke: '#CBD5E1',
+        rugStroke: '#94A3B8',
+        strokeWidth: 0.45,
+        isProxyUnknown: false,
+        compactId: ev.compactId,
+        recombinantLabel: ev.recombinantDisplay,
+        donorLabel,
+        resolvedCategory: null,
+      };
+    });
+
+    recombinationColorSummary = {
+      colorBy: recombinationColorBy,
+      resolvedColumn: recombColorCol,
+      matchedCount: batch.matchedCount,
+      proxyCount: batch.proxyCount,
+      unknownCount: batch.unknownCount,
+      ambiguousCount: batch.ambiguousCount,
+      unmatchedCount: batch.unmatchedCount,
+      totalCount: batch.totalCount,
+    };
+  }
+
   // Build legend blocks BEFORE finalizing page height so legends NEVER overlap tree or tracks!
   const legendBlocks: LegendBlock[] = [];
   const legendColumnsAdded = new Set<string>();
@@ -2517,15 +2848,113 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
         items: [{ label: '95% HPD', color: hpdColor, symbol: 'hpd-bar' }],
       });
     }
-    if (showRecombination && (showSnpTrack || showLollipopStrip)) {
-      legendBlocks.push({
-        title: 'Recomb',
-        kind: 'symbol',
-        items: [{ label: 'Breakpoint', color: RECOMB_COLOR }],
-      });
+    if (showRecombination && (showSnpTrack || showStripRecomb)) {
+      if (
+        recombinationColorBy !== 'fixed' &&
+        recombColorCol &&
+        recombCategoryColors &&
+        recombinationColorSummary
+      ) {
+        // Ensure the category palette key appears in the legend (and includes any cropped-outgroup donor categories!)
+        if (!legendColumnsAdded.has(recombColorCol)) {
+          const allItems = Object.entries(recombCategoryColors).map(([label, color]) => ({
+            label,
+            color,
+          }));
+          const activeFiltered = filterLegendEntriesToActiveTree(recombColorCol, allItems);
+          const included = new Set(activeFiltered.map((it) => it.label));
+          const mergedItems = [...activeFiltered];
+          for (const it of allItems) {
+            if (!included.has(it.label) && recombMatchedCategories.has(it.label)) {
+              mergedItems.push(it);
+              included.add(it.label);
+            }
+          }
+          if (mergedItems.length > 0) {
+            legendBlocks.push({
+              title: recombColorCol,
+              column: recombColorCol,
+              kind: 'categorical',
+              items: mergedItems,
+            });
+            legendColumnsAdded.add(recombColorCol);
+          }
+        } else if (recombMatchedCategories.size > 0) {
+          const existingIdx = legendBlocks.findIndex(
+            (b) => b.kind === 'categorical' && b.column === recombColorCol && b.items
+          );
+          if (existingIdx >= 0) {
+            const existing = legendBlocks[existingIdx]!;
+            const have = new Set((existing.items ?? []).map((it) => it.label));
+            const extras: LegendItemSpec[] = [];
+            for (const [label, color] of Object.entries(recombCategoryColors)) {
+              if (recombMatchedCategories.has(label) && !have.has(label)) {
+                extras.push({ label, color });
+              }
+            }
+            if (extras.length > 0) {
+              legendBlocks[existingIdx] = {
+                ...existing,
+                items: [...(existing.items ?? []), ...extras],
+              };
+            }
+          }
+        }
+
+        const roleLabel =
+          recombinationColorBy === 'minor-parent'
+            ? 'Donor'
+            : recombinationColorBy === 'recombinant'
+              ? 'Recombinant'
+              : 'Major parent';
+        const hasUnmatched =
+          recombinationColorSummary.matchedCount < recombinationColorSummary.totalCount;
+        const proxyNote =
+          recombinationColorSummary.proxyCount > 0 ? ', dashed = proxy' : '';
+
+        if (recombinationStyle === 'density') {
+          legendBlocks.push({
+            title: 'Recomb',
+            kind: 'symbol',
+            items: [
+              {
+                label: `Breakpoint density (rug = ${roleLabel}: ${recombColorCol})`,
+                color: RECOMB_COLOR,
+                symbol: 'density-curve',
+              },
+            ],
+          });
+        } else if (hasUnmatched) {
+          legendBlocks.push({
+            title: `Recomb (${roleLabel} · ${recombColorCol}${proxyNote})`,
+            kind: 'symbol',
+            items: [{ label: 'Unmatched', color: '#CBD5E1' }],
+          });
+        } else {
+          legendBlocks.push({
+            title: 'Recomb',
+            kind: 'note',
+            noteText: `${roleLabel} (${recombColorCol}${proxyNote})`,
+          });
+        }
+      } else {
+        const recombLegendItem: LegendItemSpec =
+          recombinationStyle === 'density'
+            ? { label: 'Breakpoint density', color: RECOMB_COLOR, symbol: 'density-curve' }
+            : recombinationStyle === 'breakpoints'
+              ? { label: 'Breakpoint', color: RECOMB_COLOR, symbol: 'circle-filled' }
+              : recombinationStyle === 'swimlanes'
+                ? { label: 'Event lanes', color: RECOMB_COLOR }
+                : { label: 'Breakpoint', color: RECOMB_COLOR };
+        legendBlocks.push({
+          title: 'Recomb',
+          kind: 'symbol',
+          items: [recombLegendItem],
+        });
+      }
     }
-    if ((branchMutationMode !== 'off' || showLollipopStrip) && input.parsimony) {
-      const mutNote = isProteinAlignment
+    if ((branchMutationMode !== 'off' || showStripMutations) && input.parsimony) {
+      const baseMutNote = isProteinAlignment
         ? branchMutationSynapomorphiesOnly
           ? 'Protein AA (CI=1.0)'
           : 'Protein AA'
@@ -2536,11 +2965,26 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
           : branchMutationSynapomorphiesOnly
             ? 'NT (CI=1.0)'
             : 'All NT';
-      legendBlocks.push({
-        title: 'Mutations',
-        kind: 'note',
-        noteText: mutNote,
-      });
+      const geneSuffix = mutationGeneFilter ? ` · ${mutationGeneFilter}` : '';
+      if (showStripMutations && genomeMutationStyle === 'density') {
+        legendBlocks.push({
+          title: 'Mutations',
+          kind: 'symbol',
+          items: [
+            {
+              label: `${baseMutNote}${geneSuffix}`,
+              color: palSpec.accent,
+              symbol: 'density-curve',
+            },
+          ],
+        });
+      } else {
+        legendBlocks.push({
+          title: 'Mutations',
+          kind: 'note',
+          noteText: `${baseMutNote}${geneSuffix}`,
+        });
+      }
     }
     const hasActiveSelections =
       (input.selectedNodeId !== undefined && input.selectedNodeId !== null) ||
@@ -2584,16 +3028,61 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
       : needsFocalTitleBand
         ? Math.ceil(trackHeaderLineH + 6)
         : 0;
+
+  // Precompute genome window coordinates for exact short-ORF callout and recombination swimlane heights
+  const rawGenomeLen = Math.max(
+    1,
+    input.alignment?.length ??
+      Math.max(
+        (input.features ?? []).reduce((a, f) => Math.max(a, f.end), 0),
+        (input.recombination ?? []).reduce((a, r) => Math.max(a, r.end), 0)
+      )
+  );
+  const preWin = input.genomeWindow ?? [1, rawGenomeLen];
+  const preWinStart1 = Math.max(1, Math.min(rawGenomeLen, Math.floor(preWin[0])));
+  const preWinEnd1 = Math.max(preWinStart1, Math.min(rawGenomeLen, Math.floor(preWin[1])));
+
+  const estSnpW = Math.max(80, contentW * 0.38);
+  const snpHeaderOrfCalloutH =
+    showGenomeMap && input.showGenomeMap && input.features && input.features.length > 0 && estSnpW >= 140
+      ? estimateShortOrfCalloutHeightPt(input.features, estSnpW, preWinStart1, preWinEnd1)
+      : 0;
+  const snpHeaderSwimlaneCount =
+    showGenomeMap && showRecombination && recombinationStyle === 'swimlanes' && input.recombination
+      ? computeRecombinationSwimlaneCount(input.recombination, preWinStart1, preWinEnd1, estSnpW)
+      : 1;
+  const snpHeaderRecombH = showRecombination
+    ? getRecombinationBandHeightPt(recombinationStyle, 'snp-header', snpHeaderSwimlaneCount)
+    : 0;
   const genomeHeaderReserveH = showGenomeMap
     ? showRecombination
-      ? 42
-      : 30
+      ? Math.ceil(35.5 + snpHeaderOrfCalloutH + snpHeaderRecombH)
+      : Math.ceil(30 + snpHeaderOrfCalloutH)
     : showSnpTrack
       ? Math.max(14, baseFontPt * 2.2)
       : 0;
-  const lollipopStripH = showLollipopStrip ? estimateLollipopStripHeight(showRecombination) : 0;
-  const lollipopTopReserveH = showLollipopStrip && lollipopPosition === 'top' ? lollipopStripH + 6 : 0;
-  const lollipopBottomReserveH = showLollipopStrip && lollipopPosition === 'bottom' ? lollipopStripH + 6 : 0;
+
+  const stripShortOrfCalloutH =
+    showGenomeStrip && showStripOrfs && !isProteinAlignment && input.features && input.features.length > 0
+      ? estimateShortOrfCalloutHeightPt(input.features, contentW, preWinStart1, preWinEnd1)
+      : 0;
+  const stripSwimlaneCount =
+    showGenomeStrip && showStripRecomb && recombinationStyle === 'swimlanes' && input.recombination
+      ? computeRecombinationSwimlaneCount(input.recombination, preWinStart1, preWinEnd1, contentW)
+      : 1;
+  const lollipopStripH = showGenomeStrip
+    ? estimateGenomeStripHeight({
+        showMutations: showStripMutations,
+        genomeMutationStyle,
+        showOrfs: showStripOrfs,
+        shortOrfCalloutH: stripShortOrfCalloutH,
+        showRecombination: showStripRecomb,
+        recombinationStyle,
+        swimlaneCount: stripSwimlaneCount,
+      })
+    : 0;
+  const lollipopTopReserveH = showGenomeStrip && lollipopPosition === 'top' ? lollipopStripH + 6 : 0;
+  const lollipopBottomReserveH = showGenomeStrip && lollipopPosition === 'bottom' ? lollipopStripH + 6 : 0;
   const panelFontPtResolved = panelFontPtOverride ?? 10.0;
   const panelReserveH = panelLabel ? Math.max(10.5, panelFontPtResolved + 2.5) : 0;
 
@@ -2605,15 +3094,18 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
   // Ensure comfortable top page breathing room when track headers are enabled
   const finalMarginsPt = {
     ...marginsPt,
-    top: input.layoutMode !== 'circular' && (resolvedTracks.length > 0 || needsFocalTitleBand)
-      ? Math.max(marginsPt.top, 8)
-      : marginsPt.top,
+    top:
+      !input.customMarginsPt && input.layoutMode !== 'circular' && (resolvedTracks.length > 0 || needsFocalTitleBand)
+        ? Math.max(marginsPt.top, 8)
+        : marginsPt.top,
   };
 
   // Auto-Fit Page Height ("Show All Tips") dynamically expands figure height for <= 350 tip trees
+  // (or up to 1,200 tips when explicitly requested for a Supplementary Atlas companion)
   let heightPt = baseHeightPt;
   let heightMm = baseHeightMm;
-  if (input.autoFitHeight && input.layoutMode !== 'circular' && rowCount <= 350) {
+  const maxAutoFitRows = input.allowLargeAutoFit ? 1200 : 350;
+  if (input.autoFitHeight && input.layoutMode !== 'circular' && rowCount <= maxAutoFitRows) {
     const autoFitFontPt = tipFontPtOverride ?? resolveTipFontPt(tipFontSize, baseFontPt, 20);
     const labelLineH = measureTextPt('Ag', autoFitFontPt, 'normal', tipFontStyle).lineHeight;
     const minRowHeightPt = Math.ceil((labelLineH + 1.8) * 10) / 10;
@@ -2699,6 +3191,97 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
     const emittedLegend = legendPlan.emitAtTopY(legendTop);
     layerMap.legends.push(...emittedLegend.nodes);
     visibleLegendTexts.push(...emittedLegend.texts);
+  }
+
+  if (legendOnlyCapture) {
+    legendOnlyCapture.out = {
+      legendNodes: layerMap.legends,
+      legendHeightPt: legendPlan.heightPt,
+      visibleLegendTexts,
+      legendOverflow: legendPlan.overflow,
+      hasMissingRenderedValues,
+    };
+    return {
+      version: '1.0.0',
+      widthPt,
+      heightPt,
+      widthMm,
+      heightMm,
+      marginsPt: finalMarginsPt,
+      layoutMode: input.layoutMode,
+      palette: paletteId,
+      tipAlignment,
+      tipFontSize,
+      effectiveTipFontPt: baseFontPt,
+      branchGeometry,
+      branchColorMode,
+      supportDisplayMode,
+      branchMutationMode,
+      genomeTrackMode: effectiveGenomeTrackMode,
+      circularRingCount: 0,
+      spotlightActive,
+      spotlightCount: spotlightTipSet.size,
+      spotlightTrackLayout,
+      spotlightCallouts,
+      fitFeasibility: computeFitFeasibility({
+        activeTipCount: tree.tipCount,
+        tipFontPt: baseFontPt,
+        availableTreeHeightMm: plotH * PT_TO_MM,
+        layoutMode: input.layoutMode,
+      }),
+      insetSuggestion: null,
+      multiPanel: null,
+      scaleBarLengthValue: null,
+      hasMissingRenderedValues,
+      studyIsolateCount,
+      textRoleSizes: [],
+      strokeClassWidths: [],
+      panelIdMetrics: null,
+      allPanelIdMetrics: [],
+      inkBoundsPt: contentBox,
+      effectiveBranchUnit,
+      effectiveSupportType,
+      effectiveSupportScale,
+      journalPreset: input.journalPreset,
+      resolvedTipLabelMode,
+      effectiveBranchStrokePt: branchStrokePt,
+      truncatedBranchCount: 0,
+      panelLabel,
+      bracketSummary: null,
+      cladeWashSummary: null,
+      legendOverflow: legendPlan.overflow,
+      layers: SCENE_LAYER_NAMES.map((name) => ({ name, nodes: layerMap[name] })),
+      tipRows,
+      trackRows,
+      regions: {
+        page: makeBBox(0, 0, widthPt, heightPt),
+        content: contentBox,
+        tree: contentBox,
+        tipLabels: contentBox,
+        brackets: null,
+        metadataTracks: null,
+        snpHighlighter: null,
+        genomeMap: null,
+        legend: legendBox,
+      },
+      visibleTipLabelTexts,
+      visibleCladeBracketTexts,
+      visibleAxisTexts,
+      visibleTrackHeaderTexts,
+      visibleLegendTexts,
+      visibleMutationPillTexts,
+      visibleLollipopTexts,
+      stats: {
+        totalNodes: n,
+        renderedTips: 0,
+        visibleTipLabels: 0,
+        totalFocalCandidates: 0,
+        collapsedClades: 0,
+        primitiveCount: layerMap.legends.length,
+        mutationPillCount: 0,
+        lollipopMutationCount: 0,
+      },
+    };
   }
 
   // Helper resolving tip-node marker fill, shape, and explicit missing-value flags for a single terminal tip
@@ -3670,12 +4253,15 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
       spotlightTrackLayout,
       spotlightCallouts,
       fitFeasibility,
+      insetSuggestion: null,
+      multiPanel: null,
       scaleBarLengthValue,
       hasMissingRenderedValues,
       studyIsolateCount,
       textRoleSizes: telemetry.textRoleSizes,
       strokeClassWidths: telemetry.strokeClassWidths,
       panelIdMetrics: telemetry.panelIdMetrics,
+      allPanelIdMetrics: telemetry.allPanelIdMetrics,
       inkBoundsPt: telemetry.inkBoundsPt,
       journalPreset: input.journalPreset,
       resolvedTipLabelMode,
@@ -6284,23 +6870,58 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
     }
 
     if (showRecombination && input.recombination) {
-      for (let i = 0; i < input.recombination.length; i++) {
-        const rec = input.recombination[i]!;
-        if (rec.end < winStart1 || rec.start > winEnd1) continue;
-        const rx1 = Math.max(snpMinX, mapGenomeX(Math.max(winStart1, rec.start)));
-        const rx2 = Math.min(snpMaxX, mapGenomeX(Math.min(winEnd1, rec.end) + 1));
-        if (rx2 - rx1 > 0.5) {
+      if (recombinationStyle === 'intervals' || recombinationStyle === 'swimlanes') {
+        for (let i = 0; i < input.recombination.length; i++) {
+          const rec = input.recombination[i]!;
+          if (rec.end < winStart1 || rec.start > winEnd1) continue;
+          const rx1 = Math.max(snpMinX, mapGenomeX(Math.max(winStart1, rec.start)));
+          const rx2 = Math.min(snpMaxX, mapGenomeX(Math.min(winEnd1, rec.end) + 1));
+          if (rx2 - rx1 > 0.5) {
+            const vis = recombVisualStyles?.[i];
+            const bandFill =
+              vis && vis.resolvedCategory ? mixHexWithWhite(vis.stroke, 0.22) : RECOMB_BG;
+            layerMap['snp-highlighter'].push({
+              kind: 'rect',
+              id: `snp-recomb-band-${i}`,
+              x: rx1,
+              y: snpSpanTop,
+              width: rx2 - rx1,
+              height: snpSpanH,
+              fill: bandFill,
+              opacity: 0.42,
+              bbox: makeBBox(rx1, snpSpanTop, rx2, snpSpanBot),
+              meta: { role: 'recomb-bar', featureId: rec.id, recombIndex: i },
+            });
+          }
+        }
+      } else {
+        const bps = extractRecombinationBreakpoints(input.recombination, winStart1, winEnd1);
+        const seenPx = new Set<number>();
+        for (let i = 0; i < bps.length; i++) {
+          const bp = bps[i]!;
+          const rx = Math.max(snpMinX, Math.min(snpMaxX, mapGenomeX(bp.site)));
+          const bucket = Math.round(rx * 2);
+          if (seenPx.has(bucket)) continue;
+          seenPx.add(bucket);
+          const vis = recombVisualStyles?.[bp.intervalIndex];
           layerMap['snp-highlighter'].push({
-            kind: 'rect',
-            id: `snp-recomb-band-${i}`,
-            x: rx1,
-            y: snpSpanTop,
-            width: rx2 - rx1,
-            height: snpSpanH,
-            fill: RECOMB_BG,
-            opacity: 0.42,
-            bbox: makeBBox(rx1, snpSpanTop, rx2, snpSpanBot),
-            meta: { role: 'recomb-bar', featureId: rec.id },
+            kind: 'line',
+            id: `snp-recomb-bp-${i}`,
+            x1: rx,
+            y1: snpSpanTop,
+            x2: rx,
+            y2: snpSpanBot,
+            stroke: vis?.dotFill ?? RECOMB_COLOR,
+            strokeWidth: 0.4,
+            dash: [2, 2],
+            opacity: 0.4,
+            bbox: makeBBox(rx, snpSpanTop, rx, snpSpanBot),
+            meta: {
+              role: 'recomb-bar',
+              featureId: bp.rec.id,
+              recombIndex: bp.intervalIndex,
+              genomeSite: bp.site,
+            },
           });
         }
       }
@@ -6764,146 +7385,48 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
     }
 
     if (showGenomeMap && genomeMapRegion) {
-      // Harmonized flat publication genome schematic: 0.6 pt #64748B central backbone + flat low-chroma blocks (rx <= 1 pt)
-      const orfTop = plotTop - (showRecombination ? 36 : 22);
+      // Harmonized flat publication genome schematic: 0.6 pt #64748B central backbone + flat low-chroma blocks + staggered short-ORF callouts
+      const orfTop = plotTop - (showRecombination ? 29.5 + snpHeaderOrfCalloutH + snpHeaderRecombH : 22 + snpHeaderOrfCalloutH);
       const orfH = showRecombination ? 12 : 14;
-      const orfMid = orfTop + orfH / 2;
-
-      layerMap['genome-map'].push({
-        kind: 'line',
-        id: 'genome-backbone',
-        x1: snpMinX,
-        y1: orfMid,
-        x2: snpMaxX,
-        y2: orfMid,
-        stroke: INK_MUTED,
-        strokeWidth: 0.6,
-        bbox: makeBBox(snpMinX, orfMid, snpMaxX, orfMid),
-        meta: { role: 'genome-orf' },
-      });
-
-      const placedOrfLabelBoxes: BBox[] = [];
-      const orfFontPt = 5.5;
       const features = input.features ?? [];
-      let prevEndCoord = -1;
-      let laneFlip = false;
 
-      for (let i = 0; i < features.length; i++) {
-        const f = features[i]!;
-        if (f.end < winStart1 || f.start > winEnd1) continue;
-        const x1 = Math.max(snpMinX, mapGenomeX(Math.max(winStart1, f.start)));
-        const x2 = Math.min(snpMaxX, mapGenomeX(Math.min(winEnd1, f.end) + 1));
-        const w = Math.max(1.2, x2 - x1);
-
-        // Stagger vertically ONLY when consecutive ORFs genuinely overlap in genome coordinates
-        const overlapsPrev = prevEndCoord >= 0 && f.start <= prevEndCoord;
-        if (overlapsPrev) laneFlip = !laneFlip;
-        else laneFlip = false;
-        prevEndCoord = Math.max(prevEndCoord, f.end);
-
-        const boxH = overlapsPrev ? orfH - 3.0 : orfH - 2.0;
-        const yOff = overlapsPrev ? (laneFlip ? orfTop + 2.8 : orfTop) : orfMid - boxH / 2;
-
-        layerMap['genome-map'].push({
-          kind: 'rect',
-          id: `orf-box-${i}`,
-          x: x1,
-          y: yOff,
-          width: w,
-          height: boxH,
-          rx: 0.8,
-          fill: palSpec.orfFills[i % palSpec.orfFills.length]!,
-          stroke: palSpec.orfStroke,
-          strokeWidth: 0.4,
-          bbox: makeBBox(x1, yOff, x1 + w, yOff + boxH),
-          meta: { role: 'genome-orf', featureId: f.id, value: f.name, interactive: true },
+      if (input.showGenomeMap && features.length > 0) {
+        appendOrfTrackNodes({
+          nodes: layerMap['genome-map'],
+          features,
+          stripMinX: snpMinX,
+          stripMaxX: snpMaxX,
+          orfTopY: orfTop,
+          orfH,
+          winStart1,
+          winEnd1,
+          mapX: mapGenomeX,
+          palSpec,
+          idPrefix: 'orf',
+          backboneId: 'genome-backbone',
+          calloutHeightPt: snpHeaderOrfCalloutH,
         });
-
-        const om = measureTextPt(f.name, orfFontPt, 'normal');
-        if (om.width + 2.0 <= w) {
-          const lbl = makeTextNode(
-            `orf-lbl-${i}`,
-            f.name,
-            x1 + w / 2,
-            yOff + boxH / 2 + (om.ascent - om.descent) * 0.36,
-            orfFontPt,
-            'normal',
-            INK_PRIMARY,
-            'middle',
-            { role: 'genome-orf', featureId: f.id, value: f.name, interactive: true }
-          );
-          if (!placedOrfLabelBoxes.some((b) => boxesOverlap(b, lbl.bbox, 0.8))) {
-            placedOrfLabelBoxes.push(lbl.bbox);
-            layerMap['genome-map'].push(lbl);
-          }
-        }
       }
 
       if (showRecombination && input.recombination) {
-        const recY = orfTop + orfH + 4;
-        const recH = 6.5;
-        const recFontPt = 4.8;
-        const placedRecLbls: BBox[] = [];
-
-        layerMap['genome-map'].push({
-          kind: 'line',
-          id: 'recomb-track-axis',
-          x1: snpMinX,
-          y1: recY + recH / 2,
-          x2: snpMaxX,
-          y2: recY + recH / 2,
-          stroke: '#CBD5E1',
-          strokeWidth: 0.45,
-          bbox: makeBBox(snpMinX, recY + recH / 2, snpMaxX, recY + recH / 2),
-          meta: { role: 'recomb-bar' },
+        const recY = orfTop + orfH + snpHeaderOrfCalloutH + 4;
+        const recH = snpHeaderRecombH;
+        appendRecombinationTrackNodes({
+          nodes: layerMap['genome-map'],
+          recombination: input.recombination,
+          style: recombinationStyle,
+          labelMode: recombinationLabelMode,
+          visualStyles: recombVisualStyles,
+          stripMinX: snpMinX,
+          stripMaxX: snpMaxX,
+          recombY: recY,
+          recombH: recH,
+          winStart1,
+          winEnd1,
+          mapX: mapGenomeX,
+          idPrefix: 'recomb-bar',
+          showIntervalLabels: true,
         });
-
-        for (let i = 0; i < input.recombination.length; i++) {
-          const rec = input.recombination[i]!;
-          if (rec.end < winStart1 || rec.start > winEnd1) continue;
-          const x1 = Math.max(snpMinX, mapGenomeX(Math.max(winStart1, rec.start)));
-          const x2 = Math.min(snpMaxX, mapGenomeX(Math.min(winEnd1, rec.end) + 1));
-          const w = Math.max(2, x2 - x1);
-
-          layerMap['genome-map'].push({
-            kind: 'rect',
-            id: `recomb-bar-${i}`,
-            x: x1,
-            y: recY,
-            width: w,
-            height: recH,
-            rx: 0.8,
-            fill: '#FCA5A5',
-            stroke: RECOMB_COLOR,
-            strokeWidth: 0.45,
-            bbox: makeBBox(x1, recY, x1 + w, recY + recH),
-            meta: { role: 'recomb-bar', featureId: rec.id, value: rec.label ?? rec.id, interactive: true },
-          });
-
-          const fullTag = rec.recombinant ? `${rec.recombinant}` : rec.id;
-          const fullW = measureTextPt(fullTag, recFontPt, 'bold').width;
-          const shortTag = `R${i + 1}`;
-          const shortW = measureTextPt(shortTag, recFontPt, 'bold').width;
-          const chosenTag = fullW + 2 <= w ? fullTag : shortW + 1.5 <= w ? shortTag : '';
-          if (chosenTag) {
-            const tm = measureTextPt(chosenTag, recFontPt, 'bold');
-            const lbl = makeTextNode(
-              `recomb-lbl-${i}`,
-              chosenTag,
-              x1 + w / 2,
-              recY + recH / 2 + (tm.ascent - tm.descent) * 0.36,
-              recFontPt,
-              'bold',
-              '#991B1B',
-              'middle',
-              { role: 'recomb-bar', featureId: rec.id }
-            );
-            if (!placedRecLbls.some((b) => boxesOverlap(b, lbl.bbox, 0.6))) {
-              placedRecLbls.push(lbl.bbox);
-              layerMap['genome-map'].push(lbl);
-            }
-          }
-        }
       }
     } else if (showSnpTrack) {
       const hdrFontPt = 5.5;
@@ -6931,13 +7454,14 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
     }
   }
 
-  // 13. Inline Branch Mutation Pills + Compact Genome Lollipop Strip (publication main-figure summary)
+  // 13. Inline Branch Mutation Pills + Decoupled Horizontal Genome Strip (ORFs, Mutations/SNPs, Recombination)
   let placedMutationPillCount = 0;
   let renderedLollipopCount = 0;
-  let displayedMutationsForLollipop: DisplayedMutationRecord[] = [];
+  let allQualifyingStripMutations: DisplayedMutationRecord[] = [];
+  let geneMutationCounts: Array<{ readonly gene: string; readonly count: number }> = [];
   const alignmentAlphabet = input.alignment?.alphabet ?? 'nt';
 
-  if (input.parsimony && (branchMutationMode !== 'off' || showLollipopStrip)) {
+  if (input.parsimony && (branchMutationMode !== 'off' || showStripMutations)) {
     const pillCandidates =
       branchMutationMode !== 'off'
         ? selectQualifyingBranchMutations({
@@ -6983,40 +7507,48 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
         branchSegments,
         spotlightActive,
         spotlightBranchSet,
+        mutationGeneFilter,
       });
 
       layerMap['node-supports'].push(...pillRes.nodes);
       visibleMutationPillTexts.push(...pillRes.visibleTexts);
       placedMutationPillCount = pillRes.placedPillCount;
-      displayedMutationsForLollipop = pillRes.displayedMutations;
     }
 
-    // If Lollipop Strip is active while inline pills are off (or tight spacing placed 0 pills),
-    // still populate lollipops from the top qualifying branch-defining mutations.
-    if (showLollipopStrip && displayedMutationsForLollipop.length === 0) {
-      const fallbackCandidates =
-        pillCandidates.length > 0
-          ? pillCandidates
-          : selectQualifyingBranchMutations({
-              tree,
-              parsimony: input.parsimony,
-              visibleNodeMask,
-              mode: pinnedMutationNodeIds.size > 0 && branchMutationMode === 'pinned' ? 'pinned' : 'major-clades',
-              filterMode: branchMutationFilter,
-              synapomorphiesOnly: branchMutationSynapomorphiesOnly,
-              hasGff3Features,
-              alignmentAlphabet,
-              pinnedNodeIds: pinnedMutationNodeIds,
-              getBranchColor,
-              spotlightActive,
-              spotlightBranchSet,
-            });
-      const fallbackRecs: DisplayedMutationRecord[] = [];
-      for (const cand of fallbackCandidates) {
-        const take = Math.min(branchMutationMaxPerBranch, cand.mutations.length);
-        for (let k = 0; k < take && fallbackRecs.length < 28; k++) {
-          const item = cand.mutations[k]!;
-          fallbackRecs.push({
+    // Collect 100% of qualifying mutations across all qualifying internal branches without per-branch 5'-end slicing
+    // so Density / Dots / genome-wide stratified Lollipops and per-gene summary chips reflect the full genome honestly!
+    const usePinnedOnly = branchMutationMode === 'pinned' && pinnedMutationNodeIds.size > 0;
+    const stripCandidates = usePinnedOnly
+      ? pillCandidates
+      : selectQualifyingBranchMutations({
+          tree,
+          parsimony: input.parsimony,
+          visibleNodeMask,
+          mode: 'major-clades',
+          filterMode: branchMutationFilter,
+          synapomorphiesOnly: branchMutationSynapomorphiesOnly,
+          hasGff3Features,
+          alignmentAlphabet,
+          pinnedNodeIds: pinnedMutationNodeIds,
+          getBranchColor,
+          spotlightActive,
+          spotlightBranchSet,
+          includeAllInternal: true,
+        });
+
+    const stripDedup = new Map<string, DisplayedMutationRecord>();
+    for (let cIdx = 0; cIdx < stripCandidates.length; cIdx++) {
+      const cand = stripCandidates[cIdx]!;
+      for (let k = 0; k < cand.mutations.length; k++) {
+        const item = cand.mutations[k]!;
+        const key = `${item.mut.site}:${item.label}`;
+        const prev = stripDedup.get(key);
+        if (
+          !prev ||
+          (cand.isPinned && !prev.isPinned) ||
+          (cand.isPinned === prev.isPinned && cand.descendantTipCount > prev.descendantTipCount)
+        ) {
+          stripDedup.set(key, {
             nodeIndex: cand.nodeIndex,
             mut: item.mut,
             label: item.label,
@@ -7026,11 +7558,12 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
           });
         }
       }
-      displayedMutationsForLollipop = fallbackRecs;
     }
+    allQualifyingStripMutations = Array.from(stripDedup.values()).sort((a, b) => a.mut.site - b.mut.site);
+    geneMutationCounts = computeGeneMutationCounts(allQualifyingStripMutations);
   }
 
-  if (showLollipopStrip) {
+  if (showGenomeStrip) {
     const lolTop =
       lollipopPosition === 'top'
         ? contentBox.minY + panelReserveH
@@ -7053,9 +7586,16 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
       alignment: input.alignment ?? null,
       features: input.features ?? [],
       recombination: input.recombination ?? [],
-      showRecombination,
+      showOrfs: showStripOrfs,
+      showMutations: showStripMutations,
+      genomeMutationStyle,
+      mutationGeneFilter,
+      showRecombination: showStripRecomb,
+      recombinationStyle,
+      recombinationLabelMode,
+      recombinationVisualStyles: recombVisualStyles,
       genomeWindow: input.genomeWindow ?? null,
-      mutations: displayedMutationsForLollipop,
+      mutations: allQualifyingStripMutations,
       palSpec,
       filterLabel,
       referenceTipName: input.referenceTipName ?? null,
@@ -7082,6 +7622,70 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
     nonTreeVerticalChromeMm: Math.max(10, heightMm - plotH * PT_TO_MM),
   });
 
+  // Automatic Inset Suggestion Heuristic (design helper, never a publisher requirement):
+  // Compare measured fontkit focal label height vs available focal vertical span.
+  let insetSuggestion: InsetSuggestionReport | null = null;
+  if (!input.customMarginsPt && !input.autoFitHeight && tipRows.length >= 6) {
+    const threshold = input.insetSuggestionThreshold ?? 2.0;
+    let candidateTipNames: readonly string[] = [];
+    let candidateLabel: string | null = null;
+    if (spotlightActive && spotlightTipSet.size >= 4) {
+      const names: string[] = [];
+      for (const nid of spotlightTipSet) {
+        const nm = tree.names[nid];
+        if (nm) names.push(nm);
+      }
+      candidateTipNames = names.sort();
+      candidateLabel =
+        input.spotlight?.mode === 'metadata' && input.spotlight.values?.length
+          ? input.spotlight.values.join(', ')
+          : 'Focal cluster';
+    } else if (tree.tipCount >= 40) {
+      const picked = pickDefaultInsetClade(tree, input);
+      if (picked.tipIds.length >= 4 && picked.tipIds.length < tree.tipCount) {
+        candidateTipNames = picked.tipIds;
+        candidateLabel = picked.label;
+      }
+    }
+
+    if (candidateTipNames.length >= 4) {
+      const candSet = new Set(candidateTipNames);
+      let minFocalY = Infinity;
+      let maxFocalY = -Infinity;
+      let matchedCount = 0;
+      let sampleRowH = 4;
+      for (let i = 0; i < tipRows.length; i++) {
+        const r = tipRows[i]!;
+        if (candSet.has(r.tipName)) {
+          matchedCount++;
+          if (r.y < minFocalY) minFocalY = r.y;
+          if (r.y > maxFocalY) maxFocalY = r.y;
+          sampleRowH = r.rowHeight;
+        }
+      }
+      if (matchedCount >= 4 && Number.isFinite(minFocalY) && Number.isFinite(maxFocalY)) {
+        const lineH = measureTextPt('Ag', effectiveTipSizeForReturn, 'normal', tipFontStyle).lineHeight;
+        const measuredLabelHeightPt = matchedCount * (lineH + 1.4);
+        const availableSpanPt = Math.max(1, maxFocalY - minFocalY + sampleRowH);
+        const crowdingRatio = measuredLabelHeightPt / availableSpanPt;
+        const suggested = crowdingRatio >= threshold;
+        insetSuggestion = {
+          suggested,
+          crowdingRatio: Number(crowdingRatio.toFixed(2)),
+          threshold,
+          focalTipCount: matchedCount,
+          measuredLabelHeightPt: Number(measuredLabelHeightPt.toFixed(2)),
+          availableSpanPt: Number(availableSpanPt.toFixed(2)),
+          recommendedCladeTipIds: candidateTipNames,
+          focalLabel: candidateLabel,
+          message: suggested
+            ? 'Dense focal cluster — try Overview + Inset (Panel A + B)'
+            : null,
+        };
+      }
+    }
+  }
+
   return {
     version: '1.0.0',
     widthPt,
@@ -7105,12 +7709,15 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
     spotlightTrackLayout,
     spotlightCallouts,
     fitFeasibility,
+    insetSuggestion,
+    multiPanel: null,
     scaleBarLengthValue,
     hasMissingRenderedValues,
     studyIsolateCount,
     textRoleSizes: telemetry.textRoleSizes,
     strokeClassWidths: telemetry.strokeClassWidths,
     panelIdMetrics: telemetry.panelIdMetrics,
+    allPanelIdMetrics: telemetry.allPanelIdMetrics,
     inkBoundsPt: telemetry.inkBoundsPt,
     journalPreset: input.journalPreset,
     resolvedTipLabelMode,
@@ -7144,6 +7751,10 @@ export function buildSceneGraph(input: LayoutInput): SceneGraph {
     visibleLegendTexts,
     visibleMutationPillTexts,
     visibleLollipopTexts,
+    geneMutationCounts,
+    totalQualifyingStripMutations: allQualifyingStripMutations.length,
+    displayedStripMutations: renderedLollipopCount,
+    recombinationColorSummary,
     stats: {
       totalNodes: n,
       renderedTips: displayedRows.length,
@@ -7292,12 +7903,15 @@ export function extractDebugSceneSnapshot(scene: SceneGraph): DebugSceneSnapshot
     spotlightTrackLayout: scene.spotlightTrackLayout,
     spotlightCallouts: scene.spotlightCallouts,
     fitFeasibility: scene.fitFeasibility,
+    insetSuggestion: scene.insetSuggestion ?? null,
+    multiPanel: scene.multiPanel ?? null,
     scaleBarLengthValue: scene.scaleBarLengthValue,
     hasMissingRenderedValues: scene.hasMissingRenderedValues,
     studyIsolateCount: scene.studyIsolateCount,
     textRoleSizes: scene.textRoleSizes,
     strokeClassWidths: scene.strokeClassWidths,
     panelIdMetrics: scene.panelIdMetrics,
+    allPanelIdMetrics: scene.allPanelIdMetrics,
     inkBoundsPt: scene.inkBoundsPt,
     totalFocalCandidates: scene.stats.totalFocalCandidates,
     resolvedTipLabelMode: scene.resolvedTipLabelMode,

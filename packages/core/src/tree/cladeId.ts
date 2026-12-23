@@ -381,6 +381,147 @@ export function replayTopologyOps(
   };
 }
 
+export interface FocalSelectionAnalysis {
+  /** Resolved valid tip names present in `tree` */
+  readonly resolvedTipNames: readonly string[];
+  /** True iff `resolvedTipNames` equals the complete descendant set of a single internal node */
+  readonly isMonophyletic: boolean;
+  /** Internal node index if strictly monophyletic, else null */
+  readonly monophyleticNodeIndex: number | null;
+  /** Lowest common ancestor (MRCA) node index covering all resolved focal tips */
+  readonly mrcaNodeIndex: number | null;
+  /** Complete descendant tip names of the MRCA (including any intervening non-focal tips — NEVER dropped!) */
+  readonly mrcaDescendantTipNames: readonly string[];
+  /** True when the MRCA contains intervening non-focal tips */
+  readonly mrcaContainsInterveningTips: boolean;
+  /** All maximal strictly monophyletic clades (>= 2 tips) whose descendants are 100% inside the focal set */
+  readonly maximalMonophyleticClades: readonly {
+    readonly nodeIndex: number;
+    readonly tipIds: readonly string[];
+  }[];
+  /** Recommended honest inset clade node (monophyletic node if pure; else largest pure subclade >= 2 tips, or MRCA retaining intervening tips) */
+  readonly recommendedInsetNodeIndex: number | null;
+  /** Complete descendant tip IDs of `recommendedInsetNodeIndex` */
+  readonly recommendedInsetTipIds: readonly string[];
+}
+
+/**
+ * Analyze a focal tip selection honestly for Overview + Inset composition.
+ * NEVER drops intervening tips to fabricate a fake monophyletic clade.
+ */
+export function analyzeFocalTipSelection(
+  tree: PhyloTree,
+  selectedTipNames: readonly string[]
+): FocalSelectionAnalysis {
+  const validNameSet = new Set<string>();
+  for (let i = 0; i < tree.tipIndices.length; i++) {
+    const nm = tree.names[tree.tipIndices[i]!] ?? '';
+    if (nm) validNameSet.add(nm);
+  }
+  const resolvedSet = new Set<string>();
+  for (let i = 0; i < selectedTipNames.length; i++) {
+    const nm = selectedTipNames[i]!;
+    if (validNameSet.has(nm)) resolvedSet.add(nm);
+  }
+  const resolvedTipNames = Array.from(resolvedSet).sort();
+  if (resolvedTipNames.length === 0) {
+    return {
+      resolvedTipNames: [],
+      isMonophyletic: false,
+      monophyleticNodeIndex: null,
+      mrcaNodeIndex: null,
+      mrcaDescendantTipNames: [],
+      mrcaContainsInterveningTips: false,
+      maximalMonophyleticClades: [],
+      recommendedInsetNodeIndex: null,
+      recommendedInsetTipIds: [],
+    };
+  }
+
+  const exactNode =
+    resolvedTipNames.length >= 2 ? findNodeByDescendantTipIds(tree, resolvedTipNames) : null;
+  if (exactNode !== null && !tree.isTip[exactNode]) {
+    return {
+      resolvedTipNames,
+      isMonophyletic: true,
+      monophyleticNodeIndex: exactNode,
+      mrcaNodeIndex: exactNode,
+      mrcaDescendantTipNames: resolvedTipNames,
+      mrcaContainsInterveningTips: false,
+      maximalMonophyleticClades: [{ nodeIndex: exactNode, tipIds: resolvedTipNames }],
+      recommendedInsetNodeIndex: exactNode,
+      recommendedInsetTipIds: resolvedTipNames,
+    };
+  }
+
+  // Postorder: compute total descendant tips and matched focal descendant tips per node
+  const post = getPostorderIndices(tree);
+  const totalTips = new Int32Array(tree.nodeCount);
+  const matchedTips = new Int32Array(tree.nodeCount);
+  const isPureFocal = new Uint8Array(tree.nodeCount);
+  const targetCount = resolvedTipNames.length;
+  let mrcaNodeIndex: number | null = null;
+
+  for (let i = 0; i < post.length; i++) {
+    const u = post[i]!;
+    if (tree.isTip[u]) {
+      totalTips[u] = 1;
+      const hit = resolvedSet.has(tree.names[u] ?? '') ? 1 : 0;
+      matchedTips[u] = hit;
+      isPureFocal[u] = hit;
+    } else {
+      let t = 0;
+      let m = 0;
+      for (let c = tree.firstChild[u]!; c !== -1; c = tree.nextSibling[c]!) {
+        t += totalTips[c]!;
+        m += matchedTips[c]!;
+      }
+      totalTips[u] = t;
+      matchedTips[u] = m;
+      isPureFocal[u] = t > 0 && m === t ? 1 : 0;
+      if (mrcaNodeIndex === null && m === targetCount) {
+        mrcaNodeIndex = u;
+      }
+    }
+  }
+
+  // Collect maximal pure monophyletic focal clades (>= 2 tips, parent is NOT pure focal)
+  const maximal: Array<{ nodeIndex: number; tipIds: readonly string[] }> = [];
+  for (let u = 0; u < tree.nodeCount; u++) {
+    if (tree.isTip[u] || totalTips[u]! < 2 || isPureFocal[u] !== 1) continue;
+    const p = tree.parent[u]!;
+    if (p === -1 || isPureFocal[p] !== 1) {
+      maximal.push({ nodeIndex: u, tipIds: getDescendantTipIds(tree, u) });
+    }
+  }
+  maximal.sort((a, b) => b.tipIds.length - a.tipIds.length || a.nodeIndex - b.nodeIndex);
+
+  const mrcaDesc = mrcaNodeIndex !== null ? getDescendantTipIds(tree, mrcaNodeIndex) : [];
+  const mrcaContainsInterveningTips = mrcaDesc.length > resolvedTipNames.length;
+
+  // Honest recommendation: prefer largest true monophyletic focal subclade (>= 2 tips) if one exists
+  // and isn't tiny relative to selection; otherwise use the true MRCA keeping ALL intervening tips intact!
+  let recommendedNode: number | null = null;
+  if (maximal.length > 0 && maximal[0]!.tipIds.length >= 2) {
+    recommendedNode = maximal[0]!.nodeIndex;
+  } else if (mrcaNodeIndex !== null && !tree.isTip[mrcaNodeIndex]) {
+    recommendedNode = mrcaNodeIndex;
+  }
+
+  return {
+    resolvedTipNames,
+    isMonophyletic: false,
+    monophyleticNodeIndex: null,
+    mrcaNodeIndex,
+    mrcaDescendantTipNames: mrcaDesc,
+    mrcaContainsInterveningTips,
+    maximalMonophyleticClades: maximal,
+    recommendedInsetNodeIndex: recommendedNode,
+    recommendedInsetTipIds:
+      recommendedNode !== null ? getDescendantTipIds(tree, recommendedNode) : [],
+  };
+}
+
 // =========================================================================
 // Stable Annotation Extraction & Resolution
 // =========================================================================
@@ -393,6 +534,8 @@ export function extractStableAnnotations(
     readonly customCladeLabels: Readonly<Record<number, string>>;
     readonly focalTipIds: readonly number[];
     readonly studyIsolates?: StudyIsolatesConfig | null;
+    readonly insetCladeTipIds?: readonly string[];
+    readonly overviewHighlightTipIds?: readonly string[];
   }
 ): VphyStableAnnotations {
   const collapsedClades: (readonly string[])[] = [];
@@ -432,6 +575,10 @@ export function extractStableAnnotations(
   pinnedFocalTipIds.sort();
 
   const studyIsolateTipIds = [...(input.studyIsolates?.tipIds ?? [])].sort();
+  const insetCladeTipIds = input.insetCladeTipIds ? [...input.insetCladeTipIds].sort() : undefined;
+  const overviewHighlightTipIds = input.overviewHighlightTipIds
+    ? [...input.overviewHighlightTipIds].sort()
+    : undefined;
 
   return {
     collapsedClades,
@@ -439,6 +586,10 @@ export function extractStableAnnotations(
     customCladeLabels,
     pinnedFocalTipIds,
     studyIsolateTipIds,
+    ...(insetCladeTipIds && insetCladeTipIds.length > 0 ? { insetCladeTipIds } : {}),
+    ...(overviewHighlightTipIds && overviewHighlightTipIds.length > 0
+      ? { overviewHighlightTipIds }
+      : {}),
   };
 }
 
@@ -448,6 +599,8 @@ export interface ResolvedStableAnnotations {
   readonly customCladeLabels: Readonly<Record<number, string>>;
   readonly focalTipIds: readonly number[];
   readonly studyIsolateTipIds: readonly string[];
+  readonly insetCladeTipIds: readonly string[];
+  readonly overviewHighlightTipIds: readonly string[];
   readonly unresolved: readonly string[];
 }
 
@@ -461,6 +614,8 @@ export function resolveStableAnnotations(
   const customCladeLabels: Record<number, string> = {};
   const focalTipIds: number[] = [];
   const studyIsolateTipIds: string[] = [];
+  const insetCladeTipIds: string[] = [];
+  const overviewHighlightTipIds: string[] = [];
 
   const tipNameToIdx = new Map<string, number>();
   for (let i = 0; i < tree.tipIndices.length; i++) {
@@ -512,12 +667,40 @@ export function resolveStableAnnotations(
     }
   }
 
+  if (annotations.insetCladeTipIds && annotations.insetCladeTipIds.length > 0) {
+    const exactInset = findNodeByDescendantTipIds(tree, annotations.insetCladeTipIds);
+    if (exactInset !== null && !tree.isTip[exactInset]) {
+      insetCladeTipIds.push(...getDescendantTipIds(tree, exactInset));
+    } else {
+      const present = annotations.insetCladeTipIds.filter((t) => tipNameToIdx.has(t));
+      if (present.length >= 2) {
+        const analysis = analyzeFocalTipSelection(tree, present);
+        if (analysis.recommendedInsetTipIds.length >= 2) {
+          insetCladeTipIds.push(...analysis.recommendedInsetTipIds);
+        }
+      }
+      unresolved.push(
+        `Saved Panel B inset clade (${annotations.insetCladeTipIds.length} tips) did not match an exact clade in the restored tree.`
+      );
+    }
+  }
+
+  if (annotations.overviewHighlightTipIds && annotations.overviewHighlightTipIds.length > 0) {
+    for (const tipId of annotations.overviewHighlightTipIds) {
+      if (tipNameToIdx.has(tipId)) {
+        overviewHighlightTipIds.push(tipId);
+      }
+    }
+  }
+
   return {
     collapsedNodeIds,
     pinnedMutationNodeIds,
     customCladeLabels,
     focalTipIds,
     studyIsolateTipIds,
+    insetCladeTipIds,
+    overviewHighlightTipIds,
     unresolved,
   };
 }

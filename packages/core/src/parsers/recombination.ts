@@ -22,9 +22,9 @@ export function parseRecombinationTsv(input: string): RecombinationInterval[] {
   const idIdx = idxOf('id', 'event', 'event_id', 'name');
   const startIdx = idxOf('start', 'bp_start', 'breakpoint_start', 'begin', 'from');
   const endIdx = idxOf('end', 'bp_end', 'breakpoint_end', 'stop', 'to');
-  const majorIdx = idxOf('major_parent', 'major', 'parent1', 'parent_a');
-  const minorIdx = idxOf('minor_parent', 'minor', 'parent2', 'parent_b');
-  const recIdx = idxOf('recombinant', 'daughter', 'clade', 'strain');
+  const majorIdx = idxOf('major_parent', 'major', 'backbone', 'backbone_parent', 'parent1', 'parent_a');
+  const minorIdx = idxOf('minor_parent', 'minor', 'donor', 'donor_parent', 'donor_clade', 'donor_lineage', 'parent2', 'parent_b');
+  const recIdx = idxOf('recombinant', 'daughter', 'clade', 'strain', 'isolate', 'sequence');
   const tipsIdx = idxOf('affected_tips', 'tips');
   const pvalIdx = idxOf('pvalue', 'p_value', 'pval', 'p');
   const methodIdx = idxOf('method', 'tool', 'program');

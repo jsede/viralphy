@@ -11,7 +11,7 @@
 
 ## Why viralphy?
 
-Public-health and academic virologists routinely work with unpublished surveillance genomes and embargoed outbreak datasets that cannot be uploaded to third-party servers, yet still need publication-ready figures that open cleanly in Adobe Illustrator or meet strict journal production rules.
+Public-health and academic virologists routinely work with unpublished surveillance genomes and embargoed outbreak datasets that cannot be uploaded to third-party servers, yet still need publication-ready figures that open cleanly for sharing, editing, or meeting strict journal production rules.
 
 `viralphy` runs **100% locally in your browser** under a strict `connect-src 'none'` Content Security Policy—every tree parser, temporal molecular-clock regression, Fitch parsimony reconstruction, scene layout, interactive canvas render, and PDF / SVG / TIFF / PNG / `.zip` export executes inside local Web Workers with **zero network egress**.
 
